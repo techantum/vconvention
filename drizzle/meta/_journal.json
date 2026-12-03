@@ -15,6 +15,27 @@
       "when": 1796291284679,
       "tag": "0001_special_vulture",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796294310970,
+      "tag": "0002_branding_colors",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796294645209,
+      "tag": "0003_button_colors",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796295754551,
+      "tag": "0004_favicon_url",
+      "breakpoints": true
     }
   ]
 }
