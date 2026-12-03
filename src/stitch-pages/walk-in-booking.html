@@ -1,0 +1,746 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Walk-In Booking — VCONVENTION Super Admin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3b489369ca1a6800===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#4F46E5',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#4338CA',
+        'primary-container': '#F2EFFF',
+        'on-primary-container': '#3323CC',
+        'surface': '#F8FAFC',
+        'on-surface': '#0F172A',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F172A',
+        'surface-muted': '#F1F5F9',
+        'on-surface-muted': '#627188',
+        'border': '#E2E8F0',
+        'success': '#10B981',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#006C49',
+        'warning': '#F59E0B',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#855300',
+        'error': '#EF4444',
+        'error-container': '#FFEDEB',
+        'on-error-container': '#B91A24',
+        'info': '#3B82F6',
+        'info-container': '#EDF0FF',
+        'on-info-container': '#004395',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'control': '10px',
+        'md': '12px',
+        'card': '14px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'kpi': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'section': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'supporting': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'page-title': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'section-heading': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'card-title': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'supporting-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-screen flex bg-surface">
+
+    <!-- Fixed Left Sidebar (260px) -->
+    <aside class="w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col">
+      <!-- Branding -->
+      <div class="h-16 px-gutter-xl flex items-center border-b border-border shrink-0">
+        <a href="/dashboard" class="flex items-center gap-gutter-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+          <span data-design-text-token="section-heading" class="font-section text-section-heading tracking-tight text-on-surface">VCONVENTION</span>
+        </a>
+      </div>
+
+      <!-- Vertically Scrollable Navigation -->
+            <nav aria-label="Main Navigation" class="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs">
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="layout-dashboard" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Dashboard</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Overview Dashboard</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="building-2" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Hotel Management</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/hotels-organisations" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Hotels / Organisations</span></a>
+            <a href="/dashboard/room-categories" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Categories</span></a>
+            <a href="/dashboard/room-pricing" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Pricing</span></a>
+            <a href="/dashboard/room-inventory" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Inventory</span></a>
+            <a href="/dashboard/room-availability" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Availability</span></a>
+            <a href="/dashboard/room-assets-amenities" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Assets &amp; Amenities</span></a>
+            <a href="/dashboard/service-manager-assignments" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Service Manager Assignments</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="true">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="true">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="calendar-days" class="w-4 h-4 text-primary" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Reservations</span></span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/all-reservations" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">All Reservations</span></a>
+            <a href="/dashboard/availability-calendar" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Availability Calendar</span></a>
+            <a href="/dashboard/walk-in-booking" class="flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary transition-colors duration-state-change ease-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm font-medium whitespace-nowrap">Walk-In Booking</span></a>
+            <a href="/dashboard/guest-management" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Guest Management</span></a>
+            <a href="/dashboard/check-ins" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Check-Ins</span></a>
+            <a href="/dashboard/checkouts" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Checkouts</span></a>
+            <a href="/dashboard/stay-extensions" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Stay Extensions</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="globe" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Channel Partners / OTA</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/channel-connections" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Channel Connections</span></a>
+            <a href="/dashboard/ota-reservations" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">OTA Reservations</span></a>
+            <a href="/dashboard/room-rate-mapping" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room &amp; Rate Mapping</span></a>
+            <a href="/dashboard/availability-sync" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Availability Synchronisation</span></a>
+            <a href="/dashboard/sync-monitor" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Synchronisation Monitor</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="clipboard-check" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Room Operations</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/room-inspections" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Inspections</span></a>
+            <a href="/dashboard/asset-checklists" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Asset Checklists</span></a>
+            <a href="/dashboard/amenity-checklists" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Amenity Checklists</span></a>
+            <a href="/dashboard/room-readiness" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Readiness</span></a>
+            <a href="/dashboard/misc-charges" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Miscellaneous Charges</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="credit-card" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Payments &amp; Billing</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/payment-transactions" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Payment Transactions</span></a>
+            <a href="/dashboard/edc-payments" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">EDC Payments</span></a>
+            <a href="/dashboard/cash-collections" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Cash Collections</span></a>
+            <a href="/dashboard/invoices" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Invoices</span></a>
+            <a href="/dashboard/outstanding-payments" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Outstanding Payments</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="users" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Users &amp; Access</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/all-users" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">All Users</span></a>
+            <a href="/dashboard/roles-permissions" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Roles &amp; Permissions</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="bar-chart-3" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Reports &amp; Analytics</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/reservation-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Reservation Reports</span></a>
+            <a href="/dashboard/occupancy-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Occupancy Reports</span></a>
+            <a href="/dashboard/revenue-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Revenue Reports</span></a>
+            <a href="/dashboard/payment-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Payment Reports</span></a>
+            <a href="/dashboard/gst-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">GST Reports</span></a>
+            <a href="/dashboard/ota-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">OTA Reports</span></a>
+            <a href="/dashboard/inspection-reports" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Inspection Reports</span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="settings" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Settings</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted transition-transform duration-state-change" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/hotel-settings" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Hotel Settings</span></a>
+            <a href="/dashboard/payment-config" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Payment Configuration</span></a>
+            <a href="/dashboard/gst-config" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">GST Configuration</span></a>
+            <a href="/dashboard/invoice-settings" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Invoice Settings</span></a>
+            <a href="/dashboard/audit-logs" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Audit Logs</span></a>
+          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Minimal Top Navigation Bar -->
+            <header class="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-end gap-gutter-md sticky top-0 z-20">
+        <div class="relative" id="notification-wrapper">
+          <button id="notification-btn" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="notification-dropdown" class="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change">
+            <i data-lucide="bell" class="w-5 h-5" aria-hidden="true"></i>
+            <span aria-hidden="true" class="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-supporting text-[10px] font-medium leading-none">4</span>
+          </button>
+          <div id="notification-dropdown" hidden class="absolute right-0 mt-gutter-sm w-80 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden">
+            <div class="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between">
+              <span data-design-text-token="card-title" class="font-body text-card-title text-on-surface">Notifications</span>
+              <span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-primary">4 unread</span>
+            </div>
+            <ul class="divide-y divide-border">
+              <li>
+                <a href="/dashboard/all-reservations" class="block px-gutter-lg py-gutter-md hover:bg-surface transition-colors duration-state-change">
+                  <p data-design-text-token="label-md" class="font-label text-label-md text-on-surface">New Booking #VC-9486</p>
+                  <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">Deluxe booked via Booking.com • 4m ago</p>
+                </a>
+              </li>
+              <li>
+                <a href="/dashboard/payment-transactions" class="block px-gutter-lg py-gutter-md hover:bg-surface transition-colors duration-state-change">
+                  <p data-design-text-token="label-md" class="font-label text-label-md text-on-surface">UPI Payment Settled</p>
+                  <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">₹14,800 received for #VC-9482 • 18m ago</p>
+                </a>
+              </li>
+              <li>
+                <a href="/dashboard/room-inspections" class="block px-gutter-lg py-gutter-md hover:bg-surface transition-colors duration-state-change">
+                  <p data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Room Inspection Flagged</p>
+                  <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">Room 304 (Vididhillu) AC check • 32m ago</p>
+                </a>
+              </li>
+              <li>
+                <a href="/dashboard/sync-monitor" class="block px-gutter-lg py-gutter-md hover:bg-surface transition-colors duration-state-change">
+                  <p data-design-text-token="label-md" class="font-label text-label-md text-on-surface">OTA Inventory Synced</p>
+                  <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">All 6 channels updated cleanly • 1h ago</p>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="relative" id="profile-wrapper">
+          <button id="profile-btn" type="button" aria-label="User profile menu" aria-expanded="false" aria-controls="profile-dropdown" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change">
+            <span data-design-text-token="label-md" class="font-label text-label-md">SA</span>
+          </button>
+          <div id="profile-dropdown" hidden class="absolute right-0 mt-gutter-sm w-48 bg-surface-card border border-border rounded-card shadow-sm py-gutter-xs z-30">
+            <a href="/dashboard/user-form" class="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-surface hover:bg-surface-muted transition-colors duration-state-change">
+              <i data-lucide="user-cog" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
+              <span data-design-text-token="body-md" class="font-body text-body-md">Edit Profile</span>
+            </a>
+            <a href="/dashboard/hotel-settings" class="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-surface hover:bg-surface-muted transition-colors duration-state-change">
+              <i data-lucide="settings" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
+              <span data-design-text-token="body-md" class="font-body text-body-md">Hotel Settings</span>
+            </a>
+            <a href="/dashboard" data-preview-toast="Signed out of preview session" class="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-error hover:bg-error-container/40 transition-colors duration-state-change">
+              <i data-lucide="log-out" class="w-4 h-4" aria-hidden="true"></i>
+              <span data-design-text-token="body-md" class="font-body text-body-md">Logout</span>
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+
+        <!-- Page Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Walk-In Booking</h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Create an instant front-desk reservation and assign an available room.</p>
+          </div>
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="reset" form="walkin-form" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change">
+            <i data-lucide="rotate-ccw" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Reset Form</span>
+          </button>
+        </div>
+
+        <!-- 12-Column Form + Summary Layout -->
+        <form id="walkin-form" class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+          <!-- Left Column: Form Sections (8 cols) -->
+          <div class="lg:col-span-8 flex flex-col gap-gutter-lg">
+
+            <!-- Card 1: Stay & Room Selection -->
+            <section class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
+              <header class="border-b border-border pb-gutter-md">
+                <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Stay &amp; Room Selection</h2>
+              </header>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
+                <div class="flex flex-col gap-gutter-xs sm:col-span-2">
+                  <label for="hotel-select" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Hotel / Organisation</label>
+                  <select id="hotel-select" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="v-convention">V Convention</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="checkin-date" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Check-In Date</label>
+                  <input id="checkin-date" type="date" value="2026-12-02" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="checkout-date" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Check-Out Date</label>
+                  <input id="checkout-date" type="date" value="2026-12-04" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="room-category" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Room Category</label>
+                  <select id="room-category" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="suite">Suite (₹9,500 / night)</option>
+                    <option value="deluxe">Deluxe (₹6,000 / night)</option>
+                    <option value="standard">Standard (₹3,800 / night)</option>
+                    <option value="vididhillu">Vididhillu (₹7,900 / night)</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="room-number" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Assign Available Room</label>
+                  <select id="room-number" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="404">Room 404 — Suite (Ready)</option>
+                    <option value="405">Room 405 — Suite (Ready)</option>
+                    <option value="408">Room 408 — Suite (Ready)</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="adults-count" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Adults</label>
+                  <select id="adults-count" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="1">1 Adult</option>
+                    <option value="2" selected>2 Adults</option>
+                    <option value="3">3 Adults</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="children-count" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Children</label>
+                  <select id="children-count" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="0" selected>0 Children</option>
+                    <option value="1">1 Child</option>
+                    <option value="2">2 Children</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            <!-- Card 2: Guest Information -->
+            <section class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
+              <header class="border-b border-border pb-gutter-md">
+                <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Guest Information</h2>
+              </header>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="guest-name" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Full Name</label>
+                  <input id="guest-name" type="text" placeholder="Enter guest full name" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="guest-phone" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Mobile Number</label>
+                  <input id="guest-phone" type="tel" placeholder="+91 98765 43210" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="guest-email" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Email Address</label>
+                  <input id="guest-email" type="email" placeholder="guest@domain.com" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="id-type" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">ID Proof Type</label>
+                  <select id="id-type" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="aadhaar">Aadhaar Card</option>
+                    <option value="passport">Passport</option>
+                    <option value="dl">Driving License</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs sm:col-span-2">
+                  <label for="special-requests" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Special Requests / Notes</label>
+                  <textarea id="special-requests" rows="2" placeholder="Early check-in, extra pillow, airport pickup..." class="p-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"></textarea>
+                </div>
+              </div>
+            </section>
+
+            <!-- Card 3: Payment & Billing -->
+            <section class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
+              <header class="border-b border-border pb-gutter-md">
+                <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Payment &amp; Billing</h2>
+              </header>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="payment-mode" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Payment Mode</label>
+                  <select id="payment-mode" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                    <option value="upi">UPI</option>
+                    <option value="edc">Card (EDC Terminal)</option>
+                    <option value="cash">Cash</option>
+                    <option value="later">Pay at Checkout</option>
+                  </select>
+                </div>
+
+                <div class="flex flex-col gap-gutter-xs">
+                  <label for="advance-amount" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Advance Collected (₹)</label>
+                  <input id="advance-amount" type="text" value="21,280" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                </div>
+              </div>
+            </section>
+
+          </div>
+
+          <!-- Right Column: Sticky Booking Summary (4 cols) -->
+          <aside class="lg:col-span-4 bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg sticky top-24">
+            <header class="border-b border-border pb-gutter-md">
+              <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Booking Summary</h2>
+              <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">V Convention</p>
+            </header>
+
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-muted">Room</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">404 • Suite</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-muted">Stay Duration</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">2 Nights (02–04 Dec)</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-muted">Guests</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">2 Adults, 0 Children</span>
+              </div>
+            </div>
+
+            <div class="border-t border-border pt-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Room Tariff (2 × ₹9,500)</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">₹19,000</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">GST (12%)</span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface tabular-nums">₹2,280</span>
+              </div>
+              <div class="border-t border-border pt-gutter-sm mt-gutter-xs flex items-center justify-between">
+                <span data-design-text-token="card-title" class="font-body text-card-title text-on-surface">Total Payable</span>
+                <span data-design-text-token="section-heading" class="font-section text-section-heading text-primary tabular-nums">₹21,280</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-gutter-sm pt-gutter-xs">
+              <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change">
+                <span data-design-text-token="label-md" class="font-label text-label-md">Confirm Walk-In &amp; Check In</span>
+              </button>
+              <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change">
+                <span data-design-text-token="label-md" class="font-label text-label-md">Reserve Without Check-In</span>
+              </button>
+            </div>
+          </aside>
+
+        </form>
+
+      </main>
+    </div>
+
+  </div>
+
+  
+  <script id="vconvention-preview-js">
+document.addEventListener('DOMContentLoaded', function () {
+  if (window.lucide) window.lucide.createIcons();
+
+  function showToast(msg) {
+    var existing = document.getElementById('vc-preview-toast');
+    if (existing) existing.remove();
+    var toast = document.createElement('div');
+    toast.id = 'vc-preview-toast';
+    toast.setAttribute('role', 'status');
+    toast.className = 'fixed bottom-5 right-5 z-50 px-gutter-lg py-gutter-md rounded-control bg-on-surface text-surface-card font-label text-label-md shadow-lg border border-border flex items-center gap-gutter-sm transition-opacity duration-200';
+    toast.textContent = msg;
+    document.body.appendChild(toast);
+    setTimeout(function () {
+      toast.style.opacity = '0';
+      setTimeout(function () { if (toast.parentNode) toast.remove(); }, 220);
+    }, 2400);
+  }
+
+  // 1. Sidebar accordion
+  document.querySelectorAll('.nav-group-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var group = btn.closest('.nav-group');
+      var items = group ? group.querySelector('.nav-group-items') : null;
+      if (!group || !items) return;
+      var isOpen = group.getAttribute('data-open') === 'true';
+      group.setAttribute('data-open', isOpen ? 'false' : 'true');
+      btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+      items.classList.toggle('hidden', isOpen);
+      var chev = btn.querySelector('[data-lucide="chevron-down"], [data-lucide="chevron-right"]');
+      if (chev) {
+        chev.setAttribute('data-lucide', isOpen ? 'chevron-right' : 'chevron-down');
+        if (window.lucide) window.lucide.createIcons();
+      }
+    });
+  });
+
+  // 2. Topbar dropdowns
+  var notifBtn = document.getElementById('notification-btn');
+  var notifDrop = document.getElementById('notification-dropdown');
+  var profBtn = document.getElementById('profile-btn');
+  var profDrop = document.getElementById('profile-dropdown');
+
+  function closeMenus() {
+    if (notifDrop) { notifDrop.hidden = true; if (notifBtn) notifBtn.setAttribute('aria-expanded', 'false'); }
+    if (profDrop) { profDrop.hidden = true; if (profBtn) profBtn.setAttribute('aria-expanded', 'false'); }
+  }
+  if (notifBtn && notifDrop) {
+    notifBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var next = notifDrop.hidden;
+      closeMenus();
+      notifDrop.hidden = !next;
+      notifBtn.setAttribute('aria-expanded', String(next));
+    });
+  }
+  if (profBtn && profDrop) {
+    profBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var next = profDrop.hidden;
+      closeMenus();
+      profDrop.hidden = !next;
+      profBtn.setAttribute('aria-expanded', String(next));
+    });
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#notification-wrapper') && !e.target.closest('#profile-wrapper')) closeMenus();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeMenus();
+  });
+
+  // 3. Links with data-preview-toast
+  document.querySelectorAll('a[data-preview-toast]').forEach(function (a) {
+    a.addEventListener('click', function () {
+      showToast(a.getAttribute('data-preview-toast'));
+    });
+  });
+
+  // 4. Forms: prevent reload & show saved toast
+  document.querySelectorAll('form').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      showToast('Saved changes for V Convention');
+    });
+  });
+
+  // 5. Search & filter selects on tables
+  var searchInputs = document.querySelectorAll('main input[type="search"]');
+  var filterSelects = document.querySelectorAll('main select');
+  function applyTableFilter() {
+    var q = '';
+    searchInputs.forEach(function (inp) { if (inp.value) q = inp.value.trim().toLowerCase(); });
+    var activeFilters = [];
+    filterSelects.forEach(function (sel) {
+      var val = (sel.value || '').toLowerCase();
+      if (val && val !== 'all' && !val.startsWith('all ') && val !== 'v-convention' && val !== '7d') {
+        activeFilters.push(val);
+      }
+    });
+    document.querySelectorAll('main tbody tr').forEach(function (tr) {
+      var text = tr.textContent.toLowerCase();
+      var matchQ = !q || text.includes(q);
+      var matchF = activeFilters.every(function (f) {
+        var norm = f.replace(/-/g, ' ');
+        return text.includes(f) || text.includes(norm);
+      });
+      tr.style.display = (matchQ && matchF) ? '' : 'none';
+    });
+  }
+  searchInputs.forEach(function (inp) { inp.addEventListener('input', applyTableFilter); });
+  filterSelects.forEach(function (sel) { sel.addEventListener('change', applyTableFilter); });
+
+  // 6. Interactive buttons (Enable/Disable, status updates, mode tabs, exports, syncs)
+  document.querySelectorAll('main button').forEach(function (btn) {
+    if (btn.type === 'submit') return;
+    btn.addEventListener('click', function () {
+      var label = btn.textContent.replace(/\s+/g, ' ').trim();
+      var row = btn.closest('tr');
+      var badge = row ? row.querySelector('span.rounded-full') : null;
+
+      // Enable / Disable toggle
+      if (label === 'Disable' || label === 'Enable') {
+        var disabling = label === 'Disable';
+        btn.textContent = disabling ? 'Enable' : 'Disable';
+        if (badge) {
+          badge.textContent = disabling ? 'Disabled' : 'Active';
+          badge.className = disabling
+            ? 'inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm'
+            : 'inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm';
+        }
+        showToast(disabling ? 'Item disabled' : 'Item enabled');
+        return;
+      }
+
+      // Status-completing row actions
+      var positiveMap = {
+        'Mark Ready': 'Ready',
+        'Approve Room': 'Approved',
+        'Complete Check-In': 'Checked In',
+        'Assign & Check-In': 'Checked In',
+        'Settle & Checkout': 'Checked Out',
+        'Complete Checkout': 'Checked Out',
+        'Approve Extension': 'Approved',
+        'Approve & Transfer': 'Approved',
+        'Mark Verified': 'Verified',
+        'Mark Refilled': 'Refilled',
+        'Confirm Replenishment': 'Replenished'
+      };
+      if (positiveMap[label]) {
+        if (badge) {
+          badge.textContent = positiveMap[label];
+          badge.className = 'inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm';
+        }
+        showToast(label + ' completed');
+        return;
+      }
+
+      // Cancel / Void / Refund / Flag
+      var negativeMap = {
+        'Cancel': 'Cancelled',
+        'Void': 'Voided',
+        'Refund': 'Refunded',
+        'Flag Issue': 'Flagged'
+      };
+      if (negativeMap[label]) {
+        if (badge) {
+          badge.textContent = negativeMap[label];
+          badge.className = 'inline-flex items-center px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-supporting text-supporting-sm';
+        }
+        showToast('Marked as ' + negativeMap[label]);
+        return;
+      }
+
+      // Reset Form
+      if (label === 'Reset Form') {
+        var form = btn.closest('form') || document.querySelector('main form');
+        if (form) form.reset();
+        showToast('Form reset');
+        return;
+      }
+
+      // Segmented mode tabs (Edit: ... / New ... / Amenity / Fixed Asset)
+      var parentGroup = btn.parentElement;
+      if (parentGroup && parentGroup.classList.contains('bg-surface-muted') && parentGroup.querySelectorAll('button').length >= 2) {
+        parentGroup.querySelectorAll('button').forEach(function (sib) {
+          sib.className = 'px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md';
+        });
+        btn.className = 'px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-xs font-label text-label-md';
+        if (label.startsWith('New') || label.startsWith('Add') || label.startsWith('Create') || label.startsWith('Invite') || label.startsWith('Post') || label.startsWith('Connect')) {
+          var form = document.querySelector('main form');
+          if (form) form.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"], input[type="number"], textarea').forEach(function (i) { i.value = ''; });
+        }
+        showToast('Switched to ' + label);
+        return;
+      }
+
+      // Room Availability filter pills
+      if (/^(All Rooms|Available|Occupied|Reserved|Cleaning|Maintenance)\b/.test(label)) {
+        var container = btn.parentElement;
+        if (container) {
+          container.querySelectorAll('button').forEach(function (sib) {
+            sib.classList.remove('bg-primary', 'text-on-primary');
+            sib.classList.add('bg-surface-card', 'text-on-surface', 'border', 'border-border');
+          });
+          btn.classList.remove('bg-surface-card', 'text-on-surface', 'border', 'border-border');
+          btn.classList.add('bg-primary', 'text-on-primary');
+        }
+        var key = label.split(' ')[0].toLowerCase();
+        document.querySelectorAll('main [data-room-status], main article').forEach(function (card) {
+          if (key === 'all') { card.style.display = ''; return; }
+          var txt = card.textContent.toLowerCase();
+          card.style.display = txt.includes(key) ? '' : 'none';
+        });
+        return;
+      }
+
+      // Default toast for Sync, Export, Pagination, Save, etc.
+      showToast(label + ' — action completed');
+    });
+  });
+});
+</script>
+
+
+<script data-vconvention-nav>
+document.addEventListener("click", function (event) {
+  var el = event.target.closest("a, button");
+  if (!el) return;
+  var label = (el.textContent || "").replace(/\s+/g, " ").trim();
+  if (label === "Logout" || label === "Log out") {
+    event.preventDefault();
+    event.stopPropagation();
+    fetch("/api/auth/sign-out", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).finally(function () {
+      window.location.href = "/login";
+    });
+    return;
+  }
+  if (!el.closest("main")) return;
+  if (!/^(Add|New|Edit|Invite|Generate|Record|Schedule|Create)\b/.test(label)) return;
+  var slug = window.location.pathname.replace(/\/$/, "").split("/").pop() || "super-admin-dashboard";
+  if (slug === "dashboard") slug = "super-admin-dashboard";
+  var editors = {"room-assets-amenities":"/dashboard/add-edit-asset-and-amenity","room-rate-mapping":"/dashboard/add-edit-room-and-rate-mapping","guest-management":"/dashboard/add-edit-guest","invoices":"/dashboard/generate-edit-invoice","channel-connections":"/dashboard/add-edit-channel-connection","room-pricing":"/dashboard/add-edit-rate-plan","roles-permissions":"/dashboard/add-edit-role-and-permissions","room-inventory":"/dashboard/add-edit-room","misc-charges":"/dashboard/add-edit-miscellaneous-charge","service-manager-assignments":"/dashboard/add-edit-service-assignment","payment-transactions":"/dashboard/record-edit-payment","room-inspections":"/dashboard/schedule-edit-inspection","all-reservations":"/dashboard/add-edit-reservation","room-categories":"/dashboard/add-edit-room-category","all-users":"/dashboard/add-edit-user"};
+  var dest = editors[slug];
+  if (!dest) return;
+  event.preventDefault();
+  event.stopPropagation();
+  window.location.href = dest;
+}, true);
+</script></body></html>

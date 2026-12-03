@@ -1,0 +1,8 @@
+.next
+node_modules
+package-lock.json
+coverage
+drizzle
+public
+.cursor
+src/stitch-pages

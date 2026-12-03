@@ -1,0 +1,323 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Room Inventory — VCONVENTION Super Admin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3b489369ca1a6800===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#4F46E5',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#4338CA',
+        'primary-container': '#F2EFFF',
+        'on-primary-container': '#3323CC',
+        'surface': '#F8FAFC',
+        'on-surface': '#0F172A',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F172A',
+        'surface-muted': '#F1F5F9',
+        'on-surface-muted': '#627188',
+        'border': '#E2E8F0',
+        'success': '#10B981',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#006C49',
+        'warning': '#F59E0B',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#855300',
+        'error': '#EF4444',
+        'error-container': '#FFEDEB',
+        'on-error-container': '#B91A24',
+        'info': '#3B82F6',
+        'info-container': '#EDF0FF',
+        'on-info-container': '#004395',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'control': '10px',
+        'md': '12px',
+        'card': '14px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'kpi': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'section': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'supporting': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'page-title': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'section-heading': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'card-title': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'supporting-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-screen flex bg-surface">
+
+    <!-- Fixed Left Sidebar (260px) -->
+    <aside class="w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col">
+      <div class="h-16 px-gutter-xl flex items-center border-b border-border shrink-0">
+        <a href="/dashboard" class="flex items-center gap-gutter-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+          <span data-design-text-token="section-heading" class="font-section text-section-heading tracking-tight text-on-surface">VCONVENTION</span>
+        </a>
+      </div>
+
+      <nav aria-label="Main Navigation" class="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs">
+        <div class="nav-group" data-open="false">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="layout-dashboard" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Dashboard</span></span>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Overview Dashboard</span></a>
+          </div>
+        </div>
+
+        <!-- Group: Hotel Management (Expanded & Active) -->
+        <div class="nav-group" data-open="true">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="true">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="building-2" class="w-4 h-4 text-primary" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Hotel Management</span></span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/hotels-organisations" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Hotels / Organisations</span></a>
+            <a href="/dashboard/room-categories" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Categories</span></a>
+            <a href="/dashboard/room-pricing" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Pricing</span></a>
+            <a href="/dashboard/room-inventory" class="flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary"><span data-design-text-token="label-md" class="font-label text-label-md">Room Inventory</span></a>
+            <a href="/dashboard/room-availability" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Availability</span></a>
+            <a href="/dashboard/room-assets-amenities" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Assets &amp; Amenities</span></a>
+            <a href="/dashboard/service-manager-assignments" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Service Manager Assignments</span></a>
+          </div>
+        </div>
+
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="calendar-days" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Reservations</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="globe" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Channel Partners / OTA</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="clipboard-check" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Room Operations</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="credit-card" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Payments &amp; Billing</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="users" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Users &amp; Access</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="bar-chart-3" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Reports &amp; Analytics</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+        <div class="nav-group" data-open="false"><button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false"><span class="flex items-center gap-gutter-md"><i data-lucide="settings" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Settings</span></span><i data-lucide="chevron-right" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i></button></div>
+      </nav>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- Minimal Top Navigation Bar -->
+      <header class="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-end gap-gutter-md sticky top-0 z-20">
+        <div class="relative" id="notification-wrapper">
+          <button id="notification-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="notification-dropdown" class="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface">
+            <i data-lucide="bell" class="w-5 h-5" aria-hidden="true"></i>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" aria-hidden="true" class="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-supporting text-[10px] font-medium leading-none">4</span>
+          </button>
+          <div id="notification-dropdown" hidden class="absolute right-0 mt-gutter-sm w-80 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden"><div class="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between"><span data-design-text-token="card-title" class="font-body text-card-title text-on-surface">Notifications</span><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-primary">4 unread</span></div></div>
+        </div>
+        <div class="relative" id="profile-wrapper">
+          <button id="profile-btn" type="button" aria-label="User profile menu" aria-expanded="false" aria-controls="profile-dropdown" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"><span data-design-text-token="label-md" class="font-label text-label-md">SA</span></button>
+          <div id="profile-dropdown" hidden class="absolute right-0 mt-gutter-sm w-48 bg-surface-card border border-border rounded-card shadow-sm py-gutter-xs z-30">
+            <a href="#edit-profile" class="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-surface hover:bg-surface-muted"><i data-lucide="user-cog" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i><span data-design-text-token="body-md" class="font-body text-body-md">Edit Profile</span></a>
+            <div class="my-gutter-xs border-t border-border"></div>
+            <a href="#logout" class="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container"><i data-lucide="log-out" class="w-4 h-4" aria-hidden="true"></i><span data-design-text-token="body-md" class="font-body text-body-md">Logout</span></a>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+
+        <!-- Page Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Room Inventory</h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Master list of all 120 physical rooms at V Convention by floor, category, and housekeeping state.</p>
+          </div>
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover">
+            <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Add Room</span>
+          </button>
+        </div>
+
+        <!-- Room Inventory Table Card -->
+        <section aria-label="Room Inventory List" class="bg-surface-card border border-border rounded-card overflow-hidden">
+          <div class="p-gutter-xl border-b border-border flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true"></i>
+              <input type="search" placeholder="Search room number..." aria-label="Search rooms" class="h-10 pl-9 pr-gutter-md w-56 rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+            </div>
+            <div class="flex flex-wrap items-center gap-gutter-md">
+              <div data-component-id="select-native" data-component-type="select" data-component-variant="native" class="relative inline-flex items-center">
+                <select aria-label="Filter by Category" class="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer">
+                  <option value="all">All Categories</option>
+                  <option value="suite">Suite</option>
+                  <option value="deluxe">Deluxe</option>
+                  <option value="standard">Standard</option>
+                  <option value="vididhillu">Vididhillu</option>
+                </select>
+              </div>
+              <div data-component-id="select-native" data-component-type="select" data-component-variant="native" class="relative inline-flex items-center">
+                <select aria-label="Filter by Floor" class="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer">
+                  <option value="all">All Floors</option>
+                  <option value="1">1st Floor</option>
+                  <option value="2">2nd Floor</option>
+                  <option value="3">3rd Floor</option>
+                  <option value="4">4th Floor</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-surface border-b border-border">
+                <tr>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Room No.</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Floor</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Category</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Wing / View</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Housekeeping</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Operational Status</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right"><span data-design-text-token="label-md">Action</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border">
+                <tr class="hover:bg-surface">
+                  <td class="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap"><span data-design-text-token="label-md">101</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">1st Floor</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap"><span data-design-text-token="body-md">Standard</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">East Wing • Courtyard</span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Ready</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-info-container text-on-info-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Occupied</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs"><a href="/dashboard/room-inventory-form" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a><button type="button" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm">Disable</button></div></td>
+                </tr>
+                <tr class="hover:bg-surface">
+                  <td class="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap"><span data-design-text-token="label-md">205</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">2nd Floor</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap"><span data-design-text-token="body-md">Deluxe</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">North Wing • City View</span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Ready</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Available</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs"><a href="/dashboard/room-inventory-form" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a><button type="button" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm">Disable</button></div></td>
+                </tr>
+                <tr class="hover:bg-surface">
+                  <td class="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap"><span data-design-text-token="label-md">304</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">3rd Floor</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap"><span data-design-text-token="body-md">Vididhillu</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">Heritage Block • Garden</span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Inspecting</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Maintenance</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs"><a href="/dashboard/room-inventory-form" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a><button type="button" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-success-container hover:bg-success-container font-supporting text-supporting-sm">Enable</button></div></td>
+                </tr>
+                <tr class="hover:bg-surface">
+                  <td class="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap"><span data-design-text-token="label-md">402</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">4th Floor</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap"><span data-design-text-token="body-md">Suite</span></td>
+                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">Executive Wing • Pool View</span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Ready</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Reserved</span></span></td>
+                  <td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs"><a href="/dashboard/room-inventory-form" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a><button type="button" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm">Disable</button></div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.lucide) window.lucide.createIcons();
+      document.querySelectorAll('.nav-group-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var group = btn.closest('.nav-group');
+          var items = group.querySelector('.nav-group-items');
+          var isOpen = group.getAttribute('data-open') === 'true';
+          group.setAttribute('data-open', isOpen ? 'false' : 'true');
+          btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+          if (items) { if (isOpen) items.classList.add('hidden'); else items.classList.remove('hidden'); }
+        });
+      });
+      var notifBtn = document.getElementById('notification-btn');
+      var notifMenu = document.getElementById('notification-dropdown');
+      var profileBtn = document.getElementById('profile-btn');
+      var profileMenu = document.getElementById('profile-dropdown');
+      function closeAll() {
+        if (notifMenu) { notifMenu.setAttribute('hidden', ''); notifBtn.setAttribute('aria-expanded', 'false'); }
+        if (profileMenu) { profileMenu.setAttribute('hidden', ''); profileBtn.setAttribute('aria-expanded', 'false'); }
+      }
+      if (notifBtn && notifMenu) notifBtn.addEventListener('click', function (e) { e.stopPropagation(); var h = notifMenu.hasAttribute('hidden'); closeAll(); if (h) { notifMenu.removeAttribute('hidden'); notifBtn.setAttribute('aria-expanded', 'true'); } });
+      if (profileBtn && profileMenu) profileBtn.addEventListener('click', function (e) { e.stopPropagation(); var h = profileMenu.hasAttribute('hidden'); closeAll(); if (h) { profileMenu.removeAttribute('hidden'); profileBtn.setAttribute('aria-expanded', 'true'); } });
+      document.addEventListener('click', closeAll);
+    });
+  </script>
+
+
+<script data-vconvention-nav>
+document.addEventListener("click", function (event) {
+  var el = event.target.closest("a, button");
+  if (!el) return;
+  var label = (el.textContent || "").replace(/\s+/g, " ").trim();
+  if (label === "Logout" || label === "Log out") {
+    event.preventDefault();
+    event.stopPropagation();
+    fetch("/api/auth/sign-out", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).finally(function () {
+      window.location.href = "/login";
+    });
+    return;
+  }
+  if (!el.closest("main")) return;
+  if (!/^(Add|New|Edit|Invite|Generate|Record|Schedule|Create)\b/.test(label)) return;
+  var slug = window.location.pathname.replace(/\/$/, "").split("/").pop() || "super-admin-dashboard";
+  if (slug === "dashboard") slug = "super-admin-dashboard";
+  var editors = {"room-assets-amenities":"/dashboard/add-edit-asset-and-amenity","room-rate-mapping":"/dashboard/add-edit-room-and-rate-mapping","guest-management":"/dashboard/add-edit-guest","invoices":"/dashboard/generate-edit-invoice","channel-connections":"/dashboard/add-edit-channel-connection","room-pricing":"/dashboard/add-edit-rate-plan","roles-permissions":"/dashboard/add-edit-role-and-permissions","room-inventory":"/dashboard/add-edit-room","misc-charges":"/dashboard/add-edit-miscellaneous-charge","service-manager-assignments":"/dashboard/add-edit-service-assignment","payment-transactions":"/dashboard/record-edit-payment","room-inspections":"/dashboard/schedule-edit-inspection","all-reservations":"/dashboard/add-edit-reservation","room-categories":"/dashboard/add-edit-room-category","all-users":"/dashboard/add-edit-user"};
+  var dest = editors[slug];
+  if (!dest) return;
+  event.preventDefault();
+  event.stopPropagation();
+  window.location.href = dest;
+}, true);
+</script></body></html>

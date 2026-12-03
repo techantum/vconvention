@@ -1,0 +1,235 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Add / Edit Miscellaneous Charge — VCONVENTION Super Admin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3b489369ca1a6800===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#4F46E5',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#4338CA',
+        'primary-container': '#F2EFFF',
+        'on-primary-container': '#3323CC',
+        'surface': '#F8FAFC',
+        'on-surface': '#0F172A',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F172A',
+        'surface-muted': '#F1F5F9',
+        'on-surface-muted': '#627188',
+        'border': '#E2E8F0',
+        'success': '#10B981',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#006C49',
+        'warning': '#F59E0B',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#855300',
+        'error': '#EF4444',
+        'error-container': '#FFEDEB',
+        'on-error-container': '#B91A24',
+        'info': '#3B82F6',
+        'info-container': '#EDF0FF',
+        'on-info-container': '#004395',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'control': '10px',
+        'md': '12px',
+        'card': '14px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'kpi': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'section': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'supporting': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'page-title': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'section-heading': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'card-title': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'supporting-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-screen flex bg-surface">
+    <aside class="w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col">
+      <div class="h-16 px-gutter-xl flex items-center border-b border-border shrink-0">
+        <a href="/dashboard" class="flex items-center gap-gutter-sm rounded-sm">
+          <span data-design-text-token="section-heading" class="font-section text-section-heading tracking-tight text-on-surface">VCONVENTION</span>
+        </a>
+      </div>
+      <nav aria-label="Main Navigation" class="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs">
+        <div class="nav-group" data-open="true">
+          <button type="button" class="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="true">
+            <span class="flex items-center gap-gutter-md"><i data-lucide="clipboard-check" class="w-4 h-4 text-primary" aria-hidden="true"></i><span data-design-text-token="label-md" class="font-label text-label-md">Room Operations</span></span>
+            <i data-lucide="chevron-down" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
+          </button>
+          <div class="nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">
+            <a href="/dashboard/room-inspections" class="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted"><span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm">Room Inspections</span></a>
+            <a href="/dashboard/misc-charges" class="flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary"><span data-design-text-token="label-md" class="font-label text-label-md whitespace-nowrap">Miscellaneous Charges</span></a>
+          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-end gap-gutter-md sticky top-0 z-20">
+        <button id="notification-btn" type="button" aria-label="Notifications" class="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface">
+          <i data-lucide="bell" class="w-5 h-5" aria-hidden="true"></i>
+          <span class="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-supporting text-[10px] font-medium leading-none">4</span>
+        </button>
+        <button id="profile-btn" type="button" aria-label="User profile menu" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border">
+          <span data-design-text-token="label-md" class="font-label text-label-md">SA</span>
+        </button>
+      </header>
+
+      <main class="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-5xl">
+        <div class="flex flex-col gap-gutter-md">
+          <a href="/dashboard/misc-charges" class="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit">
+            <i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Back to Miscellaneous Charges</span>
+          </a>
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <h1 data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Add / Edit Miscellaneous Charge</h1>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Post or adjust minibar, laundry, extra bed, airport pickup, or damage charges to a guest folio.</p>
+            </div>
+            <div class="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
+              <button type="button" class="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"><span data-design-text-token="label-md">Edit: #CHG-408</span></button>
+              <button type="button" class="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"><span data-design-text-token="label-md">Post New Charge</span></button>
+            </div>
+          </div>
+        </div>
+
+        <form class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl">
+          <section class="flex flex-col gap-gutter-lg">
+            <div class="pb-gutter-md border-b border-border flex items-center justify-between">
+              <div>
+                <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Charge Details</h2>
+                <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">Automatically linked to the guest&#39;s active room folio.</p>
+              </div>
+              <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-info-container text-on-info-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Posted to Folio</span></span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+              <div class="flex flex-col gap-1.5">
+                <label for="mc-booking" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Booking / Room</label>
+                <select id="mc-booking" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                  <option value="vc-9485" selected>#VC-9485 • Room 214 (Ananya Iyer)</option>
+                  <option value="vc-9486">#VC-9486 • Room 402 (Rohan Deshmukh)</option>
+                  <option value="vc-9479">#VC-9479 • Room 501 (Siddharth Kulkarni)</option>
+                </select>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="mc-cat" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Charge Category</label>
+                <select id="mc-cat" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                  <option value="minibar" selected>Minibar Consumption</option>
+                  <option value="laundry">Laundry &amp; Pressing</option>
+                  <option value="extrabed">Extra Bed / Mattress</option>
+                  <option value="transfer">Airport Transfer</option>
+                  <option value="damage">Asset Damage / Replacement</option>
+                </select>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="mc-amount" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Amount (₹)</label>
+                <input id="mc-amount" type="number" value="1250" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="mc-gst" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">GST Slab</label>
+                <select id="mc-gst" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                  <option value="18" selected>18% GST</option>
+                  <option value="12">12% GST</option>
+                  <option value="5">5% GST</option>
+                </select>
+              </div>
+              <div class="flex flex-col gap-1.5 md:col-span-2">
+                <label for="mc-desc" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Description / Itemized Note</label>
+                <input id="mc-desc" type="text" value="2x Sparkling Water, 1x Cold Brew, 1x Cashew Tin" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+            </div>
+          </section>
+
+          <footer class="pt-gutter-lg border-t border-border flex items-center justify-end gap-gutter-md">
+            <a href="/dashboard/misc-charges" class="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"><span data-design-text-token="label-md">Cancel</span></a>
+            <button type="submit" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md">
+              <i data-lucide="check" class="w-4 h-4" aria-hidden="true"></i>
+              <span data-design-text-token="label-md">Save Charge</span>
+            </button>
+          </footer>
+        </form>
+      </main>
+    </div>
+  </div>
+
+  <script>document.addEventListener('DOMContentLoaded', function () { if (window.lucide) window.lucide.createIcons(); });</script>
+
+
+<script data-vconvention-nav>
+document.addEventListener("click", function (event) {
+  var el = event.target.closest("a, button");
+  if (!el) return;
+  var label = (el.textContent || "").replace(/\s+/g, " ").trim();
+  if (label === "Logout" || label === "Log out") {
+    event.preventDefault();
+    event.stopPropagation();
+    fetch("/api/auth/sign-out", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).finally(function () {
+      window.location.href = "/login";
+    });
+    return;
+  }
+  if (!el.closest("main")) return;
+  if (!/^(Add|New|Edit|Invite|Generate|Record|Schedule|Create)\b/.test(label)) return;
+  var slug = window.location.pathname.replace(/\/$/, "").split("/").pop() || "super-admin-dashboard";
+  if (slug === "dashboard") slug = "super-admin-dashboard";
+  var editors = {"room-assets-amenities":"/dashboard/add-edit-asset-and-amenity","room-rate-mapping":"/dashboard/add-edit-room-and-rate-mapping","guest-management":"/dashboard/add-edit-guest","invoices":"/dashboard/generate-edit-invoice","channel-connections":"/dashboard/add-edit-channel-connection","room-pricing":"/dashboard/add-edit-rate-plan","roles-permissions":"/dashboard/add-edit-role-and-permissions","room-inventory":"/dashboard/add-edit-room","misc-charges":"/dashboard/add-edit-miscellaneous-charge","service-manager-assignments":"/dashboard/add-edit-service-assignment","payment-transactions":"/dashboard/record-edit-payment","room-inspections":"/dashboard/schedule-edit-inspection","all-reservations":"/dashboard/add-edit-reservation","room-categories":"/dashboard/add-edit-room-category","all-users":"/dashboard/add-edit-user"};
+  var dest = editors[slug];
+  if (!dest) return;
+  event.preventDefault();
+  event.stopPropagation();
+  window.location.href = dest;
+}, true);
+</script></body></html>

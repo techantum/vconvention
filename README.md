@@ -1,36 +1,171 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# VCONVENTION
 
-## Getting Started
+Hotel room booking and management platform. This repository is the application foundation: Next.js, PostgreSQL, authentication, and hotel-scoped authorization. Business modules and the approved Google Stitch screens are not implemented yet.
 
-First, run the development server:
+Prisma is not used. PostgreSQL access goes through Drizzle ORM so the Better Auth adapter, migrations, and application queries share one schema.
+
+## Technology stack
+
+- Next.js 16 App Router, React Server Components, TypeScript
+- Tailwind CSS 4
+- PostgreSQL 17
+- Drizzle ORM and Drizzle Kit
+- Better Auth 1.7 with email and password
+- Zod 4
+- ESLint, Prettier, Vitest
+
+## Prerequisites
+
+- Node.js 24 LTS and npm
+- Docker Desktop, for the local database
+
+An existing PostgreSQL 17 database can be used instead of Docker. Put its connection string in `DATABASE_URL` and skip `npm run db:up`.
+
+## Local installation
+
+```bash
+cd D:\Projects\vconvention
+npm install
+copy .env.example .env
+```
+
+Generate a new `BETTER_AUTH_SECRET` with at least 32 characters and set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env`. The password must be 12 to 128 characters. Do not commit `.env`.
+
+The Docker database is bound to `127.0.0.1:5432` and uses the local-only credentials shown in `.env.example` and `docker-compose.yml`. Replace those values before using a shared or hosted database.
+
+## PostgreSQL
+
+Start the local database:
+
+```bash
+npm run db:up
+```
+
+Data is stored in the named volume `vconvention_pg_data`. Stop the container with `npm run db:down`. That command does not delete the volume.
+
+Check connectivity without printing credentials:
+
+```bash
+npm run db:check
+```
+
+Open the Drizzle database browser with `npm run db:studio`.
+
+## Environment variables
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Server | PostgreSQL connection string |
+| `BETTER_AUTH_SECRET` | Server | Session and encryption secret |
+| `BETTER_AUTH_URL` | Server | Public application origin, such as `http://localhost:3000` |
+| `NEXT_PUBLIC_APP_NAME` | Public | Application name |
+| `BOOTSTRAP_ADMIN_EMAIL` | Server | Development Super Admin email |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Server | Development Super Admin password |
+
+Only `NEXT_PUBLIC_APP_NAME` is exposed to the browser.
+
+## Database migrations and seed
+
+Drizzle uses the TypeScript schema directly, so there is no separate database client generation step. `db:generate` writes SQL migrations from `src/lib/db/schema.ts`.
+
+```bash
+npm run db:generate
+npm run db:migrate
+npm run db:seed
+```
+
+Seeding is refused when `NODE_ENV=production`. A repeated seed does not create duplicate hotels, roles, permissions, or the Super Admin account.
+
+The seed creates:
+
+- Sample hotel `VCH-DEMO`
+- System roles: Super Admin, Booking Manager, Service Manager, and Accounts User
+- Permission rows for view, create, update, delete, approve, and export on the foundation resources
+- One development Super Admin, using Better Auth password hashing
+
+Custom roles are supported by the `roles.kind` column and can be added when the roles module is built. They are not seeded.
+
+The Better Auth tables in `src/lib/db/auth-schema.ts` were generated with the Better Auth CLI and then given a status check constraint and a unique account identity index. Regenerate that file only if the auth configuration changes, then reapply those constraints.
+
+## Development server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Production:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build
+npm start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Other checks:
 
-## Learn More
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run format:check
+```
 
-To learn more about Next.js, take a look at the following resources:
+With the dev server running, `npm run verify:http` checks health, login, logout, and hotel scoping. It reads the administrator password from `.env` and does not print it.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Authentication
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Email and password sign-in is enabled. Public self-registration is disabled. Staff accounts are created by the Super Admin module later; the development seed is the only bootstrap path.
 
-## Deploy on Vercel
+Sessions last eight hours, use HTTP-only `SameSite=Lax` cookies, and use the secure cookie flag in production. Inactive, invited, or suspended accounts cannot start a session. Server components and API handlers call Better Auth `getSession`; the proxy only redirects when the session cookie is missing.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Temporary pages:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `/` redirects to `/dashboard` or `/login`
+- `/login` is a minimal sign-in form
+- `/dashboard` shows the signed-in name, role, and a logout action
+
+The approved Stitch login screen replaces this page later.
+
+### Initial administrator
+
+1. Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env`.
+2. Run `npm run db:seed` while `NODE_ENV` is not `production`.
+3. Sign in at `http://localhost:3000/login`.
+
+The seed uses Better Auth's password hasher and internal account API. It does not write the password to logs or audit metadata. If the email already exists, the password is left unchanged and the global Super Admin assignment is added only when it is missing.
+
+## API endpoints
+
+| Method | Path | Access |
+| --- | --- | --- |
+| GET, POST | `/api/auth/*` | Better Auth handler |
+| GET | `/api/health` | Public. Reports application and database status without connection details |
+| GET | `/api/me` | Signed-in active user. Returns profile, roles, and permission keys |
+| GET | `/api/hotels` | Signed-in active user. Optional `status=active` or `status=inactive`. Returns only hotels that user may view |
+
+Authorization is enforced in the hotel service. A Super Admin assignment with no hotel id can view every hotel. Any other assignment can view only its own hotel, and only when that role includes `hotels.view`.
+
+## Folder structure
+
+```text
+src/
+  app/
+    (auth)/login/          temporary sign-in page
+    (admin)/dashboard/     protected placeholder
+    api/auth, health, me, hotels
+  components/ui/           reserved for future Stitch components
+  config/env.ts            server environment validation
+  lib/auth, db, permissions, validations, utils
+  server/services          auth bootstrap, access, hotels, audit
+  server/repositories
+  types
+drizzle/                   generated SQL migrations
+public/images, public/icons
+```
+
+Business rules stay in `src/server` and `src/lib`. Pages stay thin so the Stitch screens can replace them without moving database or permission code.
+
+## Google Stitch
+
+Tailwind is installed and global CSS only imports Tailwind. No component library, color system, or application shell has been added. `.cursor/mcp.json` is present for the local Stitch connection and is gitignored because it contains a credential. Do not commit that file or change its credentials.
+
+The next step is to import the approved Stitch screens and implement the dashboard and shared layout from those designs.
