@@ -146,11 +146,14 @@ async function loadPageHtml(key: string) {
 function injectBranding(html: string, branding: Awaited<ReturnType<typeof getBrandingForTheme>>) {
   const css = brandingThemeCss(branding);
   const fontLink = `<link rel="stylesheet" href="${googleFontsHref(branding.fontFamily)}">`;
+  const faviconLink = branding.faviconUrl
+    ? `<link id="vconvention-favicon" rel="icon" href="${branding.faviconUrl}">`
+    : "";
   const styleTag = `<style id="vconvention-branding">${css}</style>`;
 
   let next = html.includes("</head>")
-    ? html.replace("</head>", `${fontLink}${styleTag}</head>`)
-    : `${fontLink}${styleTag}${html}`;
+    ? html.replace("</head>", `${fontLink}${faviconLink}${styleTag}</head>`)
+    : `${fontLink}${faviconLink}${styleTag}${html}`;
 
   if (branding.logoUrl) {
     next = next.replace(

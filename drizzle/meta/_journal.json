@@ -29,6 +29,13 @@
       "when": 1796294645209,
       "tag": "0003_button_colors",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796295754551,
+      "tag": "0004_favicon_url",
+      "breakpoints": true
     }
   ]
 }

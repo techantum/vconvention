@@ -1,6 +1,7 @@
 export type BrandingTheme = {
   companyName: string;
   logoUrl: string | null;
+  faviconUrl?: string | null;
   primaryButtonColor: string;
   primaryButtonTextColor: string;
   secondaryButtonColor: string;

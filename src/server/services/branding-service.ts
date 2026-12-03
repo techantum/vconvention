@@ -27,6 +27,14 @@ const ALLOWED_LOGO_TYPES = new Map([
   ["image/webp", "webp"],
   ["image/svg+xml", "svg"],
 ]);
+const ALLOWED_FAVICON_TYPES = new Map([
+  ["image/x-icon", "ico"],
+  ["image/vnd.microsoft.icon", "ico"],
+  ["image/png", "png"],
+  ["image/svg+xml", "svg"],
+  ["image/webp", "webp"],
+  ["image/jpeg", "jpg"],
+]);
 
 export async function getBrandingSettings() {
   return ensureBrandingSettings();
@@ -114,6 +122,43 @@ export async function saveBrandingLogo(userId: string, file: File) {
     entityType: "branding_settings",
     entityId: updated.id,
     metadata: { logoUrl },
+  });
+
+  return updated;
+}
+
+export async function saveBrandingFavicon(userId: string, file: File) {
+  await requireBrandingPermission(userId, "branding.update");
+  await ensureBrandingSettings();
+
+  let extension = ALLOWED_FAVICON_TYPES.get(file.type);
+  if (!extension && file.name.toLowerCase().endsWith(".ico")) {
+    extension = "ico";
+  }
+  if (!extension) {
+    throw new AppError(400, "INVALID_FAVICON_TYPE", "Favicon must be ICO, PNG, SVG, WEBP, or JPG.");
+  }
+  if (file.size > 1 * 1024 * 1024) {
+    throw new AppError(400, "FAVICON_TOO_LARGE", "Favicon must be 1MB or smaller.");
+  }
+
+  await mkdir(LOGO_DIR, { recursive: true });
+  const filename = `favicon-${Date.now()}.${extension}`;
+  const absolute = path.join(LOGO_DIR, filename);
+  const buffer = Buffer.from(await file.arrayBuffer());
+  await writeFile(absolute, buffer);
+
+  const faviconUrl = `/uploads/branding/${filename}`;
+  const updated = await updateBrandingSettings({ faviconUrl });
+  if (!updated) throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save favicon.");
+  setBrandingCache(updated);
+
+  await writeAuditLog({
+    userId,
+    action: "branding.favicon_uploaded",
+    entityType: "branding_settings",
+    entityId: updated.id,
+    metadata: { faviconUrl },
   });
 
   return updated;

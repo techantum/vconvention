@@ -134,6 +134,7 @@ export const brandingSettings = pgTable("branding_settings", {
   id: text("id").primaryKey().default("default"),
   companyName: text("company_name").notNull().default("VCONVENTION"),
   logoUrl: text("logo_url"),
+  faviconUrl: text("favicon_url"),
   contactEmail: text("contact_email"),
   contactPhone: text("contact_phone"),
   contactAddress: text("contact_address"),
