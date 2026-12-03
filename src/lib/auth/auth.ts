@@ -39,6 +39,10 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 8,
     updateAge: 60 * 60,
+    cookieCache: {
+      enabled: true,
+      maxAge: 60 * 5,
+    },
   },
   advanced: {
     useSecureCookies: env.NODE_ENV === "production",

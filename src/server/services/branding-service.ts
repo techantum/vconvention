@@ -12,6 +12,15 @@ import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 
 const LOGO_DIR = path.join(process.cwd(), "public", "uploads", "branding");
+const BRANDING_CACHE_TTL_MS = 60_000;
+type BrandingRow = Awaited<ReturnType<typeof ensureBrandingSettings>>;
+let cachedBranding: { value: BrandingRow; expiresAt: number } | null = null;
+
+function setBrandingCache(value: BrandingRow) {
+  cachedBranding = { value, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+  return value;
+}
+
 const ALLOWED_LOGO_TYPES = new Map([
   ["image/png", "png"],
   ["image/jpeg", "jpg"],
@@ -59,6 +68,7 @@ export async function saveBrandingSettings(userId: string, input: BrandingUpdate
   });
 
   if (!updated) throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save branding settings.");
+  setBrandingCache(updated);
 
   await writeAuditLog({
     userId,
@@ -92,6 +102,7 @@ export async function saveBrandingLogo(userId: string, file: File) {
   const logoUrl = `/uploads/branding/${filename}`;
   const updated = await updateBrandingSettings({ logoUrl });
   if (!updated) throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save logo.");
+  setBrandingCache(updated);
 
   await writeAuditLog({
     userId,
@@ -105,5 +116,9 @@ export async function saveBrandingLogo(userId: string, file: File) {
 }
 
 export async function getBrandingForTheme() {
-  return (await findBrandingSettings()) ?? (await ensureBrandingSettings());
+  if (cachedBranding && cachedBranding.expiresAt > Date.now()) {
+    return cachedBranding.value;
+  }
+  const value = (await findBrandingSettings()) ?? (await ensureBrandingSettings());
+  return setBrandingCache(value);
 }
