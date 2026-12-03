@@ -26,19 +26,31 @@ const hexColor = z
 const cssSize = z
   .string()
   .trim()
-  .regex(/^\d+(\.\d+)?(px|rem|em)$/, "Use a CSS size like 14px or 1rem");
+  .regex(/^\d+(\.\d+)?px$/, "Use a pixel size like 14px");
+
+const optionalPhone = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? undefined : trimmed;
+  },
+  z
+    .string()
+    .regex(/^\+\d{1,4}\d{10}$/, "Enter a country code and a 10-digit phone number (e.g., +919876543210).")
+    .optional(),
+);
 
 export const brandingUpdateSchema = z.object({
-  companyName: z.string().trim().min(1).max(120),
+  companyName: z.string().trim().min(1, "Company name is required.").max(120),
   contactEmail: z.preprocess(
     (value) => {
       if (typeof value !== "string") return value;
       const trimmed = value.trim();
       return trimmed.length === 0 ? undefined : trimmed;
     },
-    z.email().optional(),
+    z.email("Enter a valid email address.").optional(),
   ),
-  contactPhone: optionalText,
+  contactPhone: optionalPhone,
   contactAddress: optionalText,
   websiteUrl: optionalUrl,
   facebookUrl: optionalUrl,

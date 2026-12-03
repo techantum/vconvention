@@ -40,16 +40,32 @@ export function brandingThemeCss(theme: BrandingTheme) {
   --brand-h5-size: ${theme.h5Size};
   --brand-h6-size: ${theme.h6Size};
 }
-body, .font-body, .font-title, .font-section, .font-label, .font-supporting, .font-kpi {
+body, button, input, select, textarea, h1, h2, h3, h4, h5, h6, p, a, span, label, th, td,
+.font-body, .font-title, .font-section, .font-label, .font-supporting, .font-kpi {
   font-family: var(--brand-font-family) !important;
 }
-p, .text-body-md { font-size: var(--brand-paragraph-size) !important; }
-h1, .text-page-title { font-size: var(--brand-h1-size) !important; }
-h2, .text-section-heading { font-size: var(--brand-h2-size) !important; }
-h3 { font-size: var(--brand-h3-size) !important; }
-h4, .text-card-title { font-size: var(--brand-h4-size) !important; }
-h5, .text-label-md { font-size: var(--brand-h5-size) !important; }
-h6, .text-supporting-sm { font-size: var(--brand-h6-size) !important; }
+body, p, li, td, input, select, textarea, .text-body-md, .text-sm, [data-design-text-token="body-md"] {
+  font-size: var(--brand-paragraph-size) !important;
+}
+h1, .text-page-title, .text-kpi-value, .text-2xl, .text-3xl,
+[data-design-text-token="page-title"], [data-design-text-token="kpi-value"] {
+  font-size: var(--brand-h1-size) !important;
+}
+h2, .text-section-heading, .text-xl, [data-design-text-token="section-heading"] {
+  font-size: var(--brand-h2-size) !important;
+}
+h3, .text-lg {
+  font-size: var(--brand-h3-size) !important;
+}
+h4, .text-card-title, .text-base, [data-design-text-token="card-title"] {
+  font-size: var(--brand-h4-size) !important;
+}
+h5, label, th, button, .text-label-md, [data-design-text-token="label-md"] {
+  font-size: var(--brand-h5-size) !important;
+}
+h6, small, .text-supporting-sm, .text-xs, [data-design-text-token="supporting-sm"] {
+  font-size: var(--brand-h6-size) !important;
+}
 
 /* Primary button & accent */
 .bg-primary { background-color: var(--color-primary-button) !important; }
@@ -64,15 +80,15 @@ a.bg-primary svg {
 .border-primary, .focus\\:border-primary:focus { border-color: var(--color-primary-button) !important; }
 
 /* Secondary buttons */
-main button.bg-surface-card.border-border,
+main button.bg-surface-card.border-border:not([data-dropdown-trigger]),
 main a.bg-surface-card.border-border,
 button[data-component-variant="secondary"],
 a[data-component-variant="secondary"] {
   background-color: var(--color-secondary-button) !important;
   color: var(--color-secondary-button-text) !important;
 }
-main button.bg-surface-card.border-border svg,
-main button.bg-surface-card.border-border i,
+main button.bg-surface-card.border-border:not([data-dropdown-trigger]) svg,
+main button.bg-surface-card.border-border:not([data-dropdown-trigger]) i,
 main a.bg-surface-card.border-border svg,
 main a.bg-surface-card.border-border i,
 button[data-component-variant="secondary"] svg,
@@ -81,7 +97,7 @@ a[data-component-variant="secondary"] svg,
 a[data-component-variant="secondary"] i {
   color: var(--color-secondary-button-text) !important;
 }
-main button.bg-surface-card.border-border:hover,
+main button.bg-surface-card.border-border:not([data-dropdown-trigger]):hover,
 main a.bg-surface-card.border-border:hover,
 button[data-component-variant="secondary"]:hover,
 a[data-component-variant="secondary"]:hover {
