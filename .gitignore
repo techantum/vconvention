@@ -24,6 +24,10 @@
 .DS_Store
 *.pem
 
+# uploaded branding assets
+/public/uploads/branding/*
+!/public/uploads/branding/.gitkeep
+
 # debug
 npm-debug.log*
 yarn-debug.log*

@@ -128,3 +128,31 @@ export const auditLogs = pgTable(
     index("audit_logs_created_at_idx").on(table.createdAt),
   ],
 );
+
+/** Singleton platform branding row (id is always fixed). */
+export const brandingSettings = pgTable("branding_settings", {
+  id: text("id").primaryKey().default("default"),
+  companyName: text("company_name").notNull().default("VCONVENTION"),
+  logoUrl: text("logo_url"),
+  contactEmail: text("contact_email"),
+  contactPhone: text("contact_phone"),
+  contactAddress: text("contact_address"),
+  websiteUrl: text("website_url"),
+  facebookUrl: text("facebook_url"),
+  instagramUrl: text("instagram_url"),
+  twitterUrl: text("twitter_url"),
+  linkedinUrl: text("linkedin_url"),
+  youtubeUrl: text("youtube_url"),
+  primaryColor: text("primary_color").notNull().default("#4F46E5"),
+  secondaryColor: text("secondary_color").notNull().default("#0F172A"),
+  fontFamily: text("font_family").notNull().default("Inter"),
+  paragraphSize: text("paragraph_size").notNull().default("14px"),
+  h1Size: text("h1_size").notNull().default("26px"),
+  h2Size: text("h2_size").notNull().default("22px"),
+  h3Size: text("h3_size").notNull().default("18px"),
+  h4Size: text("h4_size").notNull().default("16px"),
+  h5Size: text("h5_size").notNull().default("14px"),
+  h6Size: text("h6_size").notNull().default("12px"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
