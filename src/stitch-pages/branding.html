@@ -87,6 +87,25 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
 </script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    input[type="color"].vc-color-picker {
+      -webkit-appearance: none;
+      appearance: none;
+      padding: 3px;
+      cursor: pointer;
+    }
+    input[type="color"].vc-color-picker::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type="color"].vc-color-picker::-webkit-color-swatch {
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      border-radius: 6px;
+    }
+    input[type="color"].vc-color-picker::-moz-color-swatch {
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      border-radius: 6px;
+    }
+  </style>
 </head>
 <body class="bg-surface text-on-surface font-body antialiased">
   <div class="min-h-screen flex bg-surface">
@@ -280,7 +299,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
           <div class="flex flex-col gap-gutter-xs">
             <h1 data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Branding</h1>
-            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Upload the company logo and configure contact details, social links, colours, and typography for the platform.</p>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Upload the company logo and configure contact details, colours, and typography for the platform.</p>
           </div>
           <button id="branding-save" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
             <i data-lucide="save" class="w-4 h-4" aria-hidden="true"></i>
@@ -337,48 +356,50 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
           </section>
 
-          <section aria-label="Social Media Links" class="bg-surface-card border border-border rounded-card p-gutter-xl grid grid-cols-1 md:grid-cols-2 gap-gutter-xl">
-            <div class="md:col-span-2">
-              <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Social Media Links</h2>
-            </div>
-            <div class="flex flex-col gap-gutter-xs">
-              <label for="facebookUrl" class="font-label text-label-md text-on-surface">Facebook</label>
-              <input id="facebookUrl" name="facebookUrl" type="url" placeholder="https://" class="h-10 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
-            </div>
-            <div class="flex flex-col gap-gutter-xs">
-              <label for="instagramUrl" class="font-label text-label-md text-on-surface">Instagram</label>
-              <input id="instagramUrl" name="instagramUrl" type="url" placeholder="https://" class="h-10 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
-            </div>
-            <div class="flex flex-col gap-gutter-xs">
-              <label for="twitterUrl" class="font-label text-label-md text-on-surface">X / Twitter</label>
-              <input id="twitterUrl" name="twitterUrl" type="url" placeholder="https://" class="h-10 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
-            </div>
-            <div class="flex flex-col gap-gutter-xs">
-              <label for="linkedinUrl" class="font-label text-label-md text-on-surface">LinkedIn</label>
-              <input id="linkedinUrl" name="linkedinUrl" type="url" placeholder="https://" class="h-10 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
-            </div>
-            <div class="flex flex-col gap-gutter-xs md:col-span-2">
-              <label for="youtubeUrl" class="font-label text-label-md text-on-surface">YouTube</label>
-              <input id="youtubeUrl" name="youtubeUrl" type="url" placeholder="https://" class="h-10 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
-            </div>
-          </section>
-
           <section aria-label="Colour Setup" class="bg-surface-card border border-border rounded-card p-gutter-xl grid grid-cols-1 md:grid-cols-2 gap-gutter-xl">
             <div class="md:col-span-2">
               <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Colour Setup</h2>
             </div>
             <div class="flex flex-col gap-gutter-xs">
-              <label for="primaryColor" class="font-label text-label-md text-on-surface">Primary Colour</label>
+              <label for="primaryButtonColor" class="font-label text-label-md text-on-surface">Primary Button Colour</label>
               <div class="flex items-center gap-gutter-md">
-                <input id="primaryColorPicker" type="color" class="h-10 w-14 rounded-control border border-border bg-surface-card" />
-                <input id="primaryColor" name="primaryColor" type="text" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
+                <input id="primaryButtonColorPicker" type="color" value="#4f46e5" aria-label="Pick Primary Button Colour" class="vc-color-picker h-10 w-14 shrink-0 rounded-control border border-border bg-surface-card" />
+                <input id="primaryButtonColor" name="primaryButtonColor" type="text" value="#4F46E5" placeholder="#4F46E5" maxlength="7" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md uppercase focus:border-primary focus:ring-2 focus:ring-primary/20" />
               </div>
             </div>
             <div class="flex flex-col gap-gutter-xs">
-              <label for="secondaryColor" class="font-label text-label-md text-on-surface">Secondary Colour</label>
+              <label for="primaryButtonTextColor" class="font-label text-label-md text-on-surface">Primary Button Text Colour</label>
               <div class="flex items-center gap-gutter-md">
-                <input id="secondaryColorPicker" type="color" class="h-10 w-14 rounded-control border border-border bg-surface-card" />
-                <input id="secondaryColor" name="secondaryColor" type="text" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20" />
+                <input id="primaryButtonTextColorPicker" type="color" value="#ffffff" aria-label="Pick Primary Button Text Colour" class="vc-color-picker h-10 w-14 shrink-0 rounded-control border border-border bg-surface-card" />
+                <input id="primaryButtonTextColor" name="primaryButtonTextColor" type="text" value="#FFFFFF" placeholder="#FFFFFF" maxlength="7" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md uppercase focus:border-primary focus:ring-2 focus:ring-primary/20" />
+              </div>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="secondaryButtonColor" class="font-label text-label-md text-on-surface">Secondary Button Colour</label>
+              <div class="flex items-center gap-gutter-md">
+                <input id="secondaryButtonColorPicker" type="color" value="#ffffff" aria-label="Pick Secondary Button Colour" class="vc-color-picker h-10 w-14 shrink-0 rounded-control border border-border bg-surface-card" />
+                <input id="secondaryButtonColor" name="secondaryButtonColor" type="text" value="#FFFFFF" placeholder="#FFFFFF" maxlength="7" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md uppercase focus:border-primary focus:ring-2 focus:ring-primary/20" />
+              </div>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="secondaryButtonTextColor" class="font-label text-label-md text-on-surface">Secondary Button Text Colour</label>
+              <div class="flex items-center gap-gutter-md">
+                <input id="secondaryButtonTextColorPicker" type="color" value="#0f172a" aria-label="Pick Secondary Button Text Colour" class="vc-color-picker h-10 w-14 shrink-0 rounded-control border border-border bg-surface-card" />
+                <input id="secondaryButtonTextColor" name="secondaryButtonTextColor" type="text" value="#0F172A" placeholder="#0F172A" maxlength="7" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md uppercase focus:border-primary focus:ring-2 focus:ring-primary/20" />
+              </div>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="activeStatusColor" class="font-label text-label-md text-on-surface">Active Status Colour</label>
+              <div class="flex items-center gap-gutter-md">
+                <input id="activeStatusColorPicker" type="color" value="#10b981" aria-label="Pick Active Status Colour" class="vc-color-picker h-10 w-14 shrink-0 rounded-control border border-border bg-surface-card" />
+                <input id="activeStatusColor" name="activeStatusColor" type="text" value="#10B981" placeholder="#10B981" maxlength="7" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md uppercase focus:border-primary focus:ring-2 focus:ring-primary/20" />
+              </div>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="hoverColor" class="font-label text-label-md text-on-surface">Hover Colour</label>
+              <div class="flex items-center gap-gutter-md">
+                <input id="hoverColorPicker" type="color" value="#4338ca" aria-label="Pick Hover Colour" class="vc-color-picker h-10 w-14 shrink-0 rounded-control border border-border bg-surface-card" />
+                <input id="hoverColor" name="hoverColor" type="text" value="#4338CA" placeholder="#4338CA" maxlength="7" required pattern="^#([0-9A-Fa-f]{6})$" class="h-10 flex-1 px-gutter-md rounded-control bg-surface-card border border-border text-on-surface font-body text-body-md uppercase focus:border-primary focus:ring-2 focus:ring-primary/20" />
               </div>
             </div>
           </section>
@@ -693,8 +714,8 @@ document.addEventListener("click", function (event) {
 document.addEventListener('DOMContentLoaded', function () {
   var fields = [
     'companyName','contactEmail','contactPhone','contactAddress','websiteUrl',
-    'facebookUrl','instagramUrl','twitterUrl','linkedinUrl','youtubeUrl',
-    'primaryColor','secondaryColor','fontFamily','paragraphSize',
+    'primaryButtonColor','primaryButtonTextColor','secondaryButtonColor','secondaryButtonTextColor',
+    'activeStatusColor','hoverColor','fontFamily','paragraphSize',
     'h1Size','h2Size','h3Size','h4Size','h5Size','h6Size'
   ];
   var statusEl = document.getElementById('branding-status');
@@ -723,16 +744,54 @@ document.addEventListener('DOMContentLoaded', function () {
       (ok ? 'bg-success-container text-on-success-container' : 'bg-error-container text-on-error-container');
   }
 
+  var colorConfigs = [
+    { key: 'primaryButtonColor', pickerId: 'primaryButtonColorPicker', fallback: '#4F46E5', vars: ['--color-primary', '--color-primary-button'] },
+    { key: 'primaryButtonTextColor', pickerId: 'primaryButtonTextColorPicker', fallback: '#FFFFFF', vars: ['--color-primary-button-text'] },
+    { key: 'secondaryButtonColor', pickerId: 'secondaryButtonColorPicker', fallback: '#FFFFFF', vars: ['--color-secondary-button'] },
+    { key: 'secondaryButtonTextColor', pickerId: 'secondaryButtonTextColorPicker', fallback: '#0F172A', vars: ['--color-secondary-button-text'] },
+    { key: 'activeStatusColor', pickerId: 'activeStatusColorPicker', fallback: '#10B981', vars: ['--color-active-status'] },
+    { key: 'hoverColor', pickerId: 'hoverColorPicker', fallback: '#4338CA', vars: ['--color-hover'] }
+  ];
+
+  function normalizeHex(raw) {
+    if (typeof raw !== 'string') return null;
+    var val = raw.trim();
+    if (!val) return null;
+    if (val[0] !== '#') val = '#' + val;
+    if (/^#[0-9A-Fa-f]{3}$/.test(val)) {
+      val = '#' + val[1] + val[1] + val[2] + val[2] + val[3] + val[3];
+    }
+    return /^#[0-9A-Fa-f]{6}$/.test(val) ? val.toUpperCase() : null;
+  }
+
+  function setCssVars(vars, hex) {
+    var root = document.documentElement;
+    vars.forEach(function (name) {
+      root.style.setProperty(name, hex);
+    });
+  }
+
+  function applyLiveColors(branding) {
+    colorConfigs.forEach(function (cfg) {
+      var hex = normalizeHex(branding[cfg.key]) || cfg.fallback;
+      setCssVars(cfg.vars, hex);
+    });
+  }
+
   function fillForm(branding) {
     fields.forEach(function (key) {
       var el = document.getElementById(key);
       if (!el) return;
       el.value = branding[key] || '';
     });
-    var primaryPicker = document.getElementById('primaryColorPicker');
-    var secondaryPicker = document.getElementById('secondaryColorPicker');
-    if (primaryPicker) primaryPicker.value = branding.primaryColor || '#4F46E5';
-    if (secondaryPicker) secondaryPicker.value = branding.secondaryColor || '#0F172A';
+    colorConfigs.forEach(function (cfg) {
+      var hex = normalizeHex(branding[cfg.key]) || cfg.fallback;
+      var text = document.getElementById(cfg.key);
+      var picker = document.getElementById(cfg.pickerId);
+      if (text) text.value = hex;
+      if (picker) picker.value = hex.toLowerCase();
+    });
+    applyLiveColors(branding);
     if (branding.logoUrl) {
       logoPreview.src = branding.logoUrl;
       logoPreview.classList.remove('hidden');
@@ -740,17 +799,39 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  function syncColor(textId, pickerId) {
-    var text = document.getElementById(textId);
-    var picker = document.getElementById(pickerId);
+  function syncColor(cfg) {
+    var text = document.getElementById(cfg.key);
+    var picker = document.getElementById(cfg.pickerId);
     if (!text || !picker) return;
-    picker.addEventListener('input', function () { text.value = picker.value; });
-    text.addEventListener('input', function () {
-      if (/^#([0-9A-Fa-f]{6})$/.test(text.value)) picker.value = text.value;
-    });
+
+    function handlePicker() {
+      var hex = normalizeHex(picker.value) || cfg.fallback;
+      text.value = hex;
+      setCssVars(cfg.vars, hex);
+    }
+
+    function handleText(commit) {
+      var hex = normalizeHex(text.value);
+      if (hex) {
+        picker.value = hex.toLowerCase();
+        if (commit) text.value = hex;
+        setCssVars(cfg.vars, hex);
+      } else if (commit) {
+        var fallback = normalizeHex(picker.value) || cfg.fallback;
+        text.value = fallback;
+        picker.value = fallback.toLowerCase();
+        setCssVars(cfg.vars, fallback);
+      }
+    }
+
+    picker.addEventListener('input', handlePicker);
+    picker.addEventListener('change', handlePicker);
+    text.addEventListener('input', function () { handleText(false); });
+    text.addEventListener('change', function () { handleText(true); });
+    text.addEventListener('blur', function () { handleText(true); });
   }
-  syncColor('primaryColor', 'primaryColorPicker');
-  syncColor('secondaryColor', 'secondaryColorPicker');
+
+  colorConfigs.forEach(syncColor);
 
   fetch('/api/branding', { credentials: 'same-origin' })
     .then(function (res) { return res.json().then(function (body) { return { res: res, body: body }; }); })
@@ -767,6 +848,14 @@ document.addEventListener('DOMContentLoaded', function () {
     fields.forEach(function (key) {
       var el = document.getElementById(key);
       payload[key] = el ? el.value.trim() : '';
+    });
+    colorConfigs.forEach(function (cfg) {
+      var hex = normalizeHex(payload[cfg.key]) || cfg.fallback;
+      payload[cfg.key] = hex;
+      var text = document.getElementById(cfg.key);
+      var picker = document.getElementById(cfg.pickerId);
+      if (text) text.value = hex;
+      if (picker) picker.value = hex.toLowerCase();
     });
     fetch('/api/branding', {
       method: 'PUT',
