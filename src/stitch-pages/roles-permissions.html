@@ -129,7 +129,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <h1 data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Roles &amp; Permissions</h1>
             <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Role-based access control matrix across V Convention operational modules.</p>
           </div>
-          <a href="/dashboard/role-form" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+          <a href="/dashboard/add-edit-role-and-permissions?mode=create" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
             <i data-lucide="shield-plus" class="w-4 h-4" aria-hidden="true"></i>
             <span data-design-text-token="label-md" class="font-label text-label-md">Create Role</span>
           </a>
@@ -180,7 +180,77 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       </main>
     </div>
   </div>
-  <script>document.addEventListener('DOMContentLoaded', function () { if (window.lucide) window.lucide.createIcons(); });</script>
+  <script>
+  document.addEventListener("DOMContentLoaded", function () {
+    var table = document.querySelector("main table");
+    var head = table.querySelector("thead tr");
+    var body = table.querySelector("tbody");
+    var notice = document.createElement("p");
+    notice.className = "hidden rounded-control bg-error-container px-4 py-3 text-sm text-on-error-container";
+    notice.setAttribute("role", "alert");
+    document.querySelector("main").prepend(notice);
+    var roles = [];
+    var escapeHtml = function (value) {
+      return String(value || "").replace(/[&<>"']/g, function (char) {
+        return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char];
+      });
+    };
+    var showError = function (message) {
+      notice.textContent = message || "";
+      notice.classList.toggle("hidden", !message);
+    };
+    var render = function () {
+      head.innerHTML = "<th class='py-gutter-md px-gutter-lg'>Role</th><th class='py-gutter-md px-gutter-lg'>Type</th><th class='py-gutter-md px-gutter-lg'>Scope</th><th class='py-gutter-md px-gutter-lg'>Permissions</th><th class='py-gutter-md px-gutter-lg'>Status</th><th class='py-gutter-md px-gutter-lg text-right'>Action</th>";
+      body.innerHTML = roles.map(function (role) {
+        var permissionSummary = role.permissions.length
+          ? role.permissions.map(function (key) { return escapeHtml(key); }).join(", ")
+          : "No permissions";
+        var actions = role.kind === "custom"
+          ? '<a href="/dashboard/add-edit-role-and-permissions?roleId=' + encodeURIComponent(role.id) + '" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a><button type="button" data-role-id="' + escapeHtml(role.id) + '" data-active="' + String(role.isActive) + '" class="ml-1 h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm">' + (role.isActive ? "Deactivate" : "Activate") + '</button>'
+          : '<span class="text-on-surface-muted">System role</span>';
+        return '<tr class="hover:bg-surface"><td class="py-gutter-md px-gutter-lg"><p class="font-label text-label-md text-on-surface">' + escapeHtml(role.name) + '</p><p class="text-sm text-on-surface-muted">' + escapeHtml(role.description || "") + '</p></td><td class="py-gutter-md px-gutter-lg">' + (role.kind === "system" ? "System" : "Custom") + '</td><td class="py-gutter-md px-gutter-lg">' + (role.isGlobal ? "Global" : "Hotel") + '</td><td class="max-w-xl py-gutter-md px-gutter-lg text-sm">' + permissionSummary + '</td><td class="py-gutter-md px-gutter-lg">' + (role.isActive ? "Active" : "Inactive") + '</td><td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap">' + actions + '</td></tr>';
+      }).join("");
+      if (!roles.length) body.innerHTML = '<tr><td colspan="6" class="px-gutter-lg py-10 text-center text-on-surface-muted">No roles found.</td></tr>';
+    };
+    var load = async function () {
+      try {
+        var response = await fetch("/api/roles");
+        var result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.error && result.error.message || "Unable to load roles.");
+        roles = result.data.roles;
+        showError("");
+        render();
+      } catch (error) {
+        showError(error.message || "Unable to load roles.");
+        body.innerHTML = "";
+      }
+    };
+    body.addEventListener("click", async function (event) {
+      var button = event.target.closest("[data-role-id]");
+      if (!button) return;
+      var role = roles.find(function (item) { return item.id === button.dataset.roleId; });
+      if (!role) return;
+      var isActive = button.dataset.active !== "true";
+      if (!window.confirm((isActive ? "Activate " : "Deactivate ") + role.name + "?")) return;
+      button.disabled = true;
+      try {
+        var response = await fetch("/api/roles/" + encodeURIComponent(role.id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isActive: isActive })
+        });
+        var result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.error && result.error.message || "Unable to update role.");
+        await load();
+      } catch (error) {
+        showError(error.message || "Unable to update role.");
+        button.disabled = false;
+      }
+    });
+    load();
+    if (window.lucide) window.lucide.createIcons();
+  });
+  </script>
 
 
 <script data-vconvention-nav>

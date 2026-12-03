@@ -15,6 +15,13 @@
       "when": 1796291284679,
       "tag": "0001_special_vulture",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796294824961,
+      "tag": "0002_fat_queen_noir",
+      "breakpoints": true
     }
   ]
 }

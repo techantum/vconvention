@@ -140,7 +140,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           </div>
         </div>
 
-        <form class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl">
+        <p id="role-form-notice" class="hidden rounded-control bg-error-container px-4 py-3 text-sm text-on-error-container" role="alert"></p>
+        <form id="role-form" class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl">
           <section class="flex flex-col gap-gutter-lg">
             <div class="pb-gutter-md border-b border-border flex items-center justify-between">
               <div>
@@ -165,7 +166,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           <section class="flex flex-col gap-gutter-md pt-gutter-md border-t border-border">
             <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Module Permissions</h2>
             <div class="overflow-x-auto border border-border rounded-control">
-              <table class="w-full text-left border-collapse">
+                <table class="w-full text-left border-collapse">
                 <thead class="bg-surface border-b border-border">
                   <tr>
                     <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted"><span data-design-text-token="label-md">Module</span></th>
@@ -214,7 +215,100 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     </div>
   </div>
 
-  <script>document.addEventListener('DOMContentLoaded', function () { if (window.lucide) window.lucide.createIcons(); });</script>
+  <script>
+  document.addEventListener("DOMContentLoaded", async function () {
+    var form = document.getElementById("role-form");
+    var notice = document.getElementById("role-form-notice");
+    var nameInput = document.getElementById("rl-name");
+    var descriptionInput = document.getElementById("rl-desc");
+    var permissionTable = form.querySelector("table");
+    var query = new URLSearchParams(window.location.search);
+    var roleId = query.get("roleId");
+    var permissions = [];
+    var role = null;
+    var setError = function (message) {
+      notice.textContent = message || "";
+      notice.classList.toggle("hidden", !message);
+    };
+    var escapeHtml = function (value) {
+      return String(value || "").replace(/[&<>"']/g, function (char) {
+        return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char];
+      });
+    };
+    try {
+      var requests = await Promise.all([fetch("/api/permissions"), roleId ? fetch("/api/roles") : Promise.resolve(null)]);
+      var permissionResult = await requests[0].json();
+      if (!requests[0].ok || !permissionResult.ok) throw new Error(permissionResult.error && permissionResult.error.message || "Unable to load permissions.");
+      permissions = permissionResult.data.permissions;
+      if (roleId) {
+        var roleResult = await requests[1].json();
+        if (!requests[1].ok || !roleResult.ok) throw new Error(roleResult.error && roleResult.error.message || "Unable to load roles.");
+        role = roleResult.data.roles.find(function (item) { return item.id === roleId; });
+        if (!role) throw new Error("Role not found.");
+        if (role.kind !== "custom") throw new Error("System roles cannot be changed.");
+        nameInput.value = role.name;
+        descriptionInput.value = role.description || "";
+        document.querySelector("main h1").textContent = "Edit Role & Permissions";
+        document.querySelector("main form button[type=submit] span").textContent = "Save Role";
+        var status = form.querySelector("section > div span");
+        if (status) status.textContent = role.isActive ? "Active" : "Inactive";
+      } else {
+        nameInput.value = "";
+        descriptionInput.value = "";
+        document.querySelector("main h1").textContent = "Create Role";
+        document.querySelector("main form button[type=submit] span").textContent = "Create Role";
+      }
+
+      var actions = ["view", "create", "update", "delete", "approve", "export"];
+      var resourceLabels = {hotels:"Hotels",users:"Users",roles:"Roles","audit_logs":"Audit Logs",branding:"Branding"};
+      var header = permissionTable.querySelector("thead tr");
+      header.innerHTML = "<th scope='col' class='py-gutter-md px-gutter-lg'>Resource</th>" + actions.map(function (action) {
+        return "<th scope='col' class='py-gutter-md px-gutter-lg text-center'>" + action + "</th>";
+      }).join("");
+      var resources = Array.from(new Set(permissions.map(function (permission) { return permission.resource; })));
+      permissionTable.querySelector("tbody").innerHTML = resources.map(function (resource) {
+        return "<tr><td class='py-gutter-md px-gutter-lg'>" + escapeHtml(resourceLabels[resource] || resource) + "</td>" + actions.map(function (action) {
+          var key = resource + "." + action;
+          var exists = permissions.some(function (item) { return item.key === key; });
+          var checked = Boolean(role && role.permissions.includes(key));
+          return "<td class='py-gutter-md px-gutter-lg text-center'><input type='checkbox' data-permission='" + key + "'" + (checked ? " checked" : "") + (exists ? "" : " disabled") + " aria-label='" + escapeHtml(key) + "' class='w-4 h-4 rounded border-border text-primary'></td>";
+        }).join("") + "</tr>";
+      }).join("");
+    } catch (error) {
+      setError(error.message || "Unable to load role editor.");
+      form.querySelectorAll("input, button").forEach(function (element) { element.disabled = true; });
+      return;
+    }
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      setError("");
+      var selectedPermissions = Array.from(form.querySelectorAll("[data-permission]:checked")).map(function (input) {
+        return input.dataset.permission;
+      });
+      var button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        var response = await fetch(roleId ? "/api/roles/" + encodeURIComponent(roleId) : "/api/roles", {
+          method: roleId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: nameInput.value.trim(),
+            description: descriptionInput.value.trim() || null,
+            permissions: selectedPermissions
+          })
+        });
+        var result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.error && result.error.message || "Unable to save role.");
+        window.location.href = "/dashboard/roles-permissions";
+      } catch (error) {
+        setError(error.message || "Unable to save role.");
+        button.disabled = false;
+      }
+    });
+    if (window.lucide) window.lucide.createIcons();
+  });
+  </script>
 
 
 <script data-vconvention-nav>

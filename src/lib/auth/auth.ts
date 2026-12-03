@@ -34,6 +34,11 @@ export const auth = betterAuth({
         defaultValue: "active",
         input: false,
       },
+      phone: {
+        type: "string",
+        required: false,
+        input: false,
+      },
     },
   },
   session: {
