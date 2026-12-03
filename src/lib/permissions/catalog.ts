@@ -2,7 +2,7 @@ export const PERMISSION_ACTIONS = ["view", "create", "update", "delete", "approv
 
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
-export const FOUNDATION_RESOURCES = ["hotels", "users", "roles", "audit_logs"] as const;
+export const FOUNDATION_RESOURCES = ["hotels", "users", "roles", "audit_logs", "branding"] as const;
 
 export type FoundationResource = (typeof FOUNDATION_RESOURCES)[number];
 

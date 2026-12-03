@@ -20,13 +20,15 @@ const serverSchema = z.object({
 export type ServerEnv = z.infer<typeof serverSchema>;
 
 let cached: ServerEnv | undefined;
+let cachedDatabaseUrl: string | undefined;
 
 export function getServerEnv(): ServerEnv {
   if (typeof window !== "undefined") {
     throw new Error("Server environment cannot be read in the browser.");
   }
 
-  if (cached) return cached;
+  // Next.js can reload .env without restarting the process; refresh when DATABASE_URL changes.
+  if (cached && process.env.DATABASE_URL === cachedDatabaseUrl) return cached;
 
   const parsed = serverSchema.safeParse(process.env);
   if (!parsed.success) {
@@ -35,6 +37,7 @@ export function getServerEnv(): ServerEnv {
   }
 
   cached = parsed.data;
+  cachedDatabaseUrl = parsed.data.DATABASE_URL;
   return cached;
 }
 

@@ -1,18 +1,22 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { getServerEnv } from "@/config/env";
+import { databaseSslFor } from "@/lib/db/ssl";
 import { sanitizeErrorMessage } from "@/lib/utils/redact";
 import * as schema from "@/lib/db/schema";
 
-const globalForDb = globalThis as unknown as { vconventionPool?: Pool };
+const globalForDb = globalThis as unknown as {
+  vconventionPool?: Pool;
+  vconventionPoolUrl?: string;
+};
 
-function createPool() {
-  const { DATABASE_URL } = getServerEnv();
+function createPool(databaseUrl: string) {
   const pool = new Pool({
-    connectionString: DATABASE_URL,
+    connectionString: databaseUrl,
     max: 10,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 15_000,
     idleTimeoutMillis: 30_000,
+    ssl: databaseSslFor(databaseUrl),
   });
 
   pool.on("error", (error) => {
@@ -22,14 +26,31 @@ function createPool() {
   return pool;
 }
 
-export const pool = globalForDb.vconventionPool ?? createPool();
+function getPool() {
+  const { DATABASE_URL } = getServerEnv();
+  if (globalForDb.vconventionPool && globalForDb.vconventionPoolUrl === DATABASE_URL) {
+    return globalForDb.vconventionPool;
+  }
 
-if (process.env.NODE_ENV !== "production") {
+  const previous = globalForDb.vconventionPool;
+  if (previous) {
+    void previous.end().catch(() => undefined);
+  }
+
+  const pool = createPool(DATABASE_URL);
   globalForDb.vconventionPool = pool;
+  globalForDb.vconventionPoolUrl = DATABASE_URL;
+  return pool;
 }
+
+export const pool = getPool();
 
 export const db = drizzle(pool, { schema });
 
 export async function closePool() {
   await pool.end();
+  if (globalForDb.vconventionPool === pool) {
+    globalForDb.vconventionPool = undefined;
+    globalForDb.vconventionPoolUrl = undefined;
+  }
 }

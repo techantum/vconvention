@@ -17,9 +17,9 @@ Prisma is not used. PostgreSQL access goes through Drizzle ORM so the Better Aut
 ## Prerequisites
 
 - Node.js 24 LTS and npm
-- Docker Desktop, for the local database
+- A shared Supabase Postgres project for team development (recommended)
 
-An existing PostgreSQL 17 database can be used instead of Docker. Put its connection string in `DATABASE_URL` and skip `npm run db:up`.
+Docker Desktop is optional and only needed for a private local database.
 
 ## Local installation
 
@@ -29,19 +29,24 @@ npm install
 copy .env.example .env
 ```
 
-Generate a new `BETTER_AUTH_SECRET` with at least 32 characters and set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` in `.env`. The password must be 12 to 128 characters. Do not commit `.env`.
+Set a shared `DATABASE_URL` from Supabase (see below), a shared `BETTER_AUTH_SECRET` of at least 32 characters, and `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` in `.env`. The password must be 12 to 128 characters. Do not commit `.env`.
 
-The Docker database is bound to `127.0.0.1:5432` and uses the local-only credentials shown in `.env.example` and `docker-compose.yml`. Replace those values before using a shared or hosted database.
+## Shared Supabase database
 
-## PostgreSQL
+Use one Supabase project so every teammate reads and writes the same data. Later, swap `DATABASE_URL` to your production server Postgres without changing application code.
 
-Start the local database:
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **Connect** and copy the **Session pooler** URI (port `5432`).
+3. Replace `[YOUR-DATABASE-PASSWORD]` with the database password. Percent-encode special characters in the password.
+4. Put that URI in every teammate's `.env` as `DATABASE_URL`.
+5. One person runs migrations and seed against the shared database:
 
 ```bash
-npm run db:up
+npm run db:migrate
+npm run db:seed
 ```
 
-Data is stored in the named volume `vconvention_pg_data`. Stop the container with `npm run db:down`. That command does not delete the volume.
+Session pooler is preferred for local Windows/macOS development because it supports IPv4. Avoid the Transaction pooler (port `6543`) for Drizzle migrations. The direct `db.*.supabase.co` host is often IPv6-only on the free plan.
 
 Check connectivity without printing credentials:
 
@@ -51,6 +56,15 @@ npm run db:check
 
 Open the Drizzle database browser with `npm run db:studio`.
 
+### Optional local Docker Postgres
+
+If you need an isolated local database instead of Supabase:
+
+```bash
+npm run db:up
+```
+
+Point `DATABASE_URL` at the local credentials in `docker-compose.yml`, then migrate and seed as usual. Data is stored in the named volume `vconvention_pg_data`. Stop the container with `npm run db:down`. That command does not delete the volume.
 ## Environment variables
 
 | Variable | Scope | Purpose |

@@ -5,6 +5,7 @@ import { hotels, permissions, rolePermissions, roles } from "@/lib/db/domain-sch
 import { allPermissionDefinitions, SYSTEM_ROLES } from "@/lib/permissions/catalog";
 import { sanitizeErrorMessage } from "@/lib/utils/redact";
 import { bootstrapSuperAdmin } from "@/server/services/bootstrap-admin";
+import { ensureBrandingSettings } from "@/server/repositories/branding-repository";
 
 async function seedFoundation() {
   const definitions = allPermissionDefinitions();
@@ -84,6 +85,7 @@ async function main() {
   }
 
   await seedFoundation();
+  await ensureBrandingSettings();
   const admin = await bootstrapSuperAdmin();
   console.log(admin.created ? "Super Admin created." : "Super Admin already exists.");
 }
