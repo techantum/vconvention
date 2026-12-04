@@ -26,7 +26,7 @@ export default async function AllUsersPage() {
 
   const branding = await getBrandingForThemeOrDefault();
   return (
-    <RoleManagementShell activePage="users" branding={branding}>
+    <RoleManagementShell activeHref="/dashboard/all-users" branding={branding}>
       <AllUsersClient />
     </RoleManagementShell>
   );

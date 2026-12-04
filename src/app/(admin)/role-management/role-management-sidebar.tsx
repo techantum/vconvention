@@ -4,7 +4,7 @@ import type { BrandingTheme } from "@/lib/branding/theme";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 
 type RoleManagementSidebarProps = {
-  activePage: "users" | "list" | "editor";
+  activeHref: string;
   branding: BrandingTheme;
 };
 
