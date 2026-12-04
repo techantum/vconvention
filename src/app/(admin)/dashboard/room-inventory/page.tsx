@@ -8,7 +8,7 @@ import { getBrandingForTheme } from "@/server/services/branding-service";
 import { RoomInventoryClient } from "./room-inventory-client";
 
 export const metadata: Metadata = {
-  title: "Room Inventory — VCONVENTION",
+  title: "Room Inventory — VCONVENTION Super Admin",
 };
 
 async function RoomInventoryContent() {

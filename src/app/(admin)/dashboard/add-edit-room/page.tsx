@@ -5,13 +5,13 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/auth";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
 import { getBrandingForTheme } from "@/server/services/branding-service";
-import { RoomAvailabilityClient } from "./room-availability-client";
+import { AddEditRoomClient } from "./add-edit-room-client";
 
 export const metadata: Metadata = {
-  title: "Room Availability — VCONVENTION",
+  title: "Add / Edit Room — VCONVENTION Super Admin",
 };
 
-async function RoomAvailabilityContent() {
+async function AddEditRoomContent() {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session || session.user.status !== "active") {
     redirect("/login");
@@ -28,7 +28,7 @@ async function RoomAvailabilityContent() {
         <link id="vconvention-favicon" rel="icon" href={branding.faviconUrl} />
       ) : null}
       <style id="vconvention-branding">{themeCss}</style>
-      <RoomAvailabilityClient
+      <AddEditRoomClient
         companyName={branding.companyName}
         logoUrl={branding.logoUrl}
         userName={session.user.name}
@@ -37,16 +37,16 @@ async function RoomAvailabilityContent() {
   );
 }
 
-export default function RoomAvailabilityPage() {
+export default function AddEditRoomPage() {
   return (
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-surface text-sm text-on-surface-muted">
-          Loading room availability...
+          Loading room editor...
         </div>
       }
     >
-      <RoomAvailabilityContent />
+      <AddEditRoomContent />
     </Suspense>
   );
 }

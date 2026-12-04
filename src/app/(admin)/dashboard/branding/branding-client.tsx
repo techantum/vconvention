@@ -238,6 +238,7 @@ const SETTINGS_GROUP = {
     { label: "Payment Configuration", href: "/dashboard/payment-config" },
     { label: "GST Configuration", href: "/dashboard/gst-config" },
     { label: "Invoice Settings", href: "/dashboard/invoice-settings" },
+    { label: "Dropdown Settings", href: "/dashboard/dropdown-settings" },
     { label: "Audit Logs", href: "/dashboard/audit-logs" },
   ],
 };
