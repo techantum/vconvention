@@ -127,6 +127,7 @@ async function loadPageHtml(key: string) {
   }
 
   let html = await readFile(path.join(pageRoot, `${key}.html`), "utf8");
+  html = html.replace(/(<main\b[^>]*?)\s*\bmax-w-[^\s"'>]+/g, "$1");
   const baseNav = await getBaseNav();
   if (baseNav) {
     const navForPage = buildNavForKey(baseNav, key);
