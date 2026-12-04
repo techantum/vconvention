@@ -1,8 +1,11 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
+  integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -33,6 +36,11 @@ export const hotels = pgTable(
     email: text("email").notNull(),
     phone: text("phone"),
     address: text("address"),
+    logoUrl: text("logo_url"),
+    totalFloors: integer("total_floors"),
+    gstNumber: text("gst_number"),
+    checkInTime: text("check_in_time"),
+    checkOutTime: text("check_out_time"),
     status: hotelStatus("status").default("active").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -162,3 +170,33 @@ export const brandingSettings = pgTable("branding_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const roomCategories = pgTable(
+  "room_categories",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    code: text("code").notNull(),
+    roomAreaSqft: integer("room_area_sqft").notNull(),
+    beddingConfiguration: text("bedding_configuration").notNull(),
+    baseRate: numeric("base_rate", { precision: 12, scale: 2 }).notNull(),
+    maxAdults: integer("max_adults").notNull(),
+    maxChildren: integer("max_children").default(0).notNull(),
+    totalRooms: integer("total_rooms").default(0).notNull(),
+    amenitiesCount: integer("amenities_count").default(0).notNull(),
+    status: hotelStatus("status").default("active").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_categories_hotel_status_idx").on(table.hotelId, table.status),
+    uniqueIndex("room_categories_hotel_code_unique").on(table.hotelId, sql`lower(${table.code})`),
+    check("room_categories_area_positive", sql`${table.roomAreaSqft} > 0`),
+    check("room_categories_rate_positive", sql`${table.baseRate} > 0`),
+    check("room_categories_adults_min", sql`${table.maxAdults} >= 1`),
+    check("room_categories_children_non_negative", sql`${table.maxChildren} >= 0`),
+  ],
+);
