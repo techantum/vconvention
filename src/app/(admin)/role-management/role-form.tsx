@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { ROLE_MODULE_ACTIONS, type PermissionDefinition } from "@/lib/permissions/catalog";
 import {
-  ROLE_MODULE_ACTIONS,
-  ROLE_PERMISSION_MODULES,
-  type PermissionDefinition,
-} from "@/lib/permissions/catalog";
+  navigationGroups,
+  settingsNavigationGroup,
+  standaloneNavigationItems,
+} from "@/lib/navigation/role-management-navigation";
 import type { ApiResponse } from "@/types/api";
 import type { ManagedRole } from "./role-management-types";
 
@@ -28,6 +29,27 @@ const fieldClassName =
 const checkboxClassName =
   "size-4 rounded border-border accent-primary focus-visible:ring-2 focus-visible:ring-primary/30";
 
+const permissionGroups = [
+  ...navigationGroups.map((group) => ({
+    id: group.id,
+    label: group.label,
+    items: group.items,
+    standalone: false,
+  })),
+  ...standaloneNavigationItems.map((item) => ({
+    id: item.resource,
+    label: item.label,
+    items: [item],
+    standalone: true,
+  })),
+  {
+    id: settingsNavigationGroup.id,
+    label: settingsNavigationGroup.label,
+    items: settingsNavigationGroup.items,
+    standalone: false,
+  },
+];
+
 export function RoleForm({
   initialRole,
   loadError,
@@ -42,6 +64,7 @@ export function RoleForm({
   const [selectedPermissions, setSelectedPermissions] = useState(
     () => new Set(initialRole?.permissions ?? []),
   );
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(loadError);
   const [pending, setPending] = useState(false);
 
@@ -52,6 +75,17 @@ export function RoleForm({
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleGroupPermissions(resourceKeys: string[], checked: boolean) {
+    setSelectedPermissions((current) => {
+      const next = new Set(current);
+      for (const key of resourceKeys) {
+        if (checked) next.add(key);
+        else next.delete(key);
+      }
       return next;
     });
   }
@@ -87,6 +121,7 @@ export function RoleForm({
   }
 
   const activeRoleId = initialRole?.id ?? "";
+  const availablePermissionKeys = new Set(permissions.map((permission) => permission.key));
 
   return (
     <main className="flex w-full flex-1 flex-col gap-6 p-6">
@@ -189,34 +224,16 @@ export function RoleForm({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <label className="flex flex-col gap-1.5 text-sm font-medium text-on-surface">
               Role Name
-              {initialRole ? (
-                <select
-                  value={initialRole.id}
-                  onChange={(event) => {
-                    router.push(`${editorHref}?roleId=${encodeURIComponent(event.target.value)}`);
-                  }}
-                  disabled={disabled}
-                  className={fieldClassName}
-                  aria-label="Role Name"
-                >
-                  {roleOptions.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={80}
-                  minLength={2}
-                  required
-                  disabled={disabled}
-                  className={fieldClassName}
-                />
-              )}
+              <input
+                type="text"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={80}
+                minLength={2}
+                required
+                disabled={disabled}
+                className={fieldClassName}
+              />
             </label>
             <label className="flex flex-col gap-1.5 text-sm font-medium text-on-surface">
               Description
@@ -257,34 +274,115 @@ export function RoleForm({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
-                {ROLE_PERMISSION_MODULES.map((module) => (
-                  <tr key={module.resource}>
-                    <th
-                      scope="row"
-                      className="whitespace-nowrap px-4 py-3 text-left text-sm leading-5 font-normal text-on-surface"
-                    >
-                      {module.label}
-                    </th>
-                    {ROLE_MODULE_ACTIONS.map((action) => {
-                      const key = `${module.resource}.${action}`;
-                      const exists = permissions.some((permission) => permission.key === key);
-                      return (
-                        <td key={key} className="px-4 py-3 text-center">
-                          <input
-                            type="checkbox"
-                            checked={selectedPermissions.has(key)}
-                            onChange={() => togglePermission(key)}
-                            disabled={disabled || !exists}
-                            aria-label={`${module.label}: ${actionLabels(action)}`}
-                            className={checkboxClassName}
-                          />
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
+              {permissionGroups.map((module) => {
+                const isExpanded = expandedGroup === module.id;
+                const itemsId = `permission-items-${module.id}`;
+
+                return (
+                  <Fragment key={module.id}>
+                    <tbody className="divide-y divide-border">
+                      <tr className="bg-surface">
+                        <th
+                          scope="row"
+                          className="whitespace-nowrap px-4 py-3 text-left text-sm leading-5 font-semibold text-on-surface"
+                        >
+                          {module.standalone ? (
+                            module.label
+                          ) : (
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-controls={itemsId}
+                              onClick={() =>
+                                setExpandedGroup((current) =>
+                                  current === module.id ? null : module.id,
+                                )
+                              }
+                              className="flex items-center gap-2 text-left"
+                            >
+                              <svg
+                                aria-hidden="true"
+                                className={`size-4 shrink-0 text-on-surface-muted transition-transform ${
+                                  isExpanded ? "rotate-90" : ""
+                                }`}
+                                fill="none"
+                                stroke="currentColor"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth="1.8"
+                                viewBox="0 0 24 24"
+                              >
+                                <path d="m9 18 6-6-6-6" />
+                              </svg>
+                              {module.label}
+                            </button>
+                          )}
+                        </th>
+                        {ROLE_MODULE_ACTIONS.map((action) => {
+                          const resourceKeys = module.items.map(
+                            (item) => `${item.resource}.${action}`,
+                          );
+                          const selectedCount = resourceKeys.filter((key) =>
+                            selectedPermissions.has(key),
+                          ).length;
+                          const checked = selectedCount === resourceKeys.length;
+                          const partiallySelected = selectedCount > 0 && !checked;
+                          const available = resourceKeys.every((key) =>
+                            availablePermissionKeys.has(key),
+                          );
+                          return (
+                            <td key={`${module.id}.${action}`} className="px-4 py-3 text-center">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                aria-checked={partiallySelected ? "mixed" : checked}
+                                ref={(element) => {
+                                  if (element) element.indeterminate = partiallySelected;
+                                }}
+                                onChange={(event) =>
+                                  toggleGroupPermissions(resourceKeys, event.target.checked)
+                                }
+                                disabled={disabled || !available}
+                                aria-label={`${module.label}: ${actionLabels(action)}`}
+                                className={checkboxClassName}
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    </tbody>
+                    {!module.standalone ? (
+                      <tbody id={itemsId} hidden={!isExpanded} className="divide-y divide-border">
+                        {module.items.map((item) => (
+                          <tr key={item.href}>
+                            <th
+                              scope="row"
+                              className="whitespace-nowrap py-3 pr-4 pl-9 text-left text-sm leading-5 font-normal text-on-surface-muted"
+                            >
+                              {item.label}
+                            </th>
+                            {ROLE_MODULE_ACTIONS.map((action) => {
+                              const key = `${item.resource}.${action}`;
+                              return (
+                                <td key={key} className="px-4 py-3 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedPermissions.has(key)}
+                                    onChange={() => togglePermission(key)}
+                                    disabled={disabled || !availablePermissionKeys.has(key)}
+                                    aria-label={`${item.label}: ${actionLabels(action)}`}
+                                    className={checkboxClassName}
+                                  />
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </table>
           </div>
         </section>

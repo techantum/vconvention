@@ -1,16 +1,19 @@
 import { z } from "zod";
 import {
+  allPermissionDefinitions,
+  EXTENDED_ACTION_RESOURCES,
   PERMISSION_ACTIONS,
   PERMISSION_RESOURCES,
   ROLE_MODULE_ACTIONS,
-  ROLE_PERMISSION_MODULES,
 } from "@/lib/permissions/catalog";
+
+const maxRolePermissions = allPermissionDefinitions().length;
 
 const permissionKeySchema = z.string().refine((value) => {
   const [resource, action, ...extra] = value.split(".");
-  const allowedActions = ROLE_PERMISSION_MODULES.some((module) => module.resource === resource)
-    ? ROLE_MODULE_ACTIONS
-    : PERMISSION_ACTIONS;
+  const allowedActions = EXTENDED_ACTION_RESOURCES.some((extended) => extended === resource)
+    ? PERMISSION_ACTIONS
+    : ROLE_MODULE_ACTIONS;
   return (
     extra.length === 0 &&
     PERMISSION_RESOURCES.some((candidate) => candidate === resource) &&
@@ -43,13 +46,19 @@ export const updateUserSchema = z
     "Role and hotel must be updated together.",
   );
 
+export const resetUserPasswordSchema = z
+  .object({
+    password: z.string().min(12).max(128),
+  })
+  .strict();
+
 export const createRoleSchema = z
   .object({
     name: z.string().trim().min(2).max(80),
     description: z.string().trim().max(500).optional().nullable(),
     permissions: z
       .array(permissionKeySchema)
-      .max(200)
+      .max(maxRolePermissions)
       .refine(
         (keys) => new Set(keys).size === keys.length,
         "Permissions must not contain duplicates.",
@@ -63,7 +72,7 @@ export const updateRoleSchema = z
     description: z.string().trim().max(500).optional().nullable(),
     permissions: z
       .array(permissionKeySchema)
-      .max(200)
+      .max(maxRolePermissions)
       .refine(
         (keys) => new Set(keys).size === keys.length,
         "Permissions must not contain duplicates.",

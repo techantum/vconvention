@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ROLE_PERMISSION_MODULES } from "@/lib/permissions/catalog";
+import { countSubcategoryViewPermissions } from "@/lib/permissions/catalog";
 import type { ApiResponse } from "@/types/api";
 import type { ManagedRole } from "./role-management-types";
 
@@ -11,40 +11,6 @@ type RolesPermissionsProps = {
 };
 
 type RoleResponse = { role: ManagedRole };
-
-const matrixModules: {
-  key: string;
-  label: string;
-  accessByRoleKey: Record<string, string>;
-}[] = [
-  {
-    ...ROLE_PERMISSION_MODULES[0],
-    accessByRoleKey: {
-      super_admin: "Full Access",
-      booking_manager: "Create & Edit",
-      service_manager: "View Only",
-      accounts_user: "View Only",
-    },
-  },
-  {
-    ...ROLE_PERMISSION_MODULES[1],
-    accessByRoleKey: {
-      super_admin: "Full Access",
-      booking_manager: "View Readiness",
-      service_manager: "Full Access",
-      accounts_user: "No Access",
-    },
-  },
-  {
-    ...ROLE_PERMISSION_MODULES[2],
-    accessByRoleKey: {
-      super_admin: "Full Access",
-      booking_manager: "Collect & Print",
-      service_manager: "No Access",
-      accounts_user: "Full Access",
-    },
-  },
-];
 
 const systemRoleOrder: Record<string, number> = {
   super_admin: 0,
@@ -55,12 +21,6 @@ const systemRoleOrder: Record<string, number> = {
 
 const buttonClassName =
   "inline-flex h-8 items-center justify-center rounded-control border border-border bg-surface-card px-3 text-xs leading-4 transition-colors hover:bg-surface-muted disabled:cursor-not-allowed";
-const unavailableActionMessage = "No roles are available to manage.";
-
-function summarizeAccess(role: ManagedRole, module: (typeof matrixModules)[number]) {
-  if (!role.isActive) return "Inactive";
-  return module.accessByRoleKey[role.key] ?? "Not configured";
-}
 
 function responseError<T>(result: ApiResponse<T>, fallback: string) {
   return result.ok ? fallback : result.error.message;
@@ -70,17 +30,12 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
   const [roles, setRoles] = useState(initialRoles);
   const [error, setError] = useState<string | null>(null);
   const [pendingRoleId, setPendingRoleId] = useState<string | null>(null);
-  const [selectedRoleId, setSelectedRoleId] = useState(
-    () => initialRoles.find((role) => role.key === "super_admin")?.id ?? initialRoles[0]?.id ?? "",
-  );
 
   const orderedRoles = [...roles].sort((left, right) => {
     const leftOrder = systemRoleOrder[left.key] ?? 4;
     const rightOrder = systemRoleOrder[right.key] ?? 4;
     return leftOrder - rightOrder || left.name.localeCompare(right.name);
   });
-  const selectedRole =
-    orderedRoles.find((role) => role.id === selectedRoleId) ?? orderedRoles[0] ?? null;
 
   async function toggleRole(role: ManagedRole) {
     const isActive = !role.isActive;
@@ -118,49 +73,30 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
             Roles &amp; Permissions
           </h1>
           <p className="text-sm leading-5 text-on-surface-muted">
-            Sample access values for the three operational modules.
+            Review roles and manage their access.
           </p>
         </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          {orderedRoles.length > 0 ? (
-            <label className="flex items-center gap-2 text-sm text-on-surface-muted">
-              Actions for
-              <select
-                value={selectedRole?.id ?? ""}
-                onChange={(event) => setSelectedRoleId(event.target.value)}
-                className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface"
-                aria-label="Select role for row actions"
-              >
-                {orderedRoles.map((role) => (
-                  <option key={role.id} value={role.id}>
-                    {role.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          <Link
-            href="/dashboard/add-edit-role-and-permissions?mode=create"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        <Link
+          href="/dashboard/add-edit-role-and-permissions?mode=create"
+          className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        >
+          <svg
+            aria-hidden="true"
+            className="size-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            viewBox="0 0 24 24"
           >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 3 5.5 5.7v5.5c0 4.1 2.8 7.7 6.5 9.3 3.7-1.6 6.5-5.2 6.5-9.3V5.7L12 3Z"
-              />
-              <path strokeLinecap="round" d="M12 8v6m-3-3h6" />
-            </svg>
-            Create Role
-          </Link>
-        </div>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 3 5.5 5.7v5.5c0 4.1 2.8 7.7 6.5 9.3 3.7-1.6 6.5-5.2 6.5-9.3V5.7L12 3Z"
+            />
+            <path strokeLinecap="round" d="M12 8v6m-3-3h6" />
+          </svg>
+          Create Role
+        </Link>
       </div>
 
       {error ? (
@@ -173,7 +109,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
       ) : null}
 
       <section
-        aria-label="Permission Matrix"
+        aria-label="Roles"
         className="overflow-hidden rounded-card border border-border bg-surface-card"
       >
         <div className="overflow-x-auto">
@@ -182,112 +118,102 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
               <tr>
                 <th
                   scope="col"
-                  className="whitespace-nowrap px-4 py-3 text-[13px] leading-[18px] font-medium text-on-surface-muted"
+                  className="px-4 py-3 text-[13px] leading-[18px] font-medium text-on-surface-muted"
                 >
-                  Module
+                  Role
                 </th>
-                {orderedRoles.map((role) => (
-                  <th
-                    key={role.id}
-                    scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-[13px] leading-[18px] font-medium text-on-surface-muted"
-                  >
-                    {role.name}
-                  </th>
-                ))}
                 <th
                   scope="col"
-                  className="whitespace-nowrap px-4 py-3 text-right text-[13px] leading-[18px] font-medium text-on-surface-muted"
+                  className="px-4 py-3 text-[13px] leading-[18px] font-medium text-on-surface-muted"
+                >
+                  Role Assigned
+                </th>
+                <th
+                  scope="col"
+                  className="px-4 py-3 text-[13px] leading-[18px] font-medium text-on-surface-muted"
+                >
+                  Status
+                </th>
+                <th
+                  scope="col"
+                  className="px-4 py-3 text-right text-[13px] leading-[18px] font-medium text-on-surface-muted"
                 >
                   Action
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {matrixModules.map((module) => (
-                <tr key={module.key} className="hover:bg-surface">
-                  <th
-                    scope="row"
-                    className="whitespace-nowrap px-4 py-3 text-left text-[13px] leading-[18px] font-medium text-on-surface"
-                  >
-                    {module.label}
-                  </th>
-                  {orderedRoles.map((role) => {
-                    const access = summarizeAccess(role, module);
-                    const accessClassName =
-                      access === "Full Access"
-                        ? "text-primary"
-                        : access === "No Access" ||
-                            access === "Inactive" ||
-                            access === "View Only" ||
-                            access === "View Readiness" ||
-                            access === "Not configured"
-                          ? "text-on-surface-muted"
-                          : "text-on-surface";
-                    return (
-                      <td
-                        key={role.id}
-                        className={`whitespace-nowrap px-4 py-3 text-sm leading-5 ${accessClassName}`}
-                      >
-                        {access}
-                      </td>
-                    );
-                  })}
-                  <td className="whitespace-nowrap px-4 py-3 text-right">
-                    {selectedRole ? (
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <Link
-                          href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(selectedRole.id)}`}
-                          title={`Edit ${selectedRole.name}`}
-                          aria-label={`Edit ${selectedRole.name}`}
-                          className={`${buttonClassName} text-on-surface`}
-                        >
-                          Edit
-                        </Link>
+              {orderedRoles.length > 0 ? (
+                orderedRoles.map((role) => (
+                  <tr key={role.id} className="hover:bg-surface">
+                    <th
+                      scope="row"
+                      className="px-4 py-3 text-left text-[13px] leading-[18px] font-medium text-on-surface"
+                    >
+                      <div>{role.name}</div>
+                      {role.description ? (
+                        <p className="mt-1 text-xs font-normal text-on-surface-muted">
+                          {role.description}
+                        </p>
+                      ) : null}
+                    </th>
+                    <td
+                      className="whitespace-nowrap px-4 py-3 text-center text-[13px] leading-[18px] tabular-nums text-on-surface"
+                      style={{ textAlign: "center" }}
+                    >
+                      {countSubcategoryViewPermissions(role.permissions)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          role="switch"
+                          aria-checked={role.isActive}
                           disabled={pendingRoleId !== null}
-                          title={`${selectedRole.isActive ? "Disable" : "Enable"} ${selectedRole.name}`}
-                          aria-label={`${selectedRole.isActive ? "Disable" : "Enable"} ${selectedRole.name}`}
-                          className={`${buttonClassName} disabled:opacity-60 ${
-                            selectedRole.isActive
-                              ? "text-on-error-container hover:bg-error-container"
-                              : "!text-[#FF0000]"
+                          title={`${role.isActive ? "Disable" : "Enable"} ${role.name}`}
+                          aria-label={`${role.isActive ? "Disable" : "Enable"} ${role.name}`}
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 ${
+                            role.isActive
+                              ? "border-primary bg-primary"
+                              : "border-border bg-surface-muted"
                           }`}
-                          onClick={() => void toggleRole(selectedRole)}
+                          onClick={() => void toggleRole(role)}
                         >
-                          {pendingRoleId === selectedRole.id
+                          <span
+                            aria-hidden="true"
+                            className={`pointer-events-none inline-block size-5 rounded-full bg-white shadow transition-transform ${
+                              role.isActive ? "translate-x-5" : "translate-x-0.5"
+                            }`}
+                          />
+                        </button>
+                        <span className="text-xs text-on-surface-muted">
+                          {pendingRoleId === role.id
                             ? "Saving..."
-                            : selectedRole.isActive
-                              ? "Disable"
-                              : "Enable"}
-                        </button>
+                            : role.isActive
+                              ? "Active"
+                              : "Inactive"}
+                        </span>
                       </div>
-                    ) : (
-                      <div className="inline-flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          disabled
-                          title={unavailableActionMessage}
-                          aria-label="Edit unavailable. No roles are available to manage."
-                          className={`${buttonClassName} text-on-surface`}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled
-                          title={unavailableActionMessage}
-                          aria-label="Disable unavailable. No roles are available to manage."
-                          className={`${buttonClassName} text-on-error-container`}
-                        >
-                          Disable
-                        </button>
-                      </div>
-                    )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                      <Link
+                        href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
+                        title={`Edit ${role.name}`}
+                        aria-label={`Edit ${role.name}`}
+                        className={`${buttonClassName} text-on-surface`}
+                      >
+                        Edit
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                  <tr>
+                  <td colSpan={4} className="px-4 py-6 text-center text-sm text-on-surface-muted">
+                    No roles are available to manage.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>

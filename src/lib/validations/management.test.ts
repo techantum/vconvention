@@ -3,8 +3,10 @@ import {
   acceptInvitationSchema,
   createRoleSchema,
   createUserSchema,
+  resetUserPasswordSchema,
   updateUserSchema,
 } from "@/lib/validations/management";
+import { allPermissionDefinitions } from "@/lib/permissions/catalog";
 
 const uuid = "11111111-1111-4111-8111-111111111111";
 
@@ -35,6 +37,12 @@ describe("management request validation", () => {
     expect(updateUserSchema.safeParse({ roleId: uuid, hotelId: null }).success).toBe(true);
   });
 
+  it("validates admin-set passwords using the account password length limits", () => {
+    expect(resetUserPasswordSchema.safeParse({ password: "p".repeat(12) }).success).toBe(true);
+    expect(resetUserPasswordSchema.safeParse({ password: "p".repeat(11) }).success).toBe(false);
+    expect(resetUserPasswordSchema.safeParse({ password: "p".repeat(129) }).success).toBe(false);
+  });
+
   it("accepts only known unique role permissions", () => {
     expect(
       createRoleSchema.safeParse({ name: "Front Desk", permissions: ["hotels.view"] }).success,
@@ -60,6 +68,18 @@ describe("management request validation", () => {
         permissions: ["hotels.view", "hotels.view"],
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts the complete sidebar permission set for Super Admin", () => {
+    const permissions = allPermissionDefinitions().map((definition) => definition.key);
+    expect(permissions).toContain("dashboard.view");
+    expect(permissions).toContain("room_categories.delete");
+    expect(permissions).toContain("invoice_settings.update");
+    expect(permissions).toContain("rooms.view");
+    expect(permissions).toContain("room_blocks.update");
+    expect(permissions).toContain("ota_sync.export");
+    expect(permissions).toContain("room_categories.approve");
+    expect(createRoleSchema.safeParse({ name: "Super Admin", permissions }).success).toBe(true);
   });
 
   it("requires a sufficiently long password for invitation acceptance", () => {

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNull, like, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, like } from "drizzle-orm";
 import { getServerEnv } from "@/config/env";
 import { auth } from "@/lib/auth/auth";
 import { account, session, user, verification } from "@/lib/db/auth-schema";
@@ -16,11 +16,16 @@ import { AppError } from "@/lib/utils/api";
 import {
   createRoleSchema,
   createUserSchema,
+  resetUserPasswordSchema,
   updateRoleSchema,
   updateUserSchema,
 } from "@/lib/validations/management";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import {
+  assertNoOtherSuperAdminAssignment,
+  lockSuperAdminAssignmentChanges,
+} from "@/server/services/super-admin-guard";
 
 const invitationLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 type ManagementTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -267,6 +272,10 @@ export async function inviteManagedUser(actorId: string, input: unknown) {
 
   await db.transaction(async (tx) => {
     await lockAssignableRole(tx, role.id, data.hotelId, access);
+    if (role.key === "super_admin") {
+      await lockSuperAdminAssignmentChanges(tx);
+      await assertNoOtherSuperAdminAssignment(tx, userId);
+    }
     await tx.insert(user).values({
       id: userId,
       name: data.name,
@@ -350,9 +359,13 @@ async function ensureActiveSuperAdminRemains(
   tx: ManagementTransaction,
   targetUserId: string,
   keepsGlobalSuperAdmin: boolean,
+  assignsGlobalSuperAdmin: boolean,
 ) {
   // Serialize admin changes so concurrent updates cannot remove the final active administrator.
-  await tx.execute(sql`select pg_advisory_xact_lock(675390)`);
+  await lockSuperAdminAssignmentChanges(tx);
+  if (assignsGlobalSuperAdmin) {
+    await assertNoOtherSuperAdminAssignment(tx, targetUserId);
+  }
   if (keepsGlobalSuperAdmin) return;
   const [current] = await tx
     .select({ id: userHotelRoles.id })
@@ -442,10 +455,14 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
       }
     }
 
+    if (role) {
+      await lockAssignableRole(tx, role.id, data.hotelId!, access);
+    }
     await ensureActiveSuperAdminRemains(
       tx,
       targetUserId,
       nextStatus === "active" && (nextIsSuperAdmin ?? Boolean(existingGlobalAdmin)),
+      Boolean(nextIsSuperAdmin && role),
     );
     const updates: Partial<typeof user.$inferInsert> = {};
     if (data.name !== undefined) updates.name = data.name;
@@ -455,7 +472,6 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
       await tx.update(user).set(updates).where(eq(user.id, targetUserId));
     }
     if (role) {
-      await lockAssignableRole(tx, role.id, data.hotelId!, access);
       await tx.delete(userHotelRoles).where(eq(userHotelRoles.userId, targetUserId));
       await tx.insert(userHotelRoles).values({
         userId: targetUserId,
@@ -476,6 +492,75 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
     metadata: { fields: Object.keys(data) },
   });
   return getManagedUser(targetUserId);
+}
+
+export async function resetManagedUserPassword(
+  actorId: string,
+  targetUserId: string,
+  input: unknown,
+) {
+  await requireGlobalManagementPermission(actorId, "users.update");
+  const { password } = resetUserPasswordSchema.parse(input);
+  const [target] = await db
+    .select({ id: user.id, status: user.status })
+    .from(user)
+    .where(eq(user.id, targetUserId))
+    .limit(1);
+  if (!target) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+  if (target.status === "invited") {
+    throw new AppError(
+      409,
+      "INVITATION_PENDING",
+      "The user must accept their invitation before a password can be changed.",
+    );
+  }
+
+  const context = await auth.$context;
+  const passwordHash = await context.password.hash(password);
+  await db.transaction(async (tx) => {
+    const [lockedTarget] = await tx
+      .select({ id: user.id, status: user.status })
+      .from(user)
+      .where(eq(user.id, targetUserId))
+      .limit(1)
+      .for("update");
+    if (!lockedTarget) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+    if (lockedTarget.status === "invited") {
+      throw new AppError(
+        409,
+        "INVITATION_PENDING",
+        "The user must accept their invitation before a password can be changed.",
+      );
+    }
+
+    const [credential] = await tx
+      .select({ id: account.id })
+      .from(account)
+      .where(and(eq(account.userId, targetUserId), eq(account.providerId, "credential")))
+      .limit(1)
+      .for("update");
+    if (!credential) {
+      throw new AppError(
+        409,
+        "PASSWORD_NOT_SET",
+        "This user does not have a password-based account.",
+      );
+    }
+
+    await tx
+      .update(account)
+      .set({ password: passwordHash, updatedAt: new Date() })
+      .where(eq(account.id, credential.id));
+    await tx.delete(session).where(eq(session.userId, targetUserId));
+  });
+
+  await writeAuditLog({
+    userId: actorId,
+    action: "users.password_reset",
+    entityType: "user",
+    entityId: targetUserId,
+  });
+  return { passwordChanged: true };
 }
 
 export async function listManagedRoles() {

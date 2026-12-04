@@ -1,3 +1,9 @@
+import {
+  navigationGroups,
+  settingsNavigationGroup,
+  standaloneNavigationItems,
+} from "@/lib/navigation/role-management-navigation";
+
 export const PERMISSION_ACTIONS = [
   "view",
   "create",
@@ -14,6 +20,15 @@ export const ROLE_MODULE_ACTIONS = ["view", "create", "update", "delete"] as con
 export const FOUNDATION_RESOURCES = ["hotels", "users", "roles", "audit_logs", "branding"] as const;
 
 export type FoundationResource = (typeof FOUNDATION_RESOURCES)[number];
+
+export const LEGACY_PERMISSION_RESOURCES = ["rooms", "room_blocks", "ota_sync"] as const;
+
+export const EXTENDED_ACTION_RESOURCES = [
+  ...FOUNDATION_RESOURCES,
+  "room_categories",
+  "room_availability",
+  ...LEGACY_PERMISSION_RESOURCES,
+] as const;
 
 export const ROLE_PERMISSION_MODULES = [
   {
@@ -33,12 +48,37 @@ export const ROLE_PERMISSION_MODULES = [
   },
 ] as const;
 
-export const PERMISSION_RESOURCES = [
-  ...FOUNDATION_RESOURCES,
-  ...ROLE_PERMISSION_MODULES.map((module) => module.resource),
-] as const;
+type SidebarPermissionResource =
+  | (typeof navigationGroups)[number]["items"][number]["resource"]
+  | (typeof settingsNavigationGroup)["items"][number]["resource"]
+  | (typeof standaloneNavigationItems)[number]["resource"];
 
-export type PermissionResource = (typeof PERMISSION_RESOURCES)[number];
+export type PermissionResource =
+  | FoundationResource
+  | (typeof ROLE_PERMISSION_MODULES)[number]["resource"]
+  | SidebarPermissionResource
+  | (typeof LEGACY_PERMISSION_RESOURCES)[number];
+
+const sidebarPermissionResources: PermissionResource[] = [
+  ...navigationGroups.flatMap((group) => group.items.map((item) => item.resource)),
+  ...settingsNavigationGroup.items.map((item) => item.resource),
+  ...standaloneNavigationItems.map((item) => item.resource),
+];
+
+export const PERMISSION_RESOURCES = [
+  ...new Set<PermissionResource>([
+    ...FOUNDATION_RESOURCES,
+    ...ROLE_PERMISSION_MODULES.map((module) => module.resource),
+    ...sidebarPermissionResources,
+    ...LEGACY_PERMISSION_RESOURCES,
+  ]),
+];
+
+const subcategoryResources = new Set<string>([
+  ...navigationGroups.flatMap((group) => group.items.map((item) => item.resource)),
+  ...settingsNavigationGroup.items.map((item) => item.resource),
+  ...standaloneNavigationItems.map((item) => item.resource),
+]);
 
 export type PermissionDefinition = {
   key: string;
@@ -51,11 +91,19 @@ export function permissionKey(resource: PermissionResource, action: PermissionAc
   return `${resource}.${action}`;
 }
 
+export function countSubcategoryViewPermissions(permissionKeys: readonly string[]) {
+  return permissionKeys.reduce((count, key) => {
+    const separator = key.lastIndexOf(".");
+    if (separator < 1 || key.slice(separator + 1) !== "view") return count;
+    return subcategoryResources.has(key.slice(0, separator)) ? count + 1 : count;
+  }, 0);
+}
+
 export function allPermissionDefinitions(): PermissionDefinition[] {
   return PERMISSION_RESOURCES.flatMap((resource) => {
-    const actions = ROLE_PERMISSION_MODULES.some((module) => module.resource === resource)
-      ? ROLE_MODULE_ACTIONS
-      : PERMISSION_ACTIONS;
+    const actions = EXTENDED_ACTION_RESOURCES.some((extended) => extended === resource)
+      ? PERMISSION_ACTIONS
+      : ROLE_MODULE_ACTIONS;
     return actions.map((action) => ({
       key: permissionKey(resource, action),
       resource,

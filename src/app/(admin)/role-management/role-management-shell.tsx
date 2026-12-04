@@ -4,7 +4,7 @@ import type { BrandingTheme } from "@/lib/branding/theme";
 import { RoleManagementSidebar } from "./role-management-sidebar";
 
 type RoleManagementShellProps = {
-  activePage: "list" | "editor";
+  activePage: "users" | "list" | "editor";
   branding: BrandingTheme;
   children: React.ReactNode;
 };

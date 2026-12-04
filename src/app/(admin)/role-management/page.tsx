@@ -41,7 +41,7 @@ export default async function RolesPermissionsPage({ searchParams }: RolesPermis
     getBrandingForThemeOrDefault(),
   ]);
 
-  if (view === "list") {
+  if (view === "list" || (!requestedRoleId && mode !== "create")) {
     return (
       <RoleManagementShell activePage="list" branding={branding}>
         <RolesPermissions initialRoles={roles} />

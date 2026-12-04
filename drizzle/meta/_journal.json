@@ -19,6 +19,27 @@
     {
       "idx": 2,
       "version": "7",
+      "when": 1796294310970,
+      "tag": "0002_branding_colors",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796294645209,
+      "tag": "0003_button_colors",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796295754551,
+      "tag": "0004_favicon_url",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
       "when": 1796294824961,
       "tag": "0002_fat_queen_noir",
       "breakpoints": true
@@ -35,6 +56,20 @@
       "version": "7",
       "when": 1796300652922,
       "tag": "0004_role_module_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796300653922,
+      "tag": "0005_sidebar_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796369000000,
+      "tag": "0006_role_permission_catalog",
       "breakpoints": true
     }
   ]
