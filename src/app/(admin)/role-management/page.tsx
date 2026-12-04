@@ -43,7 +43,7 @@ export default async function RolesPermissionsPage({ searchParams }: RolesPermis
 
   if (view === "list" || (!requestedRoleId && mode !== "create")) {
     return (
-      <RoleManagementShell activePage="list" branding={branding}>
+      <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
         <RolesPermissions initialRoles={roles} />
       </RoleManagementShell>
     );
@@ -57,7 +57,7 @@ export default async function RolesPermissionsPage({ searchParams }: RolesPermis
   const loadError = requestedRoleId && !selectedRole ? "Role not found." : null;
 
   return (
-    <RoleManagementShell activePage="editor" branding={branding}>
+    <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
       <RoleForm
         key={selectedRole?.id ?? mode ?? "create"}
         initialRole={selectedRole ?? null}

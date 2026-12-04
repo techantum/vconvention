@@ -4,18 +4,18 @@ import type { BrandingTheme } from "@/lib/branding/theme";
 import { RoleManagementSidebar } from "./role-management-sidebar";
 
 type RoleManagementShellProps = {
-  activePage: "users" | "list" | "editor";
+  activeHref: string;
   branding: BrandingTheme;
   children: React.ReactNode;
 };
 
-export function RoleManagementShell({ activePage, branding, children }: RoleManagementShellProps) {
+export function RoleManagementShell({ activeHref, branding, children }: RoleManagementShellProps) {
   return (
     <>
       <link rel="stylesheet" href={googleFontsHref(branding.fontFamily)} />
       <style dangerouslySetInnerHTML={{ __html: brandingThemeCss(branding) }} />
       <div className="flex min-h-screen bg-surface">
-        <RoleManagementSidebar activePage={activePage} branding={branding} />
+        <RoleManagementSidebar activeHref={activeHref} branding={branding} />
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-surface-card px-4 sm:px-6">

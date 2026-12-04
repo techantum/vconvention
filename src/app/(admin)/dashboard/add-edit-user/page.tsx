@@ -32,7 +32,7 @@ export default async function AddEditUserPage({ searchParams }: AddEditUserPageP
   const userId = Array.isArray(query.userId) ? query.userId[0] : query.userId;
   const branding = await getBrandingForThemeOrDefault();
   return (
-    <RoleManagementShell activePage="users" branding={branding}>
+    <RoleManagementShell activeHref="/dashboard/all-users" branding={branding}>
       <UserFormClient userId={userId ?? null} />
     </RoleManagementShell>
   );

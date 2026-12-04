@@ -43,7 +43,7 @@ export default async function RoleEditorPage({ searchParams }: RoleEditorPagePro
   const loadError = requestedRoleId && !selectedRole ? "Role not found." : null;
 
   return (
-    <RoleManagementShell activePage="editor" branding={branding}>
+    <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
       <RoleForm
         initialRole={selectedRole ?? null}
         loadError={loadError}

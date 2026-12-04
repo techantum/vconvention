@@ -13,17 +13,18 @@ import {
 } from "@/lib/navigation/role-management-navigation";
 
 type RoleManagementSidebarProps = {
-  activePage: "users" | "list" | "editor";
+  activeHref: string;
   branding: BrandingTheme;
 };
 
 const navItemClassName =
   "flex items-center rounded-control px-3 py-1.5 text-xs leading-4 text-on-surface-muted transition-colors hover:bg-surface-muted hover:text-on-surface";
 
-export function RoleManagementSidebar({ activePage, branding }: RoleManagementSidebarProps) {
-  const [openGroup, setOpenGroup] = useState("users-access");
-  const activeHref =
-    activePage === "users" ? "/dashboard/all-users" : "/dashboard/roles-permissions";
+export function RoleManagementSidebar({ activeHref, branding }: RoleManagementSidebarProps) {
+  const activeGroup = [...navigationGroups, settingsNavigationGroup].find((group) =>
+    group.items.some((item) => item.href === activeHref),
+  );
+  const [openGroup, setOpenGroup] = useState<string>(activeGroup?.id ?? "users-access");
   const renderGroup = (group: NavigationGroup) => {
     const isOpen = openGroup === group.id;
     const itemsId = `nav-group-${group.id}`;
@@ -57,7 +58,7 @@ export function RoleManagementSidebar({ activePage, branding }: RoleManagementSi
         </button>
         <div id={itemsId} className={`${isOpen ? "flex" : "hidden"} mt-1 flex-col gap-1 pl-7`}>
           {group.items.map((item) => {
-            const isActive = group.id === "users-access" && item.href === activeHref;
+            const isActive = item.href === activeHref;
 
             return (
               <Link
