@@ -13,6 +13,9 @@
   --color-surface-muted: #f1f5f9;
   --color-on-surface-muted: #627188;
   --color-border: #e2e8f0;
+  --color-success: #10b981;
+  --color-success-container: #ecfdf5;
+  --color-on-success-container: #006c49;
   --color-error: #ef4444;
   --color-error-container: #ffedeb;
   --color-on-error-container: #b91a24;
