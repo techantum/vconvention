@@ -85,6 +85,7 @@ export type AvailabilityRoomTile = {
   status: RoomStatus;
   isActive: boolean;
   availabilityState: RoomAvailabilityState;
+  assignedManagerName?: string | null;
   overlappingBlocks: OverlappingBlockItem[];
   overlappingAllocations: OverlappingAllocationItem[];
 };
@@ -205,6 +206,13 @@ const SOURCE_LABELS: Record<AllocationSource, string> = {
   corporate: "Corporate",
   group: "Group",
 };
+
+function formatShortManagerName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return parts[0] ?? fullName;
+  const lastInitial = parts[parts.length - 1]?.[0]?.toUpperCase();
+  return lastInitial ? `${parts[0]} ${lastInitial}.` : parts[0];
+}
 
 function getAvailabilityBadgeClass(state: RoomAvailabilityState): string {
   switch (state) {
@@ -880,7 +888,7 @@ export function RoomAvailabilityClient({
     floorFilter !== "all";
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-hidden">
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       <AdminSidebar
         activeHref="/dashboard/room-availability"
         companyName={companyName}
@@ -1310,29 +1318,41 @@ export function RoomAvailabilityClient({
                       <span
                         className="font-supporting text-supporting-sm text-on-surface-muted truncate min-w-0"
                         title={
-                          firstAllocation
+                          room.availabilityState === "cleaning" ||
+                          room.availabilityState === "maintenance"
+                            ? room.assignedManagerName
+                              ? `Assigned: ${room.assignedManagerName}`
+                              : firstBlock
+                                ? `${ROOM_BLOCK_REASON_LABELS[firstBlock.reason]} • Until ${formatDisplayDate(firstBlock.endDate)}`
+                                : "Assigned: Unassigned"
+                            : firstAllocation
+                              ? `${firstAllocation.guestName} • ${
+                                  room.availabilityState === "reserved"
+                                    ? `In ${formatDisplayDate(firstAllocation.checkInDate)}`
+                                    : `Out ${formatDisplayDate(firstAllocation.checkOutDate)}`
+                                }`
+                              : firstBlock
+                                ? `${ROOM_BLOCK_REASON_LABELS[firstBlock.reason]} • Until ${formatDisplayDate(firstBlock.endDate)}`
+                                : undefined
+                        }
+                      >
+                        {room.availabilityState === "cleaning" ||
+                        room.availabilityState === "maintenance"
+                          ? room.assignedManagerName
+                            ? `Assigned: ${formatShortManagerName(room.assignedManagerName)}`
+                            : firstBlock
+                              ? `${ROOM_BLOCK_REASON_LABELS[firstBlock.reason]} • ${formatDisplayDate(firstBlock.endDate)}`
+                              : "Assigned: Unassigned"
+                          : firstAllocation
                             ? `${firstAllocation.guestName} • ${
                                 room.availabilityState === "reserved"
                                   ? `In ${formatDisplayDate(firstAllocation.checkInDate)}`
                                   : `Out ${formatDisplayDate(firstAllocation.checkOutDate)}`
                               }`
                             : firstBlock
-                              ? `${ROOM_BLOCK_REASON_LABELS[firstBlock.reason]} • Until ${formatDisplayDate(firstBlock.endDate)}`
-                              : undefined
-                        }
-                      >
-                        {firstAllocation
-                          ? `${firstAllocation.guestName} • ${
-                              room.availabilityState === "reserved"
-                                ? `In ${formatDisplayDate(firstAllocation.checkInDate)}`
-                                : `Out ${formatDisplayDate(firstAllocation.checkOutDate)}`
-                            }`
-                          : firstBlock
-                            ? `${ROOM_BLOCK_REASON_LABELS[firstBlock.reason]} • ${formatDisplayDate(firstBlock.endDate)}`
-                            : room.availabilityState === "available"
-                              ? "Inspected • Ready"
-                              : room.availabilityState === "cleaning"
-                                ? "Housekeeping turnover"
+                              ? `${ROOM_BLOCK_REASON_LABELS[firstBlock.reason]} • ${formatDisplayDate(firstBlock.endDate)}`
+                              : room.availabilityState === "available"
+                                ? "Inspected • Ready"
                                 : "Out of service"}
                       </span>
 

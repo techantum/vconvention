@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   filterAllNavigationByAccess,
   findGroupIdForHref,
@@ -19,6 +19,43 @@ export type AdminSidebarProps = {
   onMobileClose?: () => void;
   access?: SidebarAccessProfile | null;
 };
+
+const COLLAPSE_STORAGE_KEY = "vconvention-admin-sidebar-collapsed";
+const COLLAPSE_CHANGE_EVENT = "vconvention-admin-sidebar-collapse-change";
+
+function subscribeSidebarCollapsed(callback: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onChange = () => callback();
+  window.addEventListener("storage", onChange);
+  window.addEventListener(COLLAPSE_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(COLLAPSE_CHANGE_EVENT, onChange);
+  };
+}
+
+function getSidebarCollapsedSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(COLLAPSE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function getSidebarCollapsedServerSnapshot(): boolean {
+  return false;
+}
+
+function setSidebarCollapsed(next: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(COLLAPSE_STORAGE_KEY, next ? "true" : "false");
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+  window.dispatchEvent(new Event(COLLAPSE_CHANGE_EVENT));
+}
 
 let cachedClientAccess: SidebarAccessProfile | null = null;
 let inflightAccessPromise: Promise<SidebarAccessProfile | null> | null = null;
@@ -68,6 +105,11 @@ export function AdminSidebar({
   const resolvedHref = resolveActiveNavHref(activeHref ?? pathname ?? "/dashboard");
 
   const [logoError, setLogoError] = useState(false);
+  const collapsed = useSyncExternalStore(
+    subscribeSidebarCollapsed,
+    getSidebarCollapsedSnapshot,
+    getSidebarCollapsedServerSnapshot,
+  );
   const [clientAccess, setClientAccess] = useState<SidebarAccessProfile | null>(
     () => providedAccess ?? cachedClientAccess,
   );
@@ -116,29 +158,47 @@ export function AdminSidebar({
       <div key={group.id} className="nav-group" data-open={isOpen ? "true" : "false"}>
         <button
           type="button"
-          onClick={() =>
+          title={collapsed ? group.label : undefined}
+          onClick={() => {
+            if (collapsed) {
+              setSidebarCollapsed(false);
+              setManualToggle({
+                href: resolvedHref,
+                groupId: group.id,
+              });
+              return;
+            }
             setManualToggle({
               href: resolvedHref,
               groupId: openGroupId === group.id ? null : group.id,
-            })
-          }
-          aria-expanded={isOpen}
+            });
+          }}
+          aria-expanded={!collapsed && isOpen}
           aria-controls={itemsId}
-          className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
+          className={`nav-group-toggle w-full flex items-center px-gutter-md py-gutter-sm rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ${
+            collapsed
+              ? hasActiveChild
+                ? "lg:justify-center lg:px-0 bg-primary-container text-primary lg:bg-primary-container"
+                : "lg:justify-center lg:px-0 text-on-surface hover:bg-surface-muted"
+              : "justify-between text-on-surface hover:bg-surface-muted"
+          }`}
         >
-          <span className="flex items-center gap-gutter-md">
+          <span className="flex items-center gap-gutter-md min-w-0">
             <SidebarIcon
               name={group.icon}
               className={`w-4 h-4 shrink-0 ${
                 hasActiveChild || isOpen ? "text-primary" : "text-on-surface-muted"
               }`}
             />
-            <span data-design-text-token="label-md" className="font-label text-label-md">
+            <span
+              data-design-text-token="label-md"
+              className={`font-label text-label-md truncate ${collapsed ? "lg:hidden" : ""}`}
+            >
               {group.label}
             </span>
           </span>
           <svg
-            className="w-4 h-4 text-on-surface-muted shrink-0"
+            className={`w-4 h-4 text-on-surface-muted shrink-0 ${collapsed ? "lg:hidden" : ""}`}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -153,8 +213,8 @@ export function AdminSidebar({
 
         <div
           id={itemsId}
-          className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${
-            isOpen ? "" : "hidden"
+          className={`nav-group-items mt-gutter-xs pl-6 flex flex-col gap-gutter-xs ${
+            isOpen ? (collapsed ? "lg:hidden" : "") : "hidden"
           }`}
         >
           {group.items.map((item) => {
@@ -168,16 +228,16 @@ export function AdminSidebar({
                 onClick={onMobileClose}
                 className={
                   isActive
-                    ? "flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary transition-colors duration-state-change"
-                    : "flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"
+                    ? "flex items-center min-w-0 px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary transition-colors duration-state-change"
+                    : "flex items-center min-w-0 px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted transition-colors duration-state-change"
                 }
               >
                 <span
-                  data-design-text-token={isActive ? "label-md" : "supporting-sm"}
+                  data-design-text-token="supporting-sm"
                   className={
                     isActive
-                      ? "font-label text-label-md whitespace-nowrap"
-                      : "font-supporting text-supporting-sm"
+                      ? "font-label text-supporting-sm font-medium leading-snug"
+                      : "font-supporting text-supporting-sm leading-snug"
                   }
                 >
                   {item.label}
@@ -202,16 +262,25 @@ export function AdminSidebar({
 
       <aside
         id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col transform transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        data-collapsed={collapsed ? "true" : "false"}
+        className={`fixed inset-y-0 left-0 z-40 h-screen w-[260px] shrink-0 bg-surface-card border-r border-border flex flex-col transform transition-[transform,width] duration-200 lg:sticky lg:top-0 lg:self-start lg:translate-x-0 ${
+          collapsed ? "lg:w-[72px]" : "lg:w-[260px]"
+        } ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
-        <div className="h-16 px-gutter-xl flex items-center justify-between border-b border-border shrink-0">
+        <div
+          className={`h-16 flex items-center border-b border-border shrink-0 ${
+            collapsed
+              ? "px-gutter-xl justify-between lg:px-0 lg:justify-center"
+              : "px-gutter-xl justify-between"
+          }`}
+        >
           <Link
             href="/dashboard"
             prefetch={false}
             onClick={onMobileClose}
-            className="flex items-center gap-gutter-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            className={`flex items-center gap-gutter-sm min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+              collapsed ? "lg:hidden" : ""
+            }`}
           >
             {logoUrl && !logoError ? (
               <>
@@ -227,12 +296,35 @@ export function AdminSidebar({
             ) : (
               <span
                 data-design-text-token="section-heading"
-                className="font-section text-section-heading tracking-tight text-on-surface"
+                className="font-section text-section-heading tracking-tight text-on-surface truncate"
               >
                 {brandName}
               </span>
             )}
           </Link>
+
+          <button
+            type="button"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => setSidebarCollapsed(!collapsed)}
+            className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface shrink-0 transition-colors"
+          >
+            <svg
+              className="w-4 h-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="18" height="18" x="3" y="3" rx="2" />
+              <path d="M9 3v18" />
+              {collapsed ? <path d="m14 9 3 3-3 3" /> : <path d="m16 15-3-3 3-3" />}
+            </svg>
+          </button>
 
           {onMobileClose ? (
             <button
@@ -260,7 +352,9 @@ export function AdminSidebar({
 
         <nav
           aria-label="Main Navigation"
-          className="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs"
+          className={`flex-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden py-gutter-lg flex flex-col gap-gutter-xs ${
+            collapsed ? "px-gutter-md lg:px-2" : "px-gutter-md"
+          }`}
         >
           {groups.map(renderGroup)}
 
@@ -271,19 +365,23 @@ export function AdminSidebar({
                 key={item.href}
                 href={item.href}
                 prefetch={false}
+                title={collapsed ? item.label : undefined}
                 aria-current={isActive ? "page" : undefined}
                 onClick={onMobileClose}
-                className={
+                className={`${
                   isActive
                     ? "w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
                     : "w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
-                }
+                } ${collapsed ? "lg:justify-center lg:px-0" : ""}`}
               >
                 <SidebarIcon
                   name={item.icon}
                   className={`w-4 h-4 shrink-0 ${isActive ? "text-primary" : "text-on-surface-muted"}`}
                 />
-                <span data-design-text-token="label-md" className="font-label text-label-md">
+                <span
+                  data-design-text-token="label-md"
+                  className={`font-label text-label-md truncate ${collapsed ? "lg:hidden" : ""}`}
+                >
                   {item.label}
                 </span>
               </Link>

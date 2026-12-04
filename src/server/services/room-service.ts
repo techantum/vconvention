@@ -30,6 +30,7 @@ import {
 } from "@/lib/rooms/rules";
 import { AppError } from "@/lib/utils/api";
 import { listHotels } from "@/server/repositories/hotel-repository";
+import { listServiceAssignments } from "@/server/repositories/service-assignment-repository";
 import {
   expireStaleRoomBlocks,
   findBlockById,
@@ -925,17 +926,44 @@ export async function getRoomAvailabilityData(
   const today = todayIsoDate();
   await expireStaleRoomBlocks(today, selectedHotelIds);
 
-  const [allRooms, categories, activeBlocks, activeAllocations, syncLogs] = await Promise.all([
-    listRoomsWithFilters({
-      hotelIds: selectedHotelIds,
-      categoryId: query.categoryId,
-      floor: query.floor,
-    }),
-    listCategoriesByHotels(selectedHotelIds, false),
-    listBlocksForHotels(selectedHotelIds, { status: "active" }),
-    listActiveAllocationsForHotels(selectedHotelIds),
-    listOtaSyncLogsForHotels(selectedHotelIds, 25),
-  ]);
+  const [allRooms, categories, activeBlocks, activeAllocations, syncLogs, assignments] =
+    await Promise.all([
+      listRoomsWithFilters({
+        hotelIds: selectedHotelIds,
+        categoryId: query.categoryId,
+        floor: query.floor,
+      }),
+      listCategoriesByHotels(selectedHotelIds, false),
+      listBlocksForHotels(selectedHotelIds, { status: "active" }),
+      listActiveAllocationsForHotels(selectedHotelIds),
+      listOtaSyncLogsForHotels(selectedHotelIds, 25),
+      listServiceAssignments({ hotelIds: selectedHotelIds }).catch(() => []),
+    ]);
+
+  function findAssignedManagerName(hotelId: string, floor: string): string | null {
+    const hotelAssignments = assignments.filter((a) => a.hotelId === hotelId);
+    if (hotelAssignments.length === 0) return null;
+
+    const normRoomFloor = floor.trim().toLowerCase();
+    const matchesFloor = (assignmentFloor: string) => {
+      const normAssign = assignmentFloor.trim().toLowerCase();
+      if (!normAssign) return false;
+      if (normAssign.includes("all floor")) return true;
+      if (normRoomFloor && (normAssign.includes(normRoomFloor) || normRoomFloor.includes(normAssign))) {
+        return true;
+      }
+      return false;
+    };
+
+    const onDutyFloorMatch = hotelAssignments.find((a) => a.onDuty && matchesFloor(a.floor));
+    if (onDutyFloorMatch) return onDutyFloorMatch.managerName;
+
+    const anyFloorMatch = hotelAssignments.find((a) => matchesFloor(a.floor));
+    if (anyFloorMatch) return anyFloorMatch.managerName;
+
+    const onDutyHotelFallback = hotelAssignments.find((a) => a.onDuty);
+    return onDutyHotelFallback?.managerName ?? null;
+  }
 
   const evaluatedRooms = allRooms.map((room) => {
     const overlappingBlocks = activeBlocks.filter(
@@ -959,6 +987,7 @@ export async function getRoomAvailabilityData(
     return {
       ...room,
       availabilityState,
+      assignedManagerName: findAssignedManagerName(room.hotelId, room.floor),
       overlappingBlocks,
       overlappingAllocations,
     };

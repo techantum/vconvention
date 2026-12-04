@@ -524,7 +524,7 @@ function AddEditRatePlanInner({
   }
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-hidden">
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       {mobileSidebarOpen ? (
         <div
           id="mobile-sidebar-backdrop"
