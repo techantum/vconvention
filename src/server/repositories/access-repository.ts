@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { user } from "@/lib/db/auth-schema";
 import { db } from "@/lib/db/client";
 import { permissions, rolePermissions, roles, userHotelRoles } from "@/lib/db/domain-schema";
@@ -16,7 +16,7 @@ export async function findAccessRows(userId: string): Promise<AccessRow[]> {
     })
     .from(user)
     .leftJoin(userHotelRoles, eq(userHotelRoles.userId, user.id))
-    .leftJoin(roles, eq(roles.id, userHotelRoles.roleId))
+    .leftJoin(roles, and(eq(roles.id, userHotelRoles.roleId), eq(roles.isActive, true)))
     .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
     .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
     .where(eq(user.id, userId));

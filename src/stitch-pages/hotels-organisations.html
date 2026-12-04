@@ -294,7 +294,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             <h1 data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Hotels / Organisations</h1>
             <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Manage property profile, check-in policies, tax registration, and operational configuration for V Convention.</p>
           </div>
-          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change">
+          <button id="add-property-btn" data-property-action="add" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change">
             <i data-lucide="plus" class="w-4 h-4" aria-hidden="true"></i>
             <span data-design-text-token="label-md" class="font-label text-label-md">Add Property</span>
           </button>
@@ -309,17 +309,17 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
               </span>
               <div>
                 <div class="flex items-center gap-gutter-sm">
-                  <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">V Convention</h2>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
+                  <h2 id="active-property-name" data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">V Convention</h2>
+                  <span id="active-property-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
                     <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
                     <span data-design-text-token="supporting-sm">Active Property</span>
                   </span>
                 </div>
-                <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">Property Code: VC-001 • Convention &amp; Luxury Stay • Hyderabad, Telangana</p>
+                <p id="active-property-meta" data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">Property Code: VC-001 • Convention &amp; Luxury Stay • Hyderabad, Telangana</p>
               </div>
             </div>
             <div class="flex items-center gap-gutter-sm">
-              <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change">
+              <button id="edit-active-property-btn" data-property-action="edit-active" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change">
                 <i data-lucide="pencil" class="w-4 h-4 text-on-surface-muted" aria-hidden="true"></i>
                 <span data-design-text-token="label-md" class="font-label text-label-md">Edit Property</span>
               </button>
@@ -345,8 +345,8 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
             </div>
             <div class="p-gutter-lg rounded-control bg-surface border border-border flex flex-col gap-gutter-xs">
               <span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted">Primary Contact</span>
-              <span data-design-text-token="card-title" class="font-body text-card-title text-on-surface">+91 40 2980 4400</span>
-              <span data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted">reservations@vconvention.in</span>
+              <span id="active-property-contact-phone" data-design-text-token="card-title" class="font-body text-card-title text-on-surface">+91 40 2980 4400</span>
+              <span id="active-property-contact-email" data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted">reservations@vconvention.in</span>
             </div>
           </div>
         </section>
@@ -366,21 +366,15 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
                   <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Code</span></th>
                   <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Hotel Name</span></th>
                   <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Location</span></th>
-                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Room Types</span></th>
-                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Total Rooms</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Email</span></th>
+                  <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Phone</span></th>
                   <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="label-md">Status</span></th>
                   <th scope="col" class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right"><span data-design-text-token="label-md">Action</span></th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-border">
+              <tbody id="properties-table-body" class="divide-y divide-border">
                 <tr class="hover:bg-surface transition-colors duration-state-change">
-                  <td class="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap"><span data-design-text-token="label-md">VC-001</span></td>
-                  <td class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface whitespace-nowrap"><span data-design-text-token="label-md">V Convention</span></td>
-                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap"><span data-design-text-token="body-md">Hyderabad, Telangana</span></td>
-                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap"><span data-design-text-token="body-md">Suite, Deluxe, Standard, Vididhillu</span></td>
-                  <td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap"><span data-design-text-token="body-md">120</span></td>
-                  <td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"><span data-design-text-token="supporting-sm">Active</span></span></td>
-                  <td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><button type="button" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Manage</button></td>
+                  <td colspan="7" class="py-gutter-lg px-gutter-lg font-body text-body-md text-on-surface-muted">Loading properties...</td>
                 </tr>
               </tbody>
             </table>
@@ -507,7 +501,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   // 6. Interactive buttons (Enable/Disable, status updates, mode tabs, exports, syncs)
   document.querySelectorAll('main button').forEach(function (btn) {
-    if (btn.type === 'submit') return;
+    if (btn.type === 'submit' || btn.hasAttribute('data-property-action')) return;
     btn.addEventListener('click', function () {
       var label = btn.textContent.replace(/\s+/g, ' ').trim();
       var row = btn.closest('tr');
@@ -616,6 +610,171 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
+<script id="hotels-organisations-js">
+document.addEventListener('DOMContentLoaded', function () {
+  var tableBody = document.getElementById('properties-table-body');
+  var addBtn = document.getElementById('add-property-btn');
+  var editActiveBtn = document.getElementById('edit-active-property-btn');
+
+  var activeName = document.getElementById('active-property-name');
+  var activeBadge = document.getElementById('active-property-badge');
+  var activeMeta = document.getElementById('active-property-meta');
+  var activePhone = document.getElementById('active-property-contact-phone');
+  var activeEmail = document.getElementById('active-property-contact-email');
+
+  var properties = [];
+
+  function notify(msg) {
+    var existing = document.getElementById('vc-preview-toast');
+    if (existing) existing.remove();
+    var toast = document.createElement('div');
+    toast.id = 'vc-preview-toast';
+    toast.setAttribute('role', 'status');
+    toast.className = 'fixed bottom-5 right-5 z-50 px-gutter-lg py-gutter-md rounded-control bg-on-surface text-surface-card font-label text-label-md shadow-lg border border-border flex items-center gap-gutter-sm transition-opacity duration-200';
+    toast.textContent = msg;
+    document.body.appendChild(toast);
+    setTimeout(function () {
+      toast.style.opacity = '0';
+      setTimeout(function () { if (toast.parentNode) toast.remove(); }, 220);
+    }, 2400);
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getFeaturedProperty() {
+    return properties.find(function (p) { return p.status === 'active'; }) || properties[0] || null;
+  }
+
+  function renderOverview() {
+    var featured = getFeaturedProperty();
+    if (!featured) return;
+    if (activeName) activeName.textContent = featured.name;
+    if (activeMeta) {
+      activeMeta.textContent = 'Property Code: ' + featured.code + (featured.address ? ' • ' + featured.address : '');
+    }
+    if (activePhone) activePhone.textContent = featured.phone || '—';
+    if (activeEmail) activeEmail.textContent = featured.email || '—';
+    if (activeBadge) {
+      var isActive = featured.status === 'active';
+      activeBadge.className = isActive
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm';
+      activeBadge.innerHTML =
+        '<span class="w-1.5 h-1.5 rounded-full ' + (isActive ? 'bg-success' : 'bg-on-surface-muted') + '" aria-hidden="true"></span>' +
+        '<span data-design-text-token="supporting-sm">' + (isActive ? 'Active Property' : 'Disabled Property') + '</span>';
+    }
+  }
+
+  function renderTable() {
+    if (!tableBody) return;
+    if (properties.length === 0) {
+      tableBody.innerHTML = '<tr><td colspan="7" class="py-gutter-lg px-gutter-lg font-body text-body-md text-on-surface-muted">No properties registered yet. Click Add Property to create one.</td></tr>';
+      return;
+    }
+
+    tableBody.innerHTML = properties.map(function (hotel) {
+      var isActive = hotel.status === 'active';
+      var badgeClass = isActive
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm';
+      var toggleLabel = isActive ? 'Disable' : 'Enable';
+      return (
+        '<tr class="hover:bg-surface transition-colors duration-state-change" data-hotel-id="' + escapeHtml(hotel.id) + '">' +
+          '<td class="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">' + escapeHtml(hotel.code) + '</td>' +
+          '<td class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface whitespace-nowrap">' + escapeHtml(hotel.name) + '</td>' +
+          '<td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">' + escapeHtml(hotel.address || '—') + '</td>' +
+          '<td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">' + escapeHtml(hotel.email) + '</td>' +
+          '<td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">' + escapeHtml(hotel.phone || '—') + '</td>' +
+          '<td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="' + badgeClass + '">' + (isActive ? 'Active' : 'Disabled') + '</span></td>' +
+          '<td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap">' +
+            '<div class="inline-flex items-center justify-end gap-gutter-xs">' +
+              '<a href="/dashboard/add-edit-property?id=' + encodeURIComponent(hotel.id) + '" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a>' +
+              '<button type="button" data-property-action="toggle" data-hotel-id="' + escapeHtml(hotel.id) + '" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">' + toggleLabel + '</button>' +
+            '</div>' +
+          '</td>' +
+        '</tr>'
+      );
+    }).join('');
+  }
+
+  async function loadProperties() {
+    try {
+      var res = await fetch('/api/hotels', { credentials: 'same-origin' });
+      var body = await res.json();
+      if (!res.ok || !body.ok) {
+        throw new Error((body.error && body.error.message) || 'Failed to load properties.');
+      }
+      properties = (body.data && body.data.hotels) || [];
+      renderOverview();
+      renderTable();
+    } catch (err) {
+      if (tableBody) {
+        tableBody.innerHTML = '<tr><td colspan="7" class="py-gutter-lg px-gutter-lg font-body text-body-md text-on-error-container">' + escapeHtml(err.message || 'Failed to load properties.') + '</td></tr>';
+      }
+    }
+  }
+
+  async function togglePropertyStatus(hotelId) {
+    var hotel = properties.find(function (p) { return p.id === hotelId; });
+    if (!hotel) return;
+    var nextStatus = hotel.status === 'active' ? 'inactive' : 'active';
+    try {
+      var res = await fetch('/api/hotels/' + encodeURIComponent(hotelId), {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      var body = await res.json();
+      if (!res.ok || !body.ok) {
+        throw new Error((body.error && body.error.message) || 'Could not update property status.');
+      }
+      var updated = body.data.hotel;
+      properties = properties.map(function (p) { return p.id === updated.id ? updated : p; });
+      renderOverview();
+      renderTable();
+      notify(updated.status === 'active' ? 'Property enabled' : 'Property disabled');
+    } catch (err) {
+      notify(err.message || 'Could not update property status.');
+    }
+  }
+
+  if (addBtn) {
+    addBtn.addEventListener('click', function () {
+      window.location.assign('/dashboard/add-edit-property');
+    });
+  }
+
+  if (editActiveBtn) {
+    editActiveBtn.addEventListener('click', function () {
+      var featured = getFeaturedProperty();
+      if (featured) {
+        window.location.assign('/dashboard/add-edit-property?id=' + encodeURIComponent(featured.id));
+      } else {
+        window.location.assign('/dashboard/add-edit-property');
+      }
+    });
+  }
+
+  if (tableBody) {
+    tableBody.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest ? event.target.closest('button[data-property-action="toggle"]') : null;
+      if (!btn) return;
+      var hotelId = btn.getAttribute('data-hotel-id');
+      if (hotelId) togglePropertyStatus(hotelId);
+    });
+  }
+
+  loadProperties();
+});
+</script>
 
 <script data-vconvention-nav>
 document.addEventListener("click", function (event) {

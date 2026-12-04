@@ -33,8 +33,78 @@
     {
       "idx": 4,
       "version": "7",
+      "when": 1796294824961,
+      "tag": "0002_fat_queen_noir",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
       "when": 1796295754551,
       "tag": "0004_favicon_url",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796300651922,
+      "tag": "0003_reconcile_branding_theme_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796300652922,
+      "tag": "0004_role_module_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796300653922,
+      "tag": "0005_sidebar_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796367000000,
+      "tag": "0002_room_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796368000000,
+      "tag": "0005_m03_room_inventory_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796369000000,
+      "tag": "0006_role_permission_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796370000000,
+      "tag": "0005_hotel_logo",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796371000000,
+      "tag": "0006_hotel_floors",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796372000000,
+      "tag": "0007_hotel_gst_timings",
       "breakpoints": true
     }
   ]

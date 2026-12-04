@@ -1,5 +1,123 @@
 import { z } from "zod";
 
+const optionalTrimmed = (max: number) =>
+  z.preprocess(
+    (value) => {
+      if (typeof value !== "string") return value;
+      const trimmed = value.trim();
+      return trimmed.length === 0 ? null : trimmed;
+    },
+    z.string().max(max).nullable().optional(),
+  );
+
+const optionalPhone = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  },
+  z
+    .string()
+    .max(40)
+    .refine(
+      (value) => {
+        if (!/^\+?[\d\s()-]+$/.test(value)) return false;
+        const digits = value.replace(/\D/g, "");
+        return digits.length >= 10 && digits.length <= 15;
+      },
+      "Enter a valid mobile number (10 to 15 digits).",
+    )
+    .nullable()
+    .optional(),
+);
+
+const optionalFloorCount = z.preprocess(
+  (value) => {
+    if (value === "" || value === undefined || value === null) return null;
+    if (typeof value === "string") {
+      const parsed = Number.parseInt(value.trim(), 10);
+      return Number.isNaN(parsed) ? value : parsed;
+    }
+    return value;
+  },
+  z.number().int().min(1).max(200).nullable().optional(),
+);
+
+const optionalGstNumber = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim().toUpperCase();
+    return trimmed.length === 0 ? null : trimmed;
+  },
+  z
+    .string()
+    .max(20)
+    .regex(/^[A-Z0-9]+$/, "GST number must contain only letters and numbers.")
+    .nullable()
+    .optional(),
+);
+
+const optionalTimeString = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  },
+  z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must be in HH:MM format.")
+    .nullable()
+    .optional(),
+);
+
 export const hotelQuerySchema = z.object({
   status: z.enum(["active", "inactive"]).optional(),
 });
+
+export const hotelIdParamSchema = z.uuid();
+
+export const hotelCreateSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(32)
+    .transform((value) => value.toUpperCase().replace(/\s+/g, " "))
+    .refine((value) => /^[A-Z0-9 -]+$/.test(value), "Code must contain only letters, numbers, spaces, and hyphens."),
+  email: z.string().trim().email("Enter a valid email address.").max(160),
+  phone: optionalPhone,
+  address: optionalTrimmed(300),
+  logoUrl: optionalTrimmed(500),
+  totalFloors: optionalFloorCount,
+  gstNumber: optionalGstNumber,
+  checkInTime: optionalTimeString,
+  checkOutTime: optionalTimeString,
+  status: z.enum(["active", "inactive"]).default("active"),
+});
+
+export const hotelUpdateSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    code: z
+      .string()
+      .trim()
+      .min(2)
+      .max(32)
+      .transform((value) => value.toUpperCase().replace(/\s+/g, " "))
+      .refine((value) => /^[A-Z0-9 -]+$/.test(value), "Code must contain only letters, numbers, spaces, and hyphens.")
+      .optional(),
+    email: z.string().trim().email("Enter a valid email address.").max(160).optional(),
+    phone: optionalPhone,
+    address: optionalTrimmed(300),
+    logoUrl: optionalTrimmed(500),
+    totalFloors: optionalFloorCount,
+    gstNumber: optionalGstNumber,
+    checkInTime: optionalTimeString,
+    checkOutTime: optionalTimeString,
+    status: z.enum(["active", "inactive"]).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, "At least one field must be provided.");
+
+export type HotelCreateInput = z.infer<typeof hotelCreateSchema>;
+export type HotelUpdateInput = z.infer<typeof hotelUpdateSchema>;

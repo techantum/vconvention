@@ -28,6 +28,17 @@ export function apiFailure(status: number, code: string, message: string, detail
   return NextResponse.json(body, { status });
 }
 
+export async function parseJsonBody(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new AppError(400, "INVALID_JSON", "Request body must be valid JSON.");
+    }
+    throw error;
+  }
+}
+
 export function toErrorResponse(error: unknown) {
   unstable_rethrow(error);
 
