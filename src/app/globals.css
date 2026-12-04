@@ -19,6 +19,27 @@
   --color-error: #ef4444;
   --color-error-container: #ffedeb;
   --color-on-error-container: #b91a24;
+  --color-success: #10b981;
+  --color-success-container: #ecfdf5;
+  --color-on-success-container: #006c49;
   --radius-control: 10px;
   --radius-card: 14px;
+}
+
+input[type="color"].vc-color-picker {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 3px;
+  cursor: pointer;
+}
+input[type="color"].vc-color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type="color"].vc-color-picker::-webkit-color-swatch {
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 6px;
+}
+input[type="color"].vc-color-picker::-moz-color-swatch {
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 6px;
 }
