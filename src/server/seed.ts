@@ -17,6 +17,7 @@ import { ensureBrandingSettings } from "@/server/repositories/branding-repositor
 
 async function seedFoundation() {
   const definitions = allPermissionDefinitions();
+  const createdSystemRoleKeys = new Set<string>();
 
   await db.transaction(async (tx) => {
     await tx
@@ -44,7 +45,7 @@ async function seedFoundation() {
       .onConflictDoNothing({ target: permissions.key });
 
     for (const role of SYSTEM_ROLES) {
-      await tx
+      const [createdRole] = await tx
         .insert(roles)
         .values({
           key: role.key,
@@ -53,16 +54,9 @@ async function seedFoundation() {
           kind: role.kind,
           isGlobal: role.isGlobal,
         })
-        .onConflictDoUpdate({
-          target: roles.key,
-          set: {
-            name: role.name,
-            description: role.description,
-            kind: role.kind,
-            isGlobal: role.isGlobal,
-            updatedAt: new Date(),
-          },
-        });
+        .onConflictDoNothing({ target: roles.key })
+        .returning({ id: roles.id });
+      if (createdRole) createdSystemRoleKeys.add(role.key);
     }
 
     const storedRoles = await tx.select().from(roles);
@@ -70,10 +64,12 @@ async function seedFoundation() {
     const permissionIdByKey = new Map(storedPermissions.map((item) => [item.key, item.id]));
 
     for (const role of SYSTEM_ROLES) {
+      if (!createdSystemRoleKeys.has(role.key)) continue;
       const stored = storedRoles.find((item) => item.key === role.key);
       if (!stored) throw new Error(`Role ${role.key} was not created.`);
 
-      const keys = role.permissions === "all" ? definitions.map((item) => item.key) : [...role.permissions];
+      const keys =
+        role.permissions === "all" ? definitions.map((item) => item.key) : [...role.permissions];
       await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, stored.id));
       await tx.insert(rolePermissions).values(
         keys.map((key) => {

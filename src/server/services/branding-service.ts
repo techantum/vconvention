@@ -1,7 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { hasGlobalPermission } from "@/lib/permissions/access";
+import { DEFAULT_BRANDING_THEME, type BrandingTheme } from "@/lib/branding/theme";
 import { AppError } from "@/lib/utils/api";
+import { sanitizeErrorMessage } from "@/lib/utils/redact";
 import type { BrandingUpdateInput } from "@/lib/validations/branding";
 import {
   ensureBrandingSettings,
@@ -40,7 +42,10 @@ export async function getBrandingSettings() {
   return ensureBrandingSettings();
 }
 
-export async function requireBrandingPermission(userId: string, permission: "branding.view" | "branding.update") {
+export async function requireBrandingPermission(
+  userId: string,
+  permission: "branding.view" | "branding.update",
+) {
   const access = await loadAccessContext(userId);
   if (!access || !hasGlobalPermission(access, permission)) {
     throw new AppError(403, "FORBIDDEN", "Branding settings require Super Admin access.");
@@ -79,7 +84,8 @@ export async function saveBrandingSettings(userId: string, input: BrandingUpdate
     h6Size: input.h6Size,
   });
 
-  if (!updated) throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save branding settings.");
+  if (!updated)
+    throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save branding settings.");
   setBrandingCache(updated);
 
   await writeAuditLog({
@@ -170,4 +176,16 @@ export async function getBrandingForTheme() {
   }
   const value = (await findBrandingSettings()) ?? (await ensureBrandingSettings());
   return setBrandingCache(value);
+}
+
+export async function getBrandingForThemeOrDefault(): Promise<BrandingTheme> {
+  try {
+    return await getBrandingForTheme();
+  } catch (error) {
+    console.error(
+      "Branding theme lookup failed; rendering with the default theme.",
+      sanitizeErrorMessage(error),
+    );
+    return DEFAULT_BRANDING_THEME;
+  }
 }

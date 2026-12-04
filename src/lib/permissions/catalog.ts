@@ -1,6 +1,21 @@
-export const PERMISSION_ACTIONS = ["view", "create", "update", "delete", "approve", "export"] as const;
+import {
+  navigationGroups,
+  settingsNavigationGroup,
+  standaloneNavigationItems,
+} from "@/lib/navigation/role-management-navigation";
+
+export const PERMISSION_ACTIONS = [
+  "view",
+  "create",
+  "update",
+  "delete",
+  "approve",
+  "export",
+] as const;
 
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
+
+export const ROLE_MODULE_ACTIONS = ["view", "create", "update", "delete"] as const;
 
 export const FOUNDATION_RESOURCES = [
   "hotels",
@@ -17,26 +32,91 @@ export const FOUNDATION_RESOURCES = [
 
 export type FoundationResource = (typeof FOUNDATION_RESOURCES)[number];
 
+export const LEGACY_PERMISSION_RESOURCES = ["rooms", "room_blocks", "ota_sync"] as const;
+
+export const EXTENDED_ACTION_RESOURCES = [...FOUNDATION_RESOURCES] as const;
+
+export const ROLE_PERMISSION_MODULES = [
+  {
+    key: "reservations-check-in",
+    resource: "reservations_check_in",
+    label: "Reservations & Check-In",
+  },
+  {
+    key: "room-operations-audits",
+    resource: "room_operations_audits",
+    label: "Room Operations & Audits",
+  },
+  {
+    key: "payments-gst-invoices",
+    resource: "payments_gst_invoices",
+    label: "Payments, GST & Invoices",
+  },
+] as const;
+
+type SidebarPermissionResource =
+  | (typeof navigationGroups)[number]["items"][number]["resource"]
+  | (typeof settingsNavigationGroup)["items"][number]["resource"]
+  | (typeof standaloneNavigationItems)[number]["resource"];
+
+export type PermissionResource =
+  | FoundationResource
+  | (typeof ROLE_PERMISSION_MODULES)[number]["resource"]
+  | SidebarPermissionResource
+  | (typeof LEGACY_PERMISSION_RESOURCES)[number];
+
+const sidebarPermissionResources: PermissionResource[] = [
+  ...navigationGroups.flatMap((group) => group.items.map((item) => item.resource)),
+  ...settingsNavigationGroup.items.map((item) => item.resource),
+  ...standaloneNavigationItems.map((item) => item.resource),
+];
+
+export const PERMISSION_RESOURCES = [
+  ...new Set<PermissionResource>([
+    ...FOUNDATION_RESOURCES,
+    ...ROLE_PERMISSION_MODULES.map((module) => module.resource),
+    ...sidebarPermissionResources,
+    ...LEGACY_PERMISSION_RESOURCES,
+  ]),
+];
+
+const subcategoryResources = new Set<string>([
+  ...navigationGroups.flatMap((group) => group.items.map((item) => item.resource)),
+  ...settingsNavigationGroup.items.map((item) => item.resource),
+  ...standaloneNavigationItems.map((item) => item.resource),
+]);
+
 export type PermissionDefinition = {
   key: string;
-  resource: FoundationResource;
+  resource: PermissionResource;
   action: PermissionAction;
   description: string;
 };
 
-export function permissionKey(resource: FoundationResource, action: PermissionAction) {
+export function permissionKey(resource: PermissionResource, action: PermissionAction) {
   return `${resource}.${action}`;
 }
 
+export function countSubcategoryViewPermissions(permissionKeys: readonly string[]) {
+  return permissionKeys.reduce((count, key) => {
+    const separator = key.lastIndexOf(".");
+    if (separator < 1 || key.slice(separator + 1) !== "view") return count;
+    return subcategoryResources.has(key.slice(0, separator)) ? count + 1 : count;
+  }, 0);
+}
+
 export function allPermissionDefinitions(): PermissionDefinition[] {
-  return FOUNDATION_RESOURCES.flatMap((resource) =>
-    PERMISSION_ACTIONS.map((action) => ({
+  return PERMISSION_RESOURCES.flatMap((resource) => {
+    const actions = EXTENDED_ACTION_RESOURCES.some((extended) => extended === resource)
+      ? PERMISSION_ACTIONS
+      : ROLE_MODULE_ACTIONS;
+    return actions.map((action) => ({
       key: permissionKey(resource, action),
       resource,
       action,
       description: `${action} ${resource.replaceAll("_", " ")}`,
-    })),
-  );
+    }));
+  });
 }
 
 export const SYSTEM_ROLES = [
@@ -65,6 +145,12 @@ export const SYSTEM_ROLES = [
       "room_availability.update",
       "ota_sync.view",
       "ota_sync.update",
+      "reservations_check_in.view",
+      "reservations_check_in.create",
+      "reservations_check_in.update",
+      "room_operations_audits.view",
+      "payments_gst_invoices.view",
+      "payments_gst_invoices.create",
     ],
   },
   {
@@ -82,6 +168,11 @@ export const SYSTEM_ROLES = [
       "room_blocks.create",
       "room_blocks.update",
       "room_availability.view",
+      "reservations_check_in.view",
+      "room_operations_audits.view",
+      "room_operations_audits.create",
+      "room_operations_audits.update",
+      "room_operations_audits.delete",
     ],
   },
   {
@@ -97,6 +188,11 @@ export const SYSTEM_ROLES = [
       "room_availability.view",
       "audit_logs.view",
       "audit_logs.export",
+      "reservations_check_in.view",
+      "payments_gst_invoices.view",
+      "payments_gst_invoices.create",
+      "payments_gst_invoices.update",
+      "payments_gst_invoices.delete",
     ],
   },
 ] as const;

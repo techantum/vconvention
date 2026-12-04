@@ -5,6 +5,10 @@ import { db } from "@/lib/db/client";
 import { roles, userHotelRoles } from "@/lib/db/domain-schema";
 import { bootstrapAdminSchema } from "@/lib/validations/auth";
 import { writeAuditLog } from "@/server/services/audit-service";
+import {
+  assertNoOtherSuperAdminAssignment,
+  lockSuperAdminAssignmentChanges,
+} from "@/server/services/super-admin-guard";
 
 export async function bootstrapSuperAdmin() {
   const env = getServerEnv();
@@ -52,19 +56,35 @@ export async function bootstrapSuperAdmin() {
     throw new Error("Super Admin role is missing. Seed roles before bootstrapping the administrator.");
   }
 
-  const [assignment] = await db
-    .select({ id: userHotelRoles.id })
-    .from(userHotelRoles)
-    .where(and(eq(userHotelRoles.userId, userId), eq(userHotelRoles.roleId, role.id), isNull(userHotelRoles.hotelId)))
-    .limit(1);
+  await db.transaction(async (tx) => {
+    await tx
+      .select({ id: roles.id })
+      .from(roles)
+      .where(eq(roles.id, role.id))
+      .for("update");
+    await lockSuperAdminAssignmentChanges(tx);
+    await assertNoOtherSuperAdminAssignment(tx, userId);
 
-  if (!assignment) {
-    await db.insert(userHotelRoles).values({
-      userId,
-      roleId: role.id,
-      hotelId: null,
-    });
-  }
+    const [assignment] = await tx
+      .select({ id: userHotelRoles.id })
+      .from(userHotelRoles)
+      .where(
+        and(
+          eq(userHotelRoles.userId, userId),
+          eq(userHotelRoles.roleId, role.id),
+          isNull(userHotelRoles.hotelId),
+        ),
+      )
+      .limit(1);
+
+    if (!assignment) {
+      await tx.insert(userHotelRoles).values({
+        userId,
+        roleId: role.id,
+        hotelId: null,
+      });
+    }
+  });
 
   if (created) {
     await writeAuditLog({

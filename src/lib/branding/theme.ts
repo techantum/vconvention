@@ -21,6 +21,8 @@ export type BrandingTheme = {
 export const DEFAULT_BRANDING_THEME: BrandingTheme = {
   companyName: "VCONVENTION",
   logoUrl: null,
+  primaryColor: "#4F46E5",
+  secondaryColor: "#0F172A",
   faviconUrl: null,
   primaryButtonColor: "#4F46E5",
   primaryButtonTextColor: "#FFFFFF",

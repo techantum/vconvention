@@ -1,6 +1,6 @@
 {
-  "id": "e822b262-24fb-4e8f-a1d1-2adb6a367792",
-  "prevId": "54555dad-5859-4717-958f-bfa30a3188f8",
+  "id": "00a2d6e7-cc54-4f6d-9827-30b3608afa92",
+  "prevId": "31ef3981-95cc-4aa1-9c5a-74d676a57f0b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -268,6 +268,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "email_verified": {
           "name": "email_verified",
@@ -1017,6 +1023,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "created_at": {
           "name": "created_at",
