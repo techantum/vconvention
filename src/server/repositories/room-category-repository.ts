@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { hotels, roomCategories } from "@/lib/db/domain-schema";
 
@@ -91,7 +91,7 @@ export async function listRoomCategories(filter: {
     .from(roomCategories)
     .innerJoin(hotels, eq(roomCategories.hotelId, hotels.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(asc(roomCategories.name), asc(roomCategories.code));
+    .orderBy(desc(roomCategories.createdAt), asc(roomCategories.name));
 
   return rows.map(mapRoomCategoryRow);
 }

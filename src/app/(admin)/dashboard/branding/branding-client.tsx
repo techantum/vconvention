@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { COUNTRY_CODES } from "@/lib/constants/country-codes";
 
 export type BrandingData = {
@@ -238,6 +239,7 @@ const SETTINGS_GROUP = {
     { label: "Payment Configuration", href: "/dashboard/payment-config" },
     { label: "GST Configuration", href: "/dashboard/gst-config" },
     { label: "Invoice Settings", href: "/dashboard/invoice-settings" },
+    { label: "Dropdown Settings", href: "/dashboard/dropdown-settings" },
     { label: "Audit Logs", href: "/dashboard/audit-logs" },
   ],
 };
@@ -713,63 +715,12 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
 
   return (
     <div className="flex min-h-screen bg-surface text-on-surface antialiased">
-      {/* Admin Sidebar */}
-      <aside className="flex min-h-screen w-[260px] shrink-0 flex-col border-r border-border bg-surface-card">
-        <div className="flex h-16 shrink-0 items-center border-b border-border px-6">
-          <Link
-            href="/dashboard"
-            prefetch={false}
-            className="flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
-            {logoUrl && !logoError ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={logoUrl}
-                  alt={form.companyName}
-                  onError={() => setLogoError(true)}
-                  className="h-8 w-auto max-w-[160px] object-contain"
-                />
-                <span className="sr-only">{form.companyName}</span>
-              </>
-            ) : (
-              <span className="font-section text-section-heading text-lg font-semibold tracking-tight text-on-surface">
-                {form.companyName || "VCONVENTION"}
-              </span>
-            )}
-          </Link>
-        </div>
-
-        <nav aria-label="Main Navigation" className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4">
-          {NAV_GROUPS.map(renderNavGroup)}
-
-          <Link
-            href="/dashboard/branding"
-            aria-current="page"
-            className="flex w-full items-center gap-3 rounded-control bg-primary-container px-3 py-2 text-primary transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
-            <svg
-              className="h-4 w-4 text-primary"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-              <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-              <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-              <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-            </svg>
-            <span className="font-label text-label-md text-[13px] font-medium">Branding</span>
-          </Link>
-
-          {renderNavGroup(SETTINGS_GROUP)}
-        </nav>
-      </aside>
+      {/* Common Admin Sidebar */}
+      <AdminSidebar
+        activeHref="/dashboard/branding"
+        companyName={form.companyName || "VCONVENTION"}
+        logoUrl={logoUrl}
+      />
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">

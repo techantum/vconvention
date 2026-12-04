@@ -1,0 +1,55 @@
+import { AppError } from "@/lib/utils/api";
+import { allPermissionDefinitions } from "@/lib/permissions/catalog";
+import { requirePageSession } from "@/lib/auth/session";
+import {
+  listManagedRoles,
+  requireGlobalManagementPermission,
+} from "@/server/services/management-service";
+import { getBrandingForThemeOrDefault } from "@/server/services/branding-service";
+import { RoleForm } from "../role-form";
+import { RoleManagementShell } from "../role-management-shell";
+
+type RoleEditorPageProps = PageProps<"/role-management/editor">;
+
+export const instant = false;
+
+export default async function RoleEditorPage({ searchParams }: RoleEditorPageProps) {
+  const session = await requirePageSession();
+  try {
+    await requireGlobalManagementPermission(session.user.id, "roles.view");
+  } catch (error) {
+    if (error instanceof AppError && error.status === 403) {
+      return (
+        <main className="p-8">
+          <p role="alert" className="text-sm text-on-error-container">
+            You do not have permission to manage users and access.
+          </p>
+        </main>
+      );
+    }
+    throw error;
+  }
+
+  const query = await searchParams;
+  const requestedRoleId = Array.isArray(query.roleId) ? query.roleId[0] : query.roleId;
+  const [roles, permissions, branding] = await Promise.all([
+    listManagedRoles(),
+    Promise.resolve(allPermissionDefinitions()),
+    getBrandingForThemeOrDefault(),
+  ]);
+  const selectedRole = requestedRoleId
+    ? roles.find((role) => role.id === requestedRoleId)
+    : undefined;
+  const loadError = requestedRoleId && !selectedRole ? "Role not found." : null;
+
+  return (
+    <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
+      <RoleForm
+        initialRole={selectedRole ?? null}
+        loadError={loadError}
+        permissions={permissions}
+        roleOptions={roles}
+      />
+    </RoleManagementShell>
+  );
+}

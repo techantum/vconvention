@@ -11,7 +11,10 @@ export async function GET(request: Request) {
     const session = await requireSession(request.headers);
     const url = new URL(request.url);
     const query = roomCategoryQuerySchema.parse({
-      status: url.searchParams.get("status") ?? undefined,
+      status:
+        url.searchParams.get("activeOnly") === "true"
+          ? "active"
+          : url.searchParams.get("status") ?? undefined,
       hotelId: url.searchParams.get("hotelId") ?? undefined,
     });
     const categories = await listAuthorizedRoomCategories(session.user.id, query);

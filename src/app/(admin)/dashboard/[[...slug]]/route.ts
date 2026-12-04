@@ -3,6 +3,10 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
 import { requireSession } from "@/lib/auth/session";
+import { getAllowedHrefSet } from "@/lib/navigation/rbac-navigation";
+import { AppError } from "@/lib/utils/api";
+import { loadAccessContext, toPublicAccess } from "@/server/services/access-service";
+import { requireGlobalManagementPermission } from "@/server/services/management-service";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 
 const pageRoot = path.join(process.cwd(), "src/stitch-pages");
@@ -169,9 +173,27 @@ function injectBranding(html: string, branding: Awaited<ReturnType<typeof getBra
   return next;
 }
 
+function filterStitchNavByAllowedHrefs(html: string, allowedHrefs: Set<string>): string {
+  return html.replace(/<nav aria-label="Main Navigation"[\s\S]*?<\/nav>/, (navBlock) => {
+    const filteredLinks = navBlock.replace(
+      /<a\s+href="(\/dashboard(?:\/[^"]*)?)"[\s\S]*?<\/a>/g,
+      (anchor, href: string) => (allowedHrefs.has(href) ? anchor : ""),
+    );
+
+    const parts = filteredLinks.split(/(?=<div class="nav-group")/);
+    return parts
+      .filter((part) => {
+        if (!part.startsWith('<div class="nav-group"')) return true;
+        return /<a\s+href="/.test(part);
+      })
+      .join("");
+  });
+}
+
 export async function GET(request: Request, context: { params: Promise<{ slug?: string[] }> }) {
+  let session: Awaited<ReturnType<typeof requireSession>>;
   try {
-    await requireSession(request.headers);
+    session = await requireSession(request.headers);
   } catch {
     return NextResponse.redirect(new URL("/login", request.url));
   }
@@ -186,14 +208,48 @@ export async function GET(request: Request, context: { params: Promise<{ slug?: 
     return new NextResponse("Not found", { status: 404 });
   }
 
+  const requiredPermission =
+    key === "all-users" || key === "add-edit-user"
+      ? "users.view"
+      : key === "roles-permissions" || key === "add-edit-role-and-permissions"
+        ? "roles.view"
+        : null;
+  if (requiredPermission) {
+    try {
+      await requireGlobalManagementPermission(session.user.id, requiredPermission);
+    } catch (error) {
+      if (error instanceof AppError) {
+        return new NextResponse(error.message, { status: error.status });
+      }
+      throw error;
+    }
+  }
+
   try {
     const html = await loadPageHtml(key);
     let body = html;
     try {
       const branding = await getBrandingForTheme();
-      body = injectBranding(html, branding);
+      body = injectBranding(body, branding);
     } catch {
       // Serve the page even if branding lookup fails.
+    }
+
+    try {
+      const access = await loadAccessContext(session.user.id);
+      if (access) {
+        const pub = toPublicAccess(access);
+        const allowedHrefs = getAllowedHrefSet({
+          globalAccess: pub.globalAccess,
+          permissions: pub.permissions,
+          roleKeys: pub.roles.map((r) => r.key),
+        });
+        if (allowedHrefs) {
+          body = filterStitchNavByAllowedHrefs(body, allowedHrefs);
+        }
+      }
+    } catch {
+      // Fall back to unfiltered nav if access lookup fails unexpectedly.
     }
 
     return new NextResponse(body, {

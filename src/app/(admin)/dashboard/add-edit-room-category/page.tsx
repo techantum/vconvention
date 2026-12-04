@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 
 type RoomCategoryDto = {
   id: string;
@@ -86,12 +87,29 @@ const EMPTY_FORM: FormValues = {
   isActive: true,
 };
 
-function AddEditRoomCategoryInner() {
+function nextAutoCategoryCode(hotelId: string, existing: RoomCategoryDto[]): string {
+  let maxNum = 0;
+  for (const cat of existing) {
+    if (cat.hotelId !== hotelId) continue;
+    const match = /^CAT_(\d+)$/i.exec(String(cat.code ?? "").trim());
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `CAT_${String(maxNum + 1).padStart(2, "0")}`;
+}
+
+function AddEditRoomCategoryInner({
+  queryId,
+  queryHotelId,
+  initialEditRequested,
+}: {
+  queryId: string;
+  queryHotelId: string;
+  initialEditRequested: boolean;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const queryMode = (searchParams.get("mode") ?? "").toLowerCase();
-  const queryId = searchParams.get("id") ?? "";
-  const initialEditRequested = queryMode === "edit" || Boolean(queryId);
 
   const [isEditMode, setIsEditMode] = useState(initialEditRequested);
   const [editingId, setEditingId] = useState<string | null>(queryId || null);
@@ -104,7 +122,12 @@ function AddEditRoomCategoryInner() {
       status: "active",
     },
   ]);
-  const [form, setForm] = useState<FormValues>(EMPTY_FORM);
+  const [existingCategories, setExistingCategories] = useState<RoomCategoryDto[]>([]);
+  const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
+  const [form, setForm] = useState<FormValues>(() => ({
+    ...EMPTY_FORM,
+    hotelId: !initialEditRequested && queryHotelId ? queryHotelId : EMPTY_FORM.hotelId,
+  }));
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [dropdownExpanded, setDropdownExpanded] = useState(false);
@@ -177,11 +200,15 @@ function AddEditRoomCategoryInner() {
     setEditingId(null);
     setEditingLabelName("");
     setErrorBanner(null);
+    setCodeManuallyEdited(false);
     setForm((prev) => ({
       ...EMPTY_FORM,
-      hotelId: hotels[0]?.id ?? prev.hotelId,
+      hotelId:
+        queryHotelId && hotels.some((h) => h.id === queryHotelId)
+          ? queryHotelId
+          : (hotels[0]?.id ?? prev.hotelId),
     }));
-  }, [hotels]);
+  }, [hotels, queryHotelId]);
 
   const loadEditCategory = useCallback(
     async (targetId: string) => {
@@ -221,13 +248,27 @@ function AddEditRoomCategoryInner() {
   useEffect(() => {
     let active = true;
 
+    apiJson<{ categories: RoomCategoryDto[] }>("/api/room-categories")
+      .then((data) => {
+        if (!active || !Array.isArray(data.categories)) return;
+        setExistingCategories(data.categories);
+      })
+      .catch(() => {
+        // Ignore non-fatal prefetch failure; server validates uniqueness on save.
+      });
+
     apiJson<{ hotels: HotelOptionDto[] }>("/api/hotels?status=active")
       .then((data) => {
         if (!active || !data.hotels || data.hotels.length === 0) return;
         setHotels(data.hotels);
         setForm((prev) => ({
           ...prev,
-          hotelId: data.hotels.some((h) => h.id === prev.hotelId) ? prev.hotelId : data.hotels[0]!.id,
+          hotelId:
+            !initialEditRequested && queryHotelId && data.hotels.some((h) => h.id === queryHotelId)
+              ? queryHotelId
+              : data.hotels.some((h) => h.id === prev.hotelId)
+                ? prev.hotelId
+                : data.hotels[0]!.id,
         }));
       })
       .catch((err: unknown) => {
@@ -379,175 +420,10 @@ function AddEditRoomCategoryInner() {
 
   return (
     <div className="min-h-screen flex bg-surface overflow-x-hidden">
-      {mobileSidebarOpen ? (
-        <div
-          id="mobile-sidebar-backdrop"
-          onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-on-surface/40 lg:hidden"
-        />
-      ) : null}
+      
 
       {/* Fixed Left Sidebar (260px on desktop, slide-over drawer on mobile) */}
-      <aside
-        id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col transform transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="h-16 px-gutter-xl flex items-center justify-between border-b border-border shrink-0">
-          <Link
-            href="/dashboard"
-            prefetch={false}
-            className="flex items-center gap-gutter-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
-            <span data-design-text-token="section-heading" className="font-section text-section-heading tracking-tight text-on-surface">
-              VCONVENTION
-            </span>
-          </Link>
-          <button
-            id="mobile-sidebar-close"
-            type="button"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileSidebarOpen(false)}
-            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <nav aria-label="Main Navigation" className="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs">
-          <div className="nav-group" data-open={openGroups.dashboard ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, dashboard: !p.dashboard }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups.dashboard}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect width="7" height="9" x="3" y="3" rx="1" />
-                  <rect width="7" height="5" x="14" y="3" rx="1" />
-                  <rect width="7" height="9" x="14" y="12" rx="1" />
-                  <rect width="7" height="5" x="3" y="16" rx="1" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Dashboard</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups.dashboard ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups.dashboard ? "" : "hidden"}`}>
-              <Link href="/dashboard" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Overview Dashboard</span>
-              </Link>
-            </div>
-          </div>
-
-          <div className="nav-group" data-open={openGroups["hotel-management"] ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, "hotel-management": !p["hotel-management"] }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups["hotel-management"]}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
-                  <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
-                  <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-                  <path d="M10 6h4" />
-                  <path d="M10 10h4" />
-                  <path d="M10 14h4" />
-                  <path d="M10 18h4" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Hotel Management</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups["hotel-management"] ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups["hotel-management"] ? "" : "hidden"}`}>
-              <Link href="/dashboard/hotels-organisations" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Hotels / Organisations</span>
-              </Link>
-              <Link href="/dashboard/room-categories" className="flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary">
-                <span data-design-text-token="label-md" className="font-label text-label-md whitespace-nowrap">Room Categories</span>
-              </Link>
-              <Link href="/dashboard/room-pricing" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Pricing</span>
-              </Link>
-              <Link href="/dashboard/room-inventory" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Inventory</span>
-              </Link>
-              <Link href="/dashboard/room-availability" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Availability</span>
-              </Link>
-              <Link href="/dashboard/room-assets-amenities" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Assets &amp; Amenities</span>
-              </Link>
-              <Link href="/dashboard/service-manager-assignments" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Service Manager Assignments</span>
-              </Link>
-            </div>
-          </div>
-
-          {[
-            { label: "Reservations", icon: <><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /></> },
-            { label: "Channel Partners / OTA", icon: <><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></> },
-            { label: "Room Operations", icon: <><rect width="8" height="4" x="8" y="2" rx="1" ry="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></> },
-            { label: "Payments & Billing", icon: <><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /></> },
-            { label: "Users & Access", icon: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></> },
-            { label: "Reports & Analytics", icon: <><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></> },
-          ].map((item) => (
-            <div key={item.label} className="nav-group" data-open="false">
-              <button type="button" className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
-                <span className="flex items-center gap-gutter-md">
-                  <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {item.icon}
-                  </svg>
-                  <span data-design-text-token="label-md" className="font-label text-label-md">{item.label}</span>
-                </span>
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            </div>
-          ))}
-
-          <Link
-            href="/dashboard/branding"
-            prefetch={false}
-            className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
-          >
-            <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-              <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-              <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-              <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-            </svg>
-            <span data-design-text-token="label-md" className="font-label text-label-md">Branding</span>
-          </Link>
-
-          <div className="nav-group" data-open="false">
-            <button type="button" className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Settings</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
-          </div>
-        </nav>
-      </aside>
+      <AdminSidebar activeHref="/dashboard/room-categories" mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -671,26 +547,28 @@ function AddEditRoomCategoryInner() {
                   Define category identity, occupancy limits, base tariff, and linked amenities for V Convention.
                 </p>
               </div>
-              <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border w-full sm:w-auto sm:self-start">
-                <button
-                  id="mode-edit-tab"
-                  type="button"
-                  onClick={() => loadEditCategory(editingId || queryId || "")}
-                  className={isEditMode ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS}
-                >
-                  <span data-design-text-token="label-md">
-                    {isEditMode && editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
-                  </span>
-                </button>
-                <button
-                  id="mode-add-tab"
-                  type="button"
-                  onClick={applyAddMode}
-                  className={isEditMode ? INACTIVE_TAB_CLASS : ACTIVE_TAB_CLASS}
-                >
-                  <span data-design-text-token="label-md">New Category</span>
-                </button>
-              </div>
+              {isEditMode ? (
+                <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border w-full sm:w-auto sm:self-start">
+                  <button
+                    id="mode-edit-tab"
+                    type="button"
+                    onClick={() => loadEditCategory(editingId || queryId || "")}
+                    className={ACTIVE_TAB_CLASS}
+                  >
+                    <span data-design-text-token="label-md">
+                      {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
+                    </span>
+                  </button>
+                  <button
+                    id="mode-add-tab"
+                    type="button"
+                    onClick={applyAddMode}
+                    className={INACTIVE_TAB_CLASS}
+                  >
+                    <span data-design-text-token="label-md">New Category</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -740,7 +618,12 @@ function AddEditRoomCategoryInner() {
                       onChange={(e) => {
                         setDropdownExpanded(false);
                         const val = e.target.value;
-                        setForm((p) => ({ ...p, hotelId: val }));
+                        setForm((p) => {
+                          if (!isEditMode && !codeManuallyEdited && p.name.trim()) {
+                            return { ...p, hotelId: val, code: nextAutoCategoryCode(val, existingCategories) };
+                          }
+                          return { ...p, hotelId: val };
+                        });
                       }}
                       onBlur={() => setDropdownExpanded(false)}
                       style={{ backgroundImage: "none" }}
@@ -766,7 +649,22 @@ function AddEditRoomCategoryInner() {
                     type="text"
                     required
                     value={form.name}
-                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setForm((p) => {
+                        if (!isEditMode && !codeManuallyEdited) {
+                          if (!nextName.trim()) {
+                            return { ...p, name: nextName, code: "" };
+                          }
+                          return {
+                            ...p,
+                            name: nextName,
+                            code: nextAutoCategoryCode(p.hotelId, existingCategories),
+                          };
+                        }
+                        return { ...p, name: nextName };
+                      });
+                    }}
                     placeholder="Enter category name"
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
@@ -780,8 +678,11 @@ function AddEditRoomCategoryInner() {
                     type="text"
                     required
                     value={form.code}
-                    onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                    placeholder="Enter category code"
+                    onChange={(e) => {
+                      setCodeManuallyEdited(true);
+                      setForm((p) => ({ ...p, code: e.target.value }));
+                    }}
+                    placeholder="Auto-generated e.g. CAT_01"
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
@@ -876,30 +777,6 @@ function AddEditRoomCategoryInner() {
               </div>
             </section>
 
-            {/* Section 3: Status & Amenities */}
-            <section className="flex flex-col gap-gutter-lg pt-gutter-md border-t border-border">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md p-gutter-lg rounded-control bg-surface border border-border">
-                <div>
-                  <p data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Category Availability Status</p>
-                  <p data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
-                    Disable to hide this category from new Walk-In and OTA bookings.
-                  </p>
-                </div>
-                <label className="inline-flex items-center gap-gutter-sm cursor-pointer">
-                  <input
-                    id="cat-status"
-                    type="checkbox"
-                    checked={form.isActive}
-                    onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))}
-                    className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30"
-                  />
-                  <span id="cat-status-label" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    {form.isActive ? "Enabled (Active)" : "Disabled (Inactive)"}
-                  </span>
-                </label>
-              </div>
-            </section>
-
             {/* Form Footer */}
             <footer className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-gutter-md">
               <Link
@@ -943,10 +820,27 @@ function AddEditRoomCategoryInner() {
   );
 }
 
+function AddEditRoomCategoryBoundary() {
+  const searchParams = useSearchParams();
+  const queryMode = (searchParams.get("mode") ?? "").toLowerCase();
+  const queryId = searchParams.get("id") ?? "";
+  const queryHotelId = searchParams.get("hotelId") ?? "";
+  const initialEditRequested = queryMode === "edit" || Boolean(queryId);
+
+  return (
+    <AddEditRoomCategoryInner
+      key={`${initialEditRequested ? "edit" : "add"}:${queryId}:${queryHotelId}`}
+      queryId={queryId}
+      queryHotelId={queryHotelId}
+      initialEditRequested={initialEditRequested}
+    />
+  );
+}
+
 export default function AddEditRoomCategoryPage() {
   return (
     <Suspense fallback={null}>
-      <AddEditRoomCategoryInner />
+      <AddEditRoomCategoryBoundary />
     </Suspense>
   );
 }

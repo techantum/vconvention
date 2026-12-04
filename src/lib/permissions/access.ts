@@ -61,7 +61,7 @@ export function hasGlobalPermission(context: AccessContext, permission: string) 
     (assignment) =>
       assignment.hotelId === null &&
       assignment.isGlobalRole &&
-      assignment.permissions.includes(permission),
+      (assignment.roleKey === "super_admin" || assignment.permissions.includes(permission)),
   );
 }
 
@@ -74,7 +74,10 @@ export function hasPermission(context: AccessContext, permission: string, hotelI
   );
 }
 
-export function hotelIdsForPermission(context: AccessContext, permission: string): "all" | string[] {
+export function hotelIdsForPermission(
+  context: AccessContext,
+  permission: string,
+): "all" | string[] {
   if (hasGlobalPermission(context, permission)) return "all";
   if (context.accountStatus !== "active") return [];
 

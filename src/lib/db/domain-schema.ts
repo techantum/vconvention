@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -57,6 +58,7 @@ export const roles = pgTable(
     description: text("description"),
     kind: roleKind("kind").notNull(),
     isGlobal: boolean("is_global").default(false).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -170,32 +172,286 @@ export const brandingSettings = pgTable("branding_settings", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+// ============================================================================
+// MODULE M02 / M03 / M08 / M13 – Room Categories, Inventory, Blocks,
+// Allocations, Status History & OTA Synchronisation
+// ============================================================================
+
+export const roomStatus = pgEnum("room_status", [
+  "available",
+  "reserved",
+  "occupied",
+  "cleaning",
+  "maintenance",
+]);
+
+export const roomBlockReason = pgEnum("room_block_reason", [
+  "maintenance",
+  "renovation",
+  "vip_hold",
+  "deep_cleaning",
+  "operational_hold",
+  "other",
+]);
+
+export const roomBlockStatus = pgEnum("room_block_status", [
+  "active",
+  "released",
+  "expired",
+]);
+
+export const allocationSource = pgEnum("allocation_source", [
+  "walk_in",
+  "direct",
+  "ota",
+  "corporate",
+  "group",
+]);
+
+export const allocationStatus = pgEnum("allocation_status", [
+  "confirmed",
+  "checked_in",
+  "checked_out",
+  "cancelled",
+]);
+
+export const otaSyncStatus = pgEnum("ota_sync_status", [
+  "success",
+  "failed",
+  "conflict",
+  "pending",
+]);
+
+export const otaConflictStatus = pgEnum("ota_conflict_status", [
+  "open",
+  "resolved",
+  "ignored",
+]);
+
+/** M02 – Room Categories scoped to a Hotel Organisation. */
 export const roomCategories = pgTable(
   "room_categories",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     hotelId: uuid("hotel_id")
       .notNull()
-      .references(() => hotels.id, { onDelete: "restrict" }),
+      .references(() => hotels.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     code: text("code").notNull(),
-    roomAreaSqft: integer("room_area_sqft").notNull(),
-    beddingConfiguration: text("bedding_configuration").notNull(),
-    baseRate: numeric("base_rate", { precision: 12, scale: 2 }).notNull(),
-    maxAdults: integer("max_adults").notNull(),
-    maxChildren: integer("max_children").default(0).notNull(),
-    totalRooms: integer("total_rooms").default(0).notNull(),
-    amenitiesCount: integer("amenities_count").default(0).notNull(),
+    roomAreaSqft: integer("room_area_sqft").notNull().default(300),
+    beddingConfiguration: text("bedding_configuration").notNull().default("1 Queen Bed"),
+    baseRate: numeric("base_rate", { precision: 12, scale: 2 }).notNull().default("0.00"),
+    maxAdults: integer("max_adults").notNull().default(2),
+    maxChildren: integer("max_children").notNull().default(1),
+    totalRooms: integer("total_rooms").notNull().default(0),
+    amenitiesCount: integer("amenities_count").notNull().default(0),
+    status: hotelStatus("status").notNull().default("active"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("room_categories_hotel_code_unique").on(table.hotelId, table.code),
+    uniqueIndex("room_categories_hotel_name_unique").on(table.hotelId, table.name),
+    index("room_categories_hotel_idx").on(table.hotelId),
+    check("room_categories_area_positive", sql`${table.roomAreaSqft} > 0`),
+    check("room_categories_rate_positive", sql`${table.baseRate} > 0`),
+    check("room_categories_adults_min", sql`${table.maxAdults} >= 1`),
+    check("room_categories_children_non_negative", sql`${table.maxChildren} >= 0`),
+  ],
+);
+
+export const roomRatePlans = pgTable(
+  "room_rate_plans",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "restrict" }),
+    roomCategoryId: uuid("room_category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    planName: text("plan_name").notNull(),
+    weekdayRate: numeric("weekday_rate", { precision: 12, scale: 2 }).notNull(),
+    weekendRate: numeric("weekend_rate", { precision: 12, scale: 2 }).notNull(),
+    corporateRate: numeric("corporate_rate", { precision: 12, scale: 2 }).default("0").notNull(),
+    extraAdultCharge: numeric("extra_adult_charge", { precision: 12, scale: 2 }).default("0").notNull(),
+    defaultMealPlan: text("default_meal_plan").default("cp").notNull(),
+    effectiveFrom: date("effective_from").notNull(),
+    effectiveUntil: date("effective_until").notNull(),
     status: hotelStatus("status").default("active").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index("room_categories_hotel_status_idx").on(table.hotelId, table.status),
-    uniqueIndex("room_categories_hotel_code_unique").on(table.hotelId, sql`lower(${table.code})`),
-    check("room_categories_area_positive", sql`${table.roomAreaSqft} > 0`),
-    check("room_categories_rate_positive", sql`${table.baseRate} > 0`),
-    check("room_categories_adults_min", sql`${table.maxAdults} >= 1`),
-    check("room_categories_children_non_negative", sql`${table.maxChildren} >= 0`),
+    index("room_rate_plans_hotel_category_status_idx").on(
+      table.hotelId,
+      table.roomCategoryId,
+      table.status,
+      table.effectiveFrom,
+      table.effectiveUntil,
+    ),
+    check("room_rate_plans_weekday_positive", sql`${table.weekdayRate} > 0`),
+    check("room_rate_plans_weekend_non_negative", sql`${table.weekendRate} >= 0`),
+    check("room_rate_plans_corporate_non_negative", sql`${table.corporateRate} >= 0`),
+    check("room_rate_plans_extra_non_negative", sql`${table.extraAdultCharge} >= 0`),
+    check("room_rate_plans_meal_plan_valid", sql`${table.defaultMealPlan} IN ('cp', 'ep', 'map')`),
+    check("room_rate_plans_dates_valid", sql`${table.effectiveUntil} >= ${table.effectiveFrom}`),
+  ],
+);
+
+/** M03 – Physical Room Inventory scoped to a Hotel Organisation and Category. */
+export const rooms = pgTable(
+  "rooms",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    roomNumber: text("room_number").notNull(),
+    floor: text("floor").notNull(),
+    location: text("location"),
+    description: text("description"),
+    status: roomStatus("status").notNull().default("available"),
+    isActive: boolean("is_active").notNull().default(true),
+    /** M05 integration hook: assigned Service Manager user ID. */
+    serviceManagerId: text("service_manager_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    /** M04 integration hook: summary tags of assigned room amenities/assets. */
+    amenitiesSummary: jsonb("amenities_summary")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("rooms_hotel_room_number_unique").on(table.hotelId, table.roomNumber),
+    index("rooms_hotel_status_idx").on(table.hotelId, table.status),
+    index("rooms_hotel_category_idx").on(table.hotelId, table.categoryId),
+    index("rooms_hotel_floor_idx").on(table.hotelId, table.floor),
+  ],
+);
+
+/** M03 – Immutable audit trail of room operational status transitions. */
+export const roomStatusHistory = pgTable(
+  "room_status_history",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "cascade" }),
+    previousStatus: roomStatus("previous_status"),
+    newStatus: roomStatus("new_status").notNull(),
+    changedBy: text("changed_by").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    source: text("source").notNull().default("manual"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_status_history_room_idx").on(table.roomId, table.createdAt),
+    index("room_status_history_hotel_idx").on(table.hotelId, table.createdAt),
+  ],
+);
+
+/** M03 – Maintenance & operational room blocks with history and release tracking. */
+export const roomBlocks = pgTable(
+  "room_blocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "cascade" }),
+    reason: roomBlockReason("reason").notNull(),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    remarks: text("remarks"),
+    status: roomBlockStatus("status").notNull().default("active"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    releasedBy: text("released_by").references(() => user.id, { onDelete: "set null" }),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releaseRemarks: text("release_remarks"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_blocks_hotel_room_status_idx").on(table.hotelId, table.roomId, table.status),
+    index("room_blocks_room_dates_idx").on(table.roomId, table.startDate, table.endDate),
+  ],
+);
+
+/** M08 / M10 / M13 – Reservation room allocations used for live date-range availability. */
+export const roomAllocations = pgTable(
+  "room_allocations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    reservationCode: text("reservation_code").notNull(),
+    guestName: text("guest_name").notNull(),
+    source: allocationSource("source").notNull().default("direct"),
+    channelName: text("channel_name"),
+    checkInDate: date("check_in_date").notNull(),
+    checkOutDate: date("check_out_date").notNull(),
+    status: allocationStatus("status").notNull().default("confirmed"),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("room_allocations_hotel_code_unique").on(table.hotelId, table.reservationCode),
+    index("room_allocations_hotel_room_status_idx").on(table.hotelId, table.roomId, table.status),
+    index("room_allocations_room_dates_idx").on(table.roomId, table.checkInDate, table.checkOutDate),
+  ],
+);
+
+/** M13 – OTA availability synchronisation logs & inventory conflict records. */
+export const otaSyncLogs = pgTable(
+  "ota_sync_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    channelName: text("channel_name").notNull(),
+    triggerEvent: text("trigger_event").notNull(),
+    status: otaSyncStatus("status").notNull(),
+    affectedCategoryId: uuid("affected_category_id").references(() => roomCategories.id, {
+      onDelete: "set null",
+    }),
+    affectedRoomId: uuid("affected_room_id").references(() => rooms.id, {
+      onDelete: "set null",
+    }),
+    centralAvailableCount: integer("central_available_count").notNull().default(0),
+    otaReportedCount: integer("ota_reported_count"),
+    conflictDetails: text("conflict_details"),
+    conflictStatus: otaConflictStatus("conflict_status"),
+    triggeredBy: text("triggered_by").references(() => user.id, { onDelete: "set null" }),
+    resolvedBy: text("resolved_by").references(() => user.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("ota_sync_logs_hotel_created_idx").on(table.hotelId, table.createdAt),
+    index("ota_sync_logs_hotel_status_idx").on(table.hotelId, table.status),
   ],
 );

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 
 type RoomCategoryDto = {
   id: string;
@@ -319,15 +320,26 @@ function formatInr(amount: number): string {
   return `₹${num.toLocaleString("en-IN")}`;
 }
 
+function pickDefaultPropertyId(options: Array<{ id: string; name: string }>): string {
+  if (options.length === 0) return "";
+  const preferred = options.find((opt) => {
+    const normalizedName = opt.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return normalizedName.includes("vconvention") || opt.id === "VCH-DEMO";
+  });
+  return (preferred ?? options[0]!).id;
+}
+
 export default function RoomCategoriesPage() {
   const router = useRouter();
   const [categories, setCategories] = useState<RoomCategoryDto[]>([]);
+  const [hotels, setHotels] = useState<HotelOptionDto[]>([]);
   const [loaded, setLoaded] = useState(false);
 
+  const [filterProperty, setFilterProperty] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPrice, setFilterPrice] = useState("all");
-  const [openDropdown, setOpenDropdown] = useState<"cat" | "status" | "price" | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<"property" | "cat" | "status" | "price" | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<RoomCategoryDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
@@ -365,6 +377,19 @@ export default function RoomCategoriesPage() {
 
   useEffect(() => {
     let active = true;
+
+    apiJson<{ hotels: HotelOptionDto[] }>("/api/hotels?status=active")
+      .then((data) => {
+        if (!active || !Array.isArray(data.hotels)) return;
+        setHotels(data.hotels);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (err instanceof ApiRequestError && err.status === 401) {
+          router.replace("/login");
+        }
+      });
+
     migrateLegacyLocalStorageIfPresent()
       .then((migrated) => {
         if (!active) return;
@@ -432,20 +457,48 @@ export default function RoomCategoriesPage() {
     };
   }, [confirmTarget, isToggling]);
 
+  const propertyOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string }>();
+    for (const hotel of hotels) {
+      if (hotel.id && !byId.has(hotel.id)) {
+        byId.set(hotel.id, { id: hotel.id, name: hotel.name });
+      }
+    }
+    for (const cat of categories) {
+      if (cat.hotelId && !byId.has(cat.hotelId)) {
+        byId.set(cat.hotelId, { id: cat.hotelId, name: cat.hotelName || "Property" });
+      }
+    }
+    return Array.from(byId.values());
+  }, [hotels, categories]);
+
+  const defaultPropertyId = useMemo(() => pickDefaultPropertyId(propertyOptions), [propertyOptions]);
+
+  const activePropertyId = useMemo(() => {
+    if (filterProperty && propertyOptions.some((hotel) => hotel.id === filterProperty)) {
+      return filterProperty;
+    }
+    return defaultPropertyId;
+  }, [filterProperty, propertyOptions, defaultPropertyId]);
+
+  const propertyCategories = useMemo(() => {
+    return categories.filter((cat) => !activePropertyId || cat.hotelId === activePropertyId);
+  }, [categories, activePropertyId]);
+
   const categoryOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: Array<{ code: string; name: string }> = [];
-    for (const cat of categories) {
+    for (const cat of propertyCategories) {
       const code = String(cat.code ?? "").trim().toUpperCase();
       if (!code || seen.has(code)) continue;
       seen.add(code);
       options.push({ code, name: cat.name });
     }
     return options;
-  }, [categories]);
+  }, [propertyCategories]);
 
   const filteredCategories = useMemo(() => {
-    let result = categories.filter((cat) => {
+    let result = propertyCategories.filter((cat) => {
       if (filterCategory !== "all" && String(cat.code ?? "").trim().toUpperCase() !== filterCategory) {
         return false;
       }
@@ -466,11 +519,16 @@ export default function RoomCategoriesPage() {
     }
 
     return result;
-  }, [categories, filterCategory, filterStatus, filterPrice]);
+  }, [propertyCategories, filterCategory, filterStatus, filterPrice]);
 
-  const hasActiveFilter = filterCategory !== "all" || filterStatus !== "all" || filterPrice !== "all";
+  const hasActiveFilter =
+    (defaultPropertyId !== "" && activePropertyId !== defaultPropertyId) ||
+    filterCategory !== "all" ||
+    filterStatus !== "all" ||
+    filterPrice !== "all";
 
   function resetFilters() {
+    setFilterProperty(defaultPropertyId);
     setFilterCategory("all");
     setFilterStatus("all");
     setFilterPrice("all");
@@ -520,235 +578,10 @@ export default function RoomCategoriesPage() {
 
   return (
     <div className="min-h-screen flex bg-surface overflow-x-hidden">
-      {mobileSidebarOpen ? (
-        <div
-          id="mobile-sidebar-backdrop"
-          onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-on-surface/40 lg:hidden"
-        />
-      ) : null}
+      
 
       {/* Fixed Left Sidebar (260px on desktop, slide-over drawer on mobile) */}
-      <aside
-        id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col transform transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="h-16 px-gutter-xl flex items-center justify-between border-b border-border shrink-0">
-          <Link
-            href="/dashboard"
-            prefetch={false}
-            className="flex items-center gap-gutter-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
-            <span data-design-text-token="section-heading" className="font-section text-section-heading tracking-tight text-on-surface">
-              VCONVENTION
-            </span>
-          </Link>
-          <button
-            id="mobile-sidebar-close"
-            type="button"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileSidebarOpen(false)}
-            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <nav aria-label="Main Navigation" className="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs">
-          <div className="nav-group" data-open={openGroups.dashboard ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, dashboard: !p.dashboard }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups.dashboard}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect width="7" height="9" x="3" y="3" rx="1" />
-                  <rect width="7" height="5" x="14" y="3" rx="1" />
-                  <rect width="7" height="9" x="14" y="12" rx="1" />
-                  <rect width="7" height="5" x="3" y="16" rx="1" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Dashboard</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups.dashboard ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups.dashboard ? "" : "hidden"}`}>
-              <Link href="/dashboard" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Overview Dashboard</span>
-              </Link>
-            </div>
-          </div>
-
-          <div className="nav-group" data-open={openGroups["hotel-management"] ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, "hotel-management": !p["hotel-management"] }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups["hotel-management"]}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
-                  <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
-                  <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-                  <path d="M10 6h4" />
-                  <path d="M10 10h4" />
-                  <path d="M10 14h4" />
-                  <path d="M10 18h4" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Hotel Management</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups["hotel-management"] ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups["hotel-management"] ? "" : "hidden"}`}>
-              <Link href="/dashboard/hotels-organisations" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Hotels / Organisations</span>
-              </Link>
-              <Link href="/dashboard/room-categories" className="flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary">
-                <span data-design-text-token="label-md" className="font-label text-label-md">Room Categories</span>
-              </Link>
-              <Link href="/dashboard/room-pricing" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Pricing</span>
-              </Link>
-              <Link href="/dashboard/room-inventory" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Inventory</span>
-              </Link>
-              <Link href="/dashboard/room-availability" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Availability</span>
-              </Link>
-              <Link href="/dashboard/room-assets-amenities" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Assets &amp; Amenities</span>
-              </Link>
-              <Link href="/dashboard/service-manager-assignments" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Service Manager Assignments</span>
-              </Link>
-            </div>
-          </div>
-
-          <div className="nav-group" data-open={openGroups.reservations ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, reservations: !p.reservations }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups.reservations}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M8 2v4" />
-                  <path d="M16 2v4" />
-                  <rect width="18" height="18" x="3" y="4" rx="2" />
-                  <path d="M3 10h18" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Reservations</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups.reservations ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups.reservations ? "" : "hidden"}`}>
-              <Link href="/dashboard/all-reservations" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">All Reservations</span>
-              </Link>
-              <Link href="/dashboard/availability-calendar" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Availability Calendar</span>
-              </Link>
-              <Link href="/dashboard/walk-in-booking" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Walk-In Booking</span>
-              </Link>
-            </div>
-          </div>
-
-          <div className="nav-group" data-open={openGroups.ota ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, ota: !p.ota }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups.ota}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-                  <path d="M2 12h20" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Channel Partners / OTA</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups.ota ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups.ota ? "" : "hidden"}`}>
-              <Link href="/dashboard/channel-connections" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Channel Connections</span>
-              </Link>
-              <Link href="/dashboard/ota-reservations" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">OTA Reservations</span>
-              </Link>
-            </div>
-          </div>
-
-          {[
-            { label: "Room Operations", icon: <><rect width="8" height="4" x="8" y="2" rx="1" ry="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></> },
-            { label: "Payments & Billing", icon: <><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /></> },
-            { label: "Users & Access", icon: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></> },
-            { label: "Reports & Analytics", icon: <><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></> },
-          ].map((item) => (
-            <div key={item.label} className="nav-group" data-open="false">
-              <button type="button" className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
-                <span className="flex items-center gap-gutter-md">
-                  <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {item.icon}
-                  </svg>
-                  <span data-design-text-token="label-md" className="font-label text-label-md">{item.label}</span>
-                </span>
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            </div>
-          ))}
-
-          <Link
-            href="/dashboard/branding"
-            prefetch={false}
-            className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
-          >
-            <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-              <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-              <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-              <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-            </svg>
-            <span data-design-text-token="label-md" className="font-label text-label-md">Branding</span>
-          </Link>
-
-          <div className="nav-group" data-open="false">
-            <button type="button" className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Settings</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
-          </div>
-        </nav>
-      </aside>
+      <AdminSidebar activeHref="/dashboard/room-categories" mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -866,7 +699,12 @@ export default function RoomCategoriesPage() {
             </div>
             <Link
               id="add-category-btn"
-              href="/dashboard/add-edit-room-category?mode=add"
+              href={
+                activePropertyId
+                  ? `/dashboard/add-edit-room-category?mode=add&hotelId=${encodeURIComponent(activePropertyId)}`
+                  : "/dashboard/add-edit-room-category?mode=add"
+              }
+              prefetch={false}
               data-component-id="button-with-icon"
               data-component-type="button"
               data-component-variant="with-icon"
@@ -881,109 +719,104 @@ export default function RoomCategoriesPage() {
           </div>
 
           {/* Filters Bar */}
-          <section aria-label="Room Category Filters" className="bg-surface-card border border-border rounded-card px-gutter-lg py-gutter-md sm:px-gutter-xl sm:py-gutter-lg flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-gutter-md">
-            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-gutter-sm sm:gap-gutter-md w-full sm:w-auto">
-              <div className="relative inline-flex items-center w-full sm:w-auto">
-                <select
-                  id="filter-category"
-                  aria-label="Filter by Category"
-                  aria-expanded={openDropdown === "cat"}
-                  value={filterCategory}
-                  onMouseDown={() => setOpenDropdown((p) => (p === "cat" ? null : "cat"))}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("cat");
-                    else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                  }}
-                  onChange={(e) => {
-                    setOpenDropdown(null);
-                    setFilterCategory(e.target.value);
-                  }}
-                  onBlur={() => setOpenDropdown(null)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Categories</option>
-                  {categoryOptions.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.name} ({opt.code})
-                    </option>
-                  ))}
-                </select>
-                <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "cat" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
-
-              <div className="relative inline-flex items-center w-full sm:w-auto">
-                <select
-                  id="filter-status"
-                  aria-label="Filter by Status"
-                  aria-expanded={openDropdown === "status"}
-                  value={filterStatus}
-                  onMouseDown={() => setOpenDropdown((p) => (p === "status" ? null : "status"))}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("status");
-                    else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                  }}
-                  onChange={(e) => {
-                    setOpenDropdown(null);
-                    setFilterStatus(e.target.value);
-                  }}
-                  onBlur={() => setOpenDropdown(null)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="active">Enabled (Active)</option>
-                  <option value="inactive">Disabled (Inactive)</option>
-                </select>
-                <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "status" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
-
-              <div className="relative inline-flex items-center w-full sm:w-auto">
-                <select
-                  id="filter-price"
-                  aria-label="Filter by Price"
-                  aria-expanded={openDropdown === "price"}
-                  value={filterPrice}
-                  onMouseDown={() => setOpenDropdown((p) => (p === "price" ? null : "price"))}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("price");
-                    else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                  }}
-                  onChange={(e) => {
-                    setOpenDropdown(null);
-                    setFilterPrice(e.target.value);
-                  }}
-                  onBlur={() => setOpenDropdown(null)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Prices</option>
-                  <option value="under-5000">Under ₹5,000</option>
-                  <option value="5000-8000">₹5,000 – ₹8,000</option>
-                  <option value="above-8000">Above ₹8,000</option>
-                  <option value="price-asc">Price: Low to High</option>
-                  <option value="price-desc">Price: High to Low</option>
-                </select>
-                <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "price" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
+          <section aria-label="Room Category Filters" className="bg-surface-card border border-border rounded-card px-gutter-lg py-gutter-md sm:px-gutter-xl sm:py-gutter-lg flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-center justify-between gap-gutter-sm sm:gap-gutter-md">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap lg:flex-nowrap items-center gap-gutter-sm w-full lg:w-auto min-w-0">
+              {[
+                {
+                  key: "property" as const,
+                  id: "filter-property",
+                  ariaLabel: "Filter by Property",
+                  value: activePropertyId,
+                  onValueChange: (val: string) => {
+                    setFilterProperty(val);
+                    setFilterCategory("all");
+                  },
+                  options:
+                    propertyOptions.length === 0
+                      ? [{ value: "", label: "Loading..." }]
+                      : propertyOptions.map((hotel) => ({ value: hotel.id, label: hotel.name })),
+                },
+                {
+                  key: "cat" as const,
+                  id: "filter-category",
+                  ariaLabel: "Filter by Category",
+                  value: filterCategory,
+                  onValueChange: (val: string) => setFilterCategory(val),
+                  options: [
+                    { value: "all", label: "All Categories" },
+                    ...categoryOptions.map((opt) => ({ value: opt.code, label: `${opt.name} (${opt.code})` })),
+                  ],
+                },
+                {
+                  key: "status" as const,
+                  id: "filter-status",
+                  ariaLabel: "Filter by Status",
+                  value: filterStatus,
+                  onValueChange: (val: string) => setFilterStatus(val),
+                  options: [
+                    { value: "all", label: "All Statuses" },
+                    { value: "active", label: "Enabled (Active)" },
+                    { value: "inactive", label: "Disabled (Inactive)" },
+                  ],
+                },
+                {
+                  key: "price" as const,
+                  id: "filter-price",
+                  ariaLabel: "Filter by Price",
+                  value: filterPrice,
+                  onValueChange: (val: string) => setFilterPrice(val),
+                  options: [
+                    { value: "all", label: "All Prices" },
+                    { value: "under-5000", label: "Under ₹5,000" },
+                    { value: "5000-8000", label: "₹5,000 – ₹8,000" },
+                    { value: "above-8000", label: "Above ₹8,000" },
+                    { value: "price-asc", label: "Price: Low to High" },
+                    { value: "price-desc", label: "Price: High to Low" },
+                  ],
+                },
+              ].map((filter) => (
+                <div key={filter.id} className="relative inline-flex items-center w-full sm:w-auto min-w-0">
+                  <select
+                    id={filter.id}
+                    aria-label={filter.ariaLabel}
+                    aria-expanded={openDropdown === filter.key}
+                    value={filter.value}
+                    onMouseDown={() => setOpenDropdown((p) => (p === filter.key ? null : filter.key))}
+                    onKeyDown={(e) => {
+                      if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown(filter.key);
+                      else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
+                    }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      filter.onValueChange(e.target.value);
+                    }}
+                    onBlur={() => setOpenDropdown(null)}
+                    style={{ backgroundImage: "none" }}
+                    className="appearance-none w-full sm:w-auto sm:max-w-[165px] xl:max-w-[200px] truncate h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  >
+                    {filter.options.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === filter.key ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
+              ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-gutter-md w-full sm:w-auto">
-              <span id="filter-count" data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
-                {loaded ? `Showing ${filteredCategories.length} of ${categories.length} categories` : ""}
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end sm:ml-auto shrink-0 gap-gutter-sm sm:gap-gutter-md w-full sm:w-auto">
+              <span id="filter-count" data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted whitespace-nowrap">
+                {loaded ? `Showing ${filteredCategories.length} of ${propertyCategories.length} categories` : ""}
               </span>
               {hasActiveFilter ? (
                 <button
                   id="filter-reset-btn"
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex items-center justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                  className="inline-flex items-center justify-center shrink-0 whitespace-nowrap h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Reset Filters
                 </button>
@@ -1068,6 +901,7 @@ export default function RoomCategoriesPage() {
                         </button>
                         <Link
                           href={`/dashboard/add-edit-room-category?mode=edit&id=${encodeURIComponent(cat.id)}`}
+                          prefetch={false}
                           data-action="edit-category"
                           data-id={cat.id}
                           className="inline-flex items-center justify-center flex-1 sm:flex-initial h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
