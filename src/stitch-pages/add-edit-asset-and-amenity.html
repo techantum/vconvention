@@ -212,7 +212,28 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
     </div>
   </div>
 
-  <script>document.addEventListener('DOMContentLoaded', function () { if (window.lucide) window.lucide.createIcons(); });</script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.lucide) window.lucide.createIcons();
+      var selectEl = document.getElementById('aa-type');
+      if (!selectEl) return;
+      fetch('/api/dropdown-settings?activeOnly=true', { credentials: 'same-origin', cache: 'no-store' })
+        .then(function (res) { return res.json(); })
+        .then(function (body) {
+          if (!body || !body.ok || !body.data || !Array.isArray(body.data.options) || body.data.options.length === 0) return;
+          var currentVal = selectEl.value;
+          selectEl.innerHTML = '';
+          body.data.options.forEach(function (opt) {
+            var optionEl = document.createElement('option');
+            optionEl.value = opt.value;
+            optionEl.textContent = opt.label;
+            if (opt.value === currentVal) optionEl.selected = true;
+            selectEl.appendChild(optionEl);
+          });
+        })
+        .catch(function () {});
+    });
+  </script>
 
 
 <script data-vconvention-nav>

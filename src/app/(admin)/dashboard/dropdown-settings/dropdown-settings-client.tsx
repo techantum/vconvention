@@ -97,6 +97,7 @@ export function DropdownSettingsClient({
   const [optionForm, setOptionForm] = useState<DropdownOptionFormValues>({
     label: "",
     value: "",
+    itemType: "",
     description: "",
     color: "",
     status: "Active",
@@ -111,6 +112,22 @@ export function DropdownSettingsClient({
     setToast({ message, isError });
     toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   }
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/dropdown-settings", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { categories?: DropdownCategory[] } }) => {
+        if (active && body.ok && Array.isArray(body.data?.categories) && body.data.categories.length > 0) {
+          setCategories(body.data.categories);
+          setSelectedCategoryId(body.data.categories[0].id);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -141,25 +158,6 @@ export function DropdownSettingsClient({
     () => categories.find((c) => c.id === selectedCategoryId) ?? categories[0] ?? null,
     [categories, selectedCategoryId],
   );
-
-  const stats = useMemo(() => {
-    let totalOptions = 0;
-    let activeOptions = 0;
-    let inactiveOptions = 0;
-    for (const cat of categories) {
-      for (const opt of cat.options) {
-        totalOptions += 1;
-        if (opt.status === "Active") activeOptions += 1;
-        else inactiveOptions += 1;
-      }
-    }
-    return {
-      totalCategories: categories.length,
-      totalOptions,
-      activeOptions,
-      inactiveOptions,
-    };
-  }, [categories]);
 
   const filteredOptions = useMemo(() => {
     if (!selectedCategory) return [];
@@ -196,18 +194,6 @@ export function DropdownSettingsClient({
     }).finally(() => {
       router.replace("/login");
     });
-  }
-
-  function openAddCategoryModal() {
-    setEditingCategoryId(null);
-    setCategoryForm({
-      name: "",
-      key: "",
-      module: "Room Inventory",
-      description: "",
-    });
-    setCategoryErrors({});
-    setCategoryModalOpen(true);
   }
 
   function openEditCategoryModal(category: DropdownCategory) {
@@ -270,6 +256,7 @@ export function DropdownSettingsClient({
     setOptionForm({
       label: "",
       value: "",
+      itemType: "",
       description: "",
       color: "",
       status: "Active",
@@ -283,6 +270,7 @@ export function DropdownSettingsClient({
     setOptionForm({
       label: option.label,
       value: option.value,
+      itemType: option.itemType ?? "",
       description: option.description,
       color: option.color ?? "",
       status: option.status,
@@ -291,7 +279,7 @@ export function DropdownSettingsClient({
     setOptionModalOpen(true);
   }
 
-  function handleOptionSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleOptionSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedCategory) return;
 
@@ -308,72 +296,119 @@ export function DropdownSettingsClient({
     const trimmedDesc = optionForm.description.trim();
     const trimmedColor = optionForm.color?.trim() || undefined;
 
-    setCategories((prev) =>
-      prev.map((cat) => {
-        if (cat.id !== selectedCategory.id) return cat;
-        if (editingOptionId) {
-          return {
-            ...cat,
-            options: cat.options.map((opt) =>
-              opt.id === editingOptionId
-                ? {
-                    ...opt,
-                    label: trimmedLabel,
-                    value: resolvedValue,
-                    description: trimmedDesc,
-                    color: trimmedColor,
-                    status: optionForm.status,
-                  }
-                : opt,
-            ),
-          };
+    try {
+      if (editingOptionId) {
+        const res = await fetch(`/api/dropdown-settings/options/${encodeURIComponent(editingOptionId)}`, {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            label: trimmedLabel,
+            value: resolvedValue,
+            ...(optionForm.itemType ? { itemType: optionForm.itemType } : {}),
+            status: optionForm.status,
+          }),
+        });
+        const body = (await res.json()) as {
+          ok?: boolean;
+          data?: { option?: DropdownOption };
+          error?: { message?: string };
+        };
+        if (!res.ok || !body.ok || !body.data?.option) {
+          throw new Error(body.error?.message ?? "Failed to update option.");
         }
+        const saved = body.data.option;
+        setCategories((prev) =>
+          prev.map((cat) =>
+            cat.id !== selectedCategory.id
+              ? cat
+              : {
+                  ...cat,
+                  options: cat.options.map((opt) =>
+                    opt.id === editingOptionId
+                      ? { ...saved, description: trimmedDesc, color: trimmedColor }
+                      : opt,
+                  ),
+                },
+          ),
+        );
+      } else {
         const nextOrder =
-          cat.options.reduce((max, o) => Math.max(max, o.sortOrder), 0) + 1;
-        const newOpt: DropdownOption = {
-          id: `opt-${Date.now()}`,
-          label: trimmedLabel,
-          value: resolvedValue,
-          description: trimmedDesc,
-          color: trimmedColor,
-          status: optionForm.status,
-          sortOrder: nextOrder,
+          selectedCategory.options.reduce((max, o) => Math.max(max, o.sortOrder), 0) + 1;
+        const res = await fetch("/api/dropdown-settings", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            label: trimmedLabel,
+            value: resolvedValue,
+            ...(optionForm.itemType ? { itemType: optionForm.itemType } : {}),
+            status: optionForm.status,
+            sortOrder: nextOrder,
+          }),
+        });
+        const body = (await res.json()) as {
+          ok?: boolean;
+          data?: { option?: DropdownOption };
+          error?: { message?: string };
         };
-        return {
-          ...cat,
-          options: [...cat.options, newOpt],
-        };
-      }),
-    );
+        if (!res.ok || !body.ok || !body.data?.option) {
+          throw new Error(body.error?.message ?? "Failed to add option.");
+        }
+        const created = { ...body.data.option, description: trimmedDesc, color: trimmedColor };
+        setCategories((prev) =>
+          prev.map((cat) =>
+            cat.id !== selectedCategory.id ? cat : { ...cat, options: [...cat.options, created] },
+          ),
+        );
+      }
 
-    setOptionModalOpen(false);
-    showToast(
-      editingOptionId
-        ? `Option "${trimmedLabel}" updated.`
-        : `Option "${trimmedLabel}" added to ${selectedCategory.name}.`,
-    );
+      setOptionModalOpen(false);
+      showToast(
+        editingOptionId
+          ? `Option "${trimmedLabel}" updated.`
+          : `Option "${trimmedLabel}" added to ${selectedCategory.name}.`,
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to save option.", true);
+    }
   }
 
-  function handleToggleOptionStatus(option: DropdownOption) {
+  async function handleToggleOptionStatus(option: DropdownOption) {
     if (!selectedCategory) return;
     const nextStatus: DropdownOptionStatus =
       option.status === "Active" ? "Inactive" : "Active";
 
-    setCategories((prev) =>
-      prev.map((cat) =>
-        cat.id === selectedCategory.id
-          ? {
-              ...cat,
-              options: cat.options.map((o) =>
-                o.id === option.id ? { ...o, status: nextStatus } : o,
-              ),
-            }
-          : cat,
-      ),
-    );
-    showToast(
-      `Option "${option.label}" ${nextStatus === "Active" ? "enabled" : "disabled"}.`,
-    );
+    try {
+      const res = await fetch(`/api/dropdown-settings/options/${encodeURIComponent(option.id)}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const body = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !body.ok) {
+        throw new Error(body.error?.message ?? "Failed to update option status.");
+      }
+
+      setCategories((prev) =>
+        prev.map((cat) =>
+          cat.id === selectedCategory.id
+            ? {
+                ...cat,
+                options: cat.options.map((o) =>
+                  o.id === option.id ? { ...o, status: nextStatus } : o,
+                ),
+              }
+            : cat,
+        ),
+      );
+      showToast(
+        `Option "${option.label}" ${nextStatus === "Active" ? "enabled" : "disabled"}.`,
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to update option status.", true);
+    }
   }
 
   function handleMoveOption(optionId: string, direction: "up" | "down") {
@@ -407,21 +442,35 @@ export function DropdownSettingsClient({
     );
   }
 
-  function handleConfirmDeleteOption() {
+  async function handleConfirmDeleteOption() {
     if (!selectedCategory || !deleteOptionTarget) return;
     const label = deleteOptionTarget.label;
-    setCategories((prev) =>
-      prev.map((cat) =>
-        cat.id === selectedCategory.id
-          ? {
-              ...cat,
-              options: cat.options.filter((o) => o.id !== deleteOptionTarget.id),
-            }
-          : cat,
-      ),
-    );
-    setDeleteOptionTarget(null);
-    showToast(`Option "${label}" removed.`);
+    const targetId = deleteOptionTarget.id;
+    try {
+      const res = await fetch(`/api/dropdown-settings/options/${encodeURIComponent(targetId)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const body = (await res.json()) as { ok?: boolean; error?: { message?: string } };
+      if (!res.ok || !body.ok) {
+        throw new Error(body.error?.message ?? "Failed to remove option.");
+      }
+
+      setCategories((prev) =>
+        prev.map((cat) =>
+          cat.id === selectedCategory.id
+            ? {
+                ...cat,
+                options: cat.options.filter((o) => o.id !== targetId),
+              }
+            : cat,
+        ),
+      );
+      setDeleteOptionTarget(null);
+      showToast(`Option "${label}" removed.`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to remove option.", true);
+    }
   }
 
   return (
@@ -534,119 +583,45 @@ export function DropdownSettingsClient({
                 Configure reusable dropdown categories and selectable options across V Convention modules.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={openAddCategoryModal}
-              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
-              <span className="font-label text-label-md">Add Category</span>
-            </button>
           </div>
 
-          {/* Summary KPI Cards */}
-          <section
-            aria-label="Dropdown Settings Summary"
-            className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-lg"
-          >
-            <div className="bg-surface-card border border-border rounded-card p-gutter-lg flex flex-col gap-gutter-xs">
-              <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                Dropdown Categories
-              </span>
-              <span className="font-kpi text-kpi-value text-on-surface tabular-nums">
-                {stats.totalCategories}
-              </span>
-            </div>
-            <div className="bg-surface-card border border-border rounded-card p-gutter-lg flex flex-col gap-gutter-xs">
-              <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                Total Options
-              </span>
-              <span className="font-kpi text-kpi-value text-primary tabular-nums">
-                {stats.totalOptions}
-              </span>
-            </div>
-            <div className="bg-surface-card border border-border rounded-card p-gutter-lg flex flex-col gap-gutter-xs">
-              <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                Active Options
-              </span>
-              <span className="font-kpi text-kpi-value text-on-success-container tabular-nums">
-                {stats.activeOptions}
-              </span>
-            </div>
-            <div className="bg-surface-card border border-border rounded-card p-gutter-lg flex flex-col gap-gutter-xs">
-              <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                Inactive Options
-              </span>
-              <span className="font-kpi text-kpi-value text-on-surface-muted tabular-nums">
-                {stats.inactiveOptions}
-              </span>
-            </div>
-          </section>
-
-          {/* Master-Detail Split Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
-            {/* Left: Categories List */}
-            <section
+          {/* Category Tabs + Full-Width Table */}
+          <div className="flex flex-col gap-gutter-lg">
+            {/* Category Tabs */}
+            <div
+              role="tablist"
               aria-label="Dropdown Categories"
-              className="lg:col-span-4 bg-surface-card border border-border rounded-card overflow-hidden"
+              className="flex flex-wrap items-center gap-gutter-sm border-b border-border pb-gutter-md"
             >
-              <div className="px-gutter-xl py-gutter-lg border-b border-border">
-                <h2 className="font-section text-section-heading text-on-surface">
-                  Categories
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  Select a dropdown category to manage its options.
-                </p>
-              </div>
-              <div className="divide-y divide-border">
-                {categories.map((cat) => {
-                  const isSelected = selectedCategory?.id === cat.id;
-                  const activeCount = cat.options.filter((o) => o.status === "Active").length;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategoryId(cat.id);
-                        setOptionSearch("");
-                        setOptionStatusFilter("all");
-                      }}
-                      className={`w-full text-left px-gutter-xl py-gutter-md flex items-start justify-between gap-gutter-md transition-colors duration-state-change ${
-                        isSelected
-                          ? "bg-primary-container/60"
-                          : "bg-surface-card hover:bg-surface"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-gutter-sm">
-                          <span
-                            className={`font-label text-label-md truncate ${
-                              isSelected ? "text-primary" : "text-on-surface"
-                            }`}
-                          >
-                            {cat.name}
-                          </span>
-                        </div>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted block mt-0.5">
-                          {cat.module} • <code className="text-xs">{cat.key}</code>
-                        </span>
-                      </div>
-                      <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm tabular-nums">
-                        {activeCount}/{cat.options.length}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+              {categories.map((cat) => {
+                const isSelected = selectedCategory?.id === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setSelectedCategoryId(cat.id);
+                      setOptionSearch("");
+                      setOptionStatusFilter("all");
+                    }}
+                    className={`inline-flex items-center h-10 px-gutter-lg rounded-control border text-[13px] font-medium transition-colors duration-state-change ${
+                      isSelected
+                        ? "bg-primary text-on-primary border-primary"
+                        : "bg-surface-card text-on-surface border-border hover:bg-surface-muted"
+                    }`}
+                  >
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            {/* Right: Selected Category Options */}
+            {/* Selected Category Options (Full Width) */}
             <section
               aria-label="Category Options"
-              className="lg:col-span-8 bg-surface-card border border-border rounded-card overflow-hidden"
+              className="w-full bg-surface-card border border-border rounded-card overflow-hidden"
             >
               {selectedCategory ? (
                 <>
@@ -665,13 +640,6 @@ export function DropdownSettingsClient({
                       </p>
                     </div>
                     <div className="flex items-center gap-gutter-sm">
-                      <button
-                        type="button"
-                        onClick={() => openEditCategoryModal(selectedCategory)}
-                        className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-                      >
-                        Edit Category
-                      </button>
                       <button
                         type="button"
                         onClick={openAddOptionModal}
@@ -1027,8 +995,26 @@ export function DropdownSettingsClient({
 
             <form onSubmit={handleOptionSubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
               <div className="flex flex-col gap-1.5">
+                <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
+                  Option Type
+                </label>
+                <select
+                  id="opt-item-type"
+                  value={optionForm.itemType ?? ""}
+                  onChange={(e) =>
+                    setOptionForm((f) => ({ ...f, itemType: e.target.value }))
+                  }
+                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="">Select type</option>
+                  <option value="Asset">Asset</option>
+                  <option value="Amenity">Amenity</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
-                  Option Label <span className="text-error">*</span>
+                  Name <span className="text-error">*</span>
                 </label>
                 <input
                   id="opt-label"
@@ -1042,7 +1028,7 @@ export function DropdownSettingsClient({
                       value: editingOptionId ? f.value : slugifyDropdownKey(label),
                     }));
                   }}
-                  placeholder="e.g. 5th Floor"
+                  placeholder="Enter name"
                   className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
                 {optionErrors.label ? (
@@ -1050,90 +1036,6 @@ export function DropdownSettingsClient({
                     {optionErrors.label}
                   </span>
                 ) : null}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="opt-value" className="font-label text-label-md text-on-surface">
-                    Value Key <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="opt-value"
-                    type="text"
-                    value={optionForm.value}
-                    onChange={(e) =>
-                      setOptionForm((f) => ({ ...f, value: e.target.value }))
-                    }
-                    placeholder="e.g. 5th_floor"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
-                  {optionErrors.value ? (
-                    <span className="font-supporting text-supporting-sm text-error">
-                      {optionErrors.value}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="opt-status" className="font-label text-label-md text-on-surface">
-                    Status
-                  </label>
-                  <select
-                    id="opt-status"
-                    value={optionForm.status}
-                    onChange={(e) =>
-                      setOptionForm((f) => ({
-                        ...f,
-                        status: e.target.value as DropdownOptionStatus,
-                      }))
-                    }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="opt-color-hex" className="font-label text-label-md text-on-surface">
-                  Color (Optional)
-                </label>
-                <div className="flex items-center gap-gutter-sm">
-                  <input
-                    id="opt-color-picker"
-                    type="color"
-                    aria-label="Pick option color"
-                    value={
-                      optionForm.color && /^#[0-9a-fA-F]{6}$/.test(optionForm.color)
-                        ? optionForm.color
-                        : "#4F46E5"
-                    }
-                    onChange={(e) =>
-                      setOptionForm((f) => ({ ...f, color: e.target.value.toUpperCase() }))
-                    }
-                    className="vc-color-picker h-10 w-12 shrink-0 rounded-control border border-border bg-surface-card cursor-pointer"
-                  />
-                  <input
-                    id="opt-color-hex"
-                    type="text"
-                    value={optionForm.color ?? ""}
-                    onChange={(e) =>
-                      setOptionForm((f) => ({ ...f, color: e.target.value }))
-                    }
-                    placeholder="e.g. #10B981 (leave blank for none)"
-                    className="flex-1 h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
-                  {optionForm.color ? (
-                    <button
-                      type="button"
-                      onClick={() => setOptionForm((f) => ({ ...f, color: "" }))}
-                      className="h-10 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                    >
-                      Clear
-                    </button>
-                  ) : null}
-                </div>
               </div>
 
               <div className="flex flex-col gap-1.5">
