@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
+  check,
   index,
   integer,
   jsonb,
@@ -246,6 +247,10 @@ export const roomCategories = pgTable(
     uniqueIndex("room_categories_hotel_code_unique").on(table.hotelId, table.code),
     uniqueIndex("room_categories_hotel_name_unique").on(table.hotelId, table.name),
     index("room_categories_hotel_idx").on(table.hotelId),
+    check("room_categories_area_positive", sql`${table.roomAreaSqft} > 0`),
+    check("room_categories_rate_positive", sql`${table.baseRate} > 0`),
+    check("room_categories_adults_min", sql`${table.maxAdults} >= 1`),
+    check("room_categories_children_non_negative", sql`${table.maxChildren} >= 0`),
   ],
 );
 
