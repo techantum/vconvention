@@ -529,8 +529,8 @@ function AddEditRoomCategoryInner({
 
         {/* Main Content */}
         <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl w-full">
-          {/* Back Link & Page Header */}
-          <div className="flex flex-col gap-gutter-md">
+          {/* Sticky Back Link & Page Header */}
+          <div className="sticky top-16 z-10 -mx-gutter-lg sm:-mx-gutter-xl -mt-gutter-lg sm:-mt-gutter-xl border-b border-border bg-surface/95 px-gutter-lg sm:px-gutter-xl py-gutter-md backdrop-blur-sm flex flex-col gap-gutter-sm">
             <Link href="/dashboard/room-categories" className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit">
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m12 19-7-7 7-7" />
@@ -547,28 +547,49 @@ function AddEditRoomCategoryInner({
                   Define category identity, occupancy limits, base tariff, and linked amenities for V Convention.
                 </p>
               </div>
-              {isEditMode ? (
-                <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border w-full sm:w-auto sm:self-start">
-                  <button
-                    id="mode-edit-tab"
-                    type="button"
-                    onClick={() => loadEditCategory(editingId || queryId || "")}
-                    className={ACTIVE_TAB_CLASS}
-                  >
-                    <span data-design-text-token="label-md">
-                      {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
-                    </span>
-                  </button>
-                  <button
-                    id="mode-add-tab"
-                    type="button"
-                    onClick={applyAddMode}
-                    className={INACTIVE_TAB_CLASS}
-                  >
-                    <span data-design-text-token="label-md">New Category</span>
-                  </button>
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+                {isEditMode ? (
+                  <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                    <button
+                      id="mode-edit-tab"
+                      type="button"
+                      onClick={() => loadEditCategory(editingId || queryId || "")}
+                      className={ACTIVE_TAB_CLASS}
+                    >
+                      <span data-design-text-token="label-md">
+                        {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
+                      </span>
+                    </button>
+                    <button
+                      id="mode-add-tab"
+                      type="button"
+                      onClick={applyAddMode}
+                      className={INACTIVE_TAB_CLASS}
+                    >
+                      <span data-design-text-token="label-md">New Category</span>
+                    </button>
+                  </div>
+                ) : null}
+                <Link
+                  href="/dashboard/room-categories"
+                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                >
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  form="room-category-form"
+                  disabled={isSaving}
+                  className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md shadow-sm ${
+                    isSaving ? "opacity-60 cursor-not-allowed" : ""
+                  }`}
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span>{isSaving ? "Saving..." : isEditMode ? "Update Category" : "Save Category"}</span>
+                </button>
+              </div>
             </div>
           </div>
 

@@ -176,15 +176,18 @@ export function RoomInventoryClient({
   }
 
   useEffect(() => {
-    setRooms(loadRoomInventory());
-    const savedHotel = loadSelectedHotelKey();
-    if (savedHotel) {
-      setSelectedHotelKey(savedHotel);
-    }
-    const flash = consumeRoomInventoryFlashToast();
-    if (flash) {
-      showToast(flash);
-    }
+    const timer = window.setTimeout(() => {
+      setRooms(loadRoomInventory());
+      const savedHotel = loadSelectedHotelKey();
+      if (savedHotel) {
+        setSelectedHotelKey(savedHotel);
+      }
+      const flash = consumeRoomInventoryFlashToast();
+      if (flash) {
+        showToast(flash);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {

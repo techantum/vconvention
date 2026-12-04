@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { user } from "@/lib/db/auth-schema";
 import {
@@ -320,6 +320,38 @@ export async function listActiveAllocationsForHotels(hotelIds: string[]) {
         inArray(roomAllocations.status, ["confirmed", "checked_in"]),
       ),
     );
+}
+
+export async function expireStaleRoomBlocks(
+  todayIso: string,
+  hotelIds?: string[],
+  executor: DbOrTx = db,
+) {
+  const conditions: SQL[] = [
+    eq(roomBlocks.status, "active"),
+    lt(roomBlocks.endDate, todayIso),
+  ];
+  if (hotelIds && hotelIds.length > 0) {
+    conditions.push(inArray(roomBlocks.hotelId, hotelIds));
+  }
+  const updated = await executor
+    .update(roomBlocks)
+    .set({
+      status: "expired",
+      updatedAt: new Date(),
+    })
+    .where(and(...conditions))
+    .returning({ id: roomBlocks.id });
+  return updated.length;
+}
+
+export async function findOtaSyncLogById(logId: string, executor: DbOrTx = db) {
+  const [row] = await executor
+    .select()
+    .from(otaSyncLogs)
+    .where(eq(otaSyncLogs.id, logId))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function listOtaSyncLogsForHotels(hotelIds: string[], limit = 40) {

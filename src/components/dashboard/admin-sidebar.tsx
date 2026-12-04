@@ -73,10 +73,7 @@ export function AdminSidebar({
   );
 
   useEffect(() => {
-    if (providedAccess !== undefined) {
-      setClientAccess(providedAccess);
-      return;
-    }
+    if (providedAccess !== undefined) return;
     let mounted = true;
     void fetchClientAccess().then((profile) => {
       if (mounted && profile) {
@@ -100,13 +97,13 @@ export function AdminSidebar({
     [resolvedHref, groups, settingsGroup],
   );
 
-  const [openGroupId, setOpenGroupId] = useState<string | null>(() => activeGroupId);
+  const [manualToggle, setManualToggle] = useState<{
+    href: string;
+    groupId: string | null;
+  } | null>(null);
 
-  useEffect(() => {
-    if (activeGroupId) {
-      setOpenGroupId(activeGroupId);
-    }
-  }, [activeGroupId]);
+  const openGroupId =
+    manualToggle && manualToggle.href === resolvedHref ? manualToggle.groupId : activeGroupId;
 
   const brandName = companyName?.trim() || "VCONVENTION";
 
@@ -119,7 +116,12 @@ export function AdminSidebar({
       <div key={group.id} className="nav-group" data-open={isOpen ? "true" : "false"}>
         <button
           type="button"
-          onClick={() => setOpenGroupId((cur) => (cur === group.id ? null : group.id))}
+          onClick={() =>
+            setManualToggle({
+              href: resolvedHref,
+              groupId: openGroupId === group.id ? null : group.id,
+            })
+          }
           aria-expanded={isOpen}
           aria-controls={itemsId}
           className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
