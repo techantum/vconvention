@@ -161,6 +161,9 @@ export const SYSTEM_ROLES = [
     isGlobal: false,
     permissions: [
       "hotels.view",
+      "service_manager_assignments.view",
+      "service_manager_assignments.create",
+      "service_manager_assignments.update",
       "room_categories.view",
       "rooms.view",
       "rooms.update",
