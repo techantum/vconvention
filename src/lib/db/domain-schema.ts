@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
-  date,
   check,
+  date,
   index,
   integer,
   jsonb,
@@ -257,6 +257,45 @@ export const roomCategories = pgTable(
     check("room_categories_rate_positive", sql`${table.baseRate} > 0`),
     check("room_categories_adults_min", sql`${table.maxAdults} >= 1`),
     check("room_categories_children_non_negative", sql`${table.maxChildren} >= 0`),
+  ],
+);
+
+export const roomRatePlans = pgTable(
+  "room_rate_plans",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "restrict" }),
+    roomCategoryId: uuid("room_category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    planName: text("plan_name").notNull(),
+    weekdayRate: numeric("weekday_rate", { precision: 12, scale: 2 }).notNull(),
+    weekendRate: numeric("weekend_rate", { precision: 12, scale: 2 }).notNull(),
+    corporateRate: numeric("corporate_rate", { precision: 12, scale: 2 }).default("0").notNull(),
+    extraAdultCharge: numeric("extra_adult_charge", { precision: 12, scale: 2 }).default("0").notNull(),
+    defaultMealPlan: text("default_meal_plan").default("cp").notNull(),
+    effectiveFrom: date("effective_from").notNull(),
+    effectiveUntil: date("effective_until").notNull(),
+    status: hotelStatus("status").default("active").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_rate_plans_hotel_category_status_idx").on(
+      table.hotelId,
+      table.roomCategoryId,
+      table.status,
+      table.effectiveFrom,
+      table.effectiveUntil,
+    ),
+    check("room_rate_plans_weekday_positive", sql`${table.weekdayRate} > 0`),
+    check("room_rate_plans_weekend_non_negative", sql`${table.weekendRate} >= 0`),
+    check("room_rate_plans_corporate_non_negative", sql`${table.corporateRate} >= 0`),
+    check("room_rate_plans_extra_non_negative", sql`${table.extraAdultCharge} >= 0`),
+    check("room_rate_plans_meal_plan_valid", sql`${table.defaultMealPlan} IN ('cp', 'ep', 'map')`),
+    check("room_rate_plans_dates_valid", sql`${table.effectiveUntil} >= ${table.effectiveFrom}`),
   ],
 );
 

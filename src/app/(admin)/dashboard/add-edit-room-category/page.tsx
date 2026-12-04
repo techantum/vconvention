@@ -87,12 +87,29 @@ const EMPTY_FORM: FormValues = {
   isActive: true,
 };
 
-function AddEditRoomCategoryInner() {
+function nextAutoCategoryCode(hotelId: string, existing: RoomCategoryDto[]): string {
+  let maxNum = 0;
+  for (const cat of existing) {
+    if (cat.hotelId !== hotelId) continue;
+    const match = /^CAT_(\d+)$/i.exec(String(cat.code ?? "").trim());
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `CAT_${String(maxNum + 1).padStart(2, "0")}`;
+}
+
+function AddEditRoomCategoryInner({
+  queryId,
+  queryHotelId,
+  initialEditRequested,
+}: {
+  queryId: string;
+  queryHotelId: string;
+  initialEditRequested: boolean;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const queryMode = (searchParams.get("mode") ?? "").toLowerCase();
-  const queryId = searchParams.get("id") ?? "";
-  const initialEditRequested = queryMode === "edit" || Boolean(queryId);
 
   const [isEditMode, setIsEditMode] = useState(initialEditRequested);
   const [editingId, setEditingId] = useState<string | null>(queryId || null);
@@ -105,7 +122,12 @@ function AddEditRoomCategoryInner() {
       status: "active",
     },
   ]);
-  const [form, setForm] = useState<FormValues>(EMPTY_FORM);
+  const [existingCategories, setExistingCategories] = useState<RoomCategoryDto[]>([]);
+  const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
+  const [form, setForm] = useState<FormValues>(() => ({
+    ...EMPTY_FORM,
+    hotelId: !initialEditRequested && queryHotelId ? queryHotelId : EMPTY_FORM.hotelId,
+  }));
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [dropdownExpanded, setDropdownExpanded] = useState(false);
@@ -178,11 +200,15 @@ function AddEditRoomCategoryInner() {
     setEditingId(null);
     setEditingLabelName("");
     setErrorBanner(null);
+    setCodeManuallyEdited(false);
     setForm((prev) => ({
       ...EMPTY_FORM,
-      hotelId: hotels[0]?.id ?? prev.hotelId,
+      hotelId:
+        queryHotelId && hotels.some((h) => h.id === queryHotelId)
+          ? queryHotelId
+          : (hotels[0]?.id ?? prev.hotelId),
     }));
-  }, [hotels]);
+  }, [hotels, queryHotelId]);
 
   const loadEditCategory = useCallback(
     async (targetId: string) => {
@@ -222,13 +248,27 @@ function AddEditRoomCategoryInner() {
   useEffect(() => {
     let active = true;
 
+    apiJson<{ categories: RoomCategoryDto[] }>("/api/room-categories")
+      .then((data) => {
+        if (!active || !Array.isArray(data.categories)) return;
+        setExistingCategories(data.categories);
+      })
+      .catch(() => {
+        // Ignore non-fatal prefetch failure; server validates uniqueness on save.
+      });
+
     apiJson<{ hotels: HotelOptionDto[] }>("/api/hotels?status=active")
       .then((data) => {
         if (!active || !data.hotels || data.hotels.length === 0) return;
         setHotels(data.hotels);
         setForm((prev) => ({
           ...prev,
-          hotelId: data.hotels.some((h) => h.id === prev.hotelId) ? prev.hotelId : data.hotels[0]!.id,
+          hotelId:
+            !initialEditRequested && queryHotelId && data.hotels.some((h) => h.id === queryHotelId)
+              ? queryHotelId
+              : data.hotels.some((h) => h.id === prev.hotelId)
+                ? prev.hotelId
+                : data.hotels[0]!.id,
         }));
       })
       .catch((err: unknown) => {
@@ -507,26 +547,28 @@ function AddEditRoomCategoryInner() {
                   Define category identity, occupancy limits, base tariff, and linked amenities for V Convention.
                 </p>
               </div>
-              <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border w-full sm:w-auto sm:self-start">
-                <button
-                  id="mode-edit-tab"
-                  type="button"
-                  onClick={() => loadEditCategory(editingId || queryId || "")}
-                  className={isEditMode ? ACTIVE_TAB_CLASS : INACTIVE_TAB_CLASS}
-                >
-                  <span data-design-text-token="label-md">
-                    {isEditMode && editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
-                  </span>
-                </button>
-                <button
-                  id="mode-add-tab"
-                  type="button"
-                  onClick={applyAddMode}
-                  className={isEditMode ? INACTIVE_TAB_CLASS : ACTIVE_TAB_CLASS}
-                >
-                  <span data-design-text-token="label-md">New Category</span>
-                </button>
-              </div>
+              {isEditMode ? (
+                <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border w-full sm:w-auto sm:self-start">
+                  <button
+                    id="mode-edit-tab"
+                    type="button"
+                    onClick={() => loadEditCategory(editingId || queryId || "")}
+                    className={ACTIVE_TAB_CLASS}
+                  >
+                    <span data-design-text-token="label-md">
+                      {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
+                    </span>
+                  </button>
+                  <button
+                    id="mode-add-tab"
+                    type="button"
+                    onClick={applyAddMode}
+                    className={INACTIVE_TAB_CLASS}
+                  >
+                    <span data-design-text-token="label-md">New Category</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -576,7 +618,12 @@ function AddEditRoomCategoryInner() {
                       onChange={(e) => {
                         setDropdownExpanded(false);
                         const val = e.target.value;
-                        setForm((p) => ({ ...p, hotelId: val }));
+                        setForm((p) => {
+                          if (!isEditMode && !codeManuallyEdited && p.name.trim()) {
+                            return { ...p, hotelId: val, code: nextAutoCategoryCode(val, existingCategories) };
+                          }
+                          return { ...p, hotelId: val };
+                        });
                       }}
                       onBlur={() => setDropdownExpanded(false)}
                       style={{ backgroundImage: "none" }}
@@ -602,7 +649,22 @@ function AddEditRoomCategoryInner() {
                     type="text"
                     required
                     value={form.name}
-                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setForm((p) => {
+                        if (!isEditMode && !codeManuallyEdited) {
+                          if (!nextName.trim()) {
+                            return { ...p, name: nextName, code: "" };
+                          }
+                          return {
+                            ...p,
+                            name: nextName,
+                            code: nextAutoCategoryCode(p.hotelId, existingCategories),
+                          };
+                        }
+                        return { ...p, name: nextName };
+                      });
+                    }}
                     placeholder="Enter category name"
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
@@ -616,8 +678,11 @@ function AddEditRoomCategoryInner() {
                     type="text"
                     required
                     value={form.code}
-                    onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                    placeholder="Enter category code"
+                    onChange={(e) => {
+                      setCodeManuallyEdited(true);
+                      setForm((p) => ({ ...p, code: e.target.value }));
+                    }}
+                    placeholder="Auto-generated e.g. CAT_01"
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
@@ -712,30 +777,6 @@ function AddEditRoomCategoryInner() {
               </div>
             </section>
 
-            {/* Section 3: Status & Amenities */}
-            <section className="flex flex-col gap-gutter-lg pt-gutter-md border-t border-border">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md p-gutter-lg rounded-control bg-surface border border-border">
-                <div>
-                  <p data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Category Availability Status</p>
-                  <p data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
-                    Disable to hide this category from new Walk-In and OTA bookings.
-                  </p>
-                </div>
-                <label className="inline-flex items-center gap-gutter-sm cursor-pointer">
-                  <input
-                    id="cat-status"
-                    type="checkbox"
-                    checked={form.isActive}
-                    onChange={(e) => setForm((p) => ({ ...p, isActive: e.target.checked }))}
-                    className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30"
-                  />
-                  <span id="cat-status-label" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    {form.isActive ? "Enabled (Active)" : "Disabled (Inactive)"}
-                  </span>
-                </label>
-              </div>
-            </section>
-
             {/* Form Footer */}
             <footer className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-gutter-md">
               <Link
@@ -779,10 +820,27 @@ function AddEditRoomCategoryInner() {
   );
 }
 
+function AddEditRoomCategoryBoundary() {
+  const searchParams = useSearchParams();
+  const queryMode = (searchParams.get("mode") ?? "").toLowerCase();
+  const queryId = searchParams.get("id") ?? "";
+  const queryHotelId = searchParams.get("hotelId") ?? "";
+  const initialEditRequested = queryMode === "edit" || Boolean(queryId);
+
+  return (
+    <AddEditRoomCategoryInner
+      key={`${initialEditRequested ? "edit" : "add"}:${queryId}:${queryHotelId}`}
+      queryId={queryId}
+      queryHotelId={queryHotelId}
+      initialEditRequested={initialEditRequested}
+    />
+  );
+}
+
 export default function AddEditRoomCategoryPage() {
   return (
     <Suspense fallback={null}>
-      <AddEditRoomCategoryInner />
+      <AddEditRoomCategoryBoundary />
     </Suspense>
   );
 }
