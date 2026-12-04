@@ -36,6 +36,13 @@
       "when": 1796295754551,
       "tag": "0004_favicon_url",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796368000000,
+      "tag": "0005_m03_room_inventory_availability",
+      "breakpoints": true
     }
   ]
 }

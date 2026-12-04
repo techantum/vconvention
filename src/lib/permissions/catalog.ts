@@ -2,7 +2,18 @@ export const PERMISSION_ACTIONS = ["view", "create", "update", "delete", "approv
 
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
-export const FOUNDATION_RESOURCES = ["hotels", "users", "roles", "audit_logs", "branding"] as const;
+export const FOUNDATION_RESOURCES = [
+  "hotels",
+  "users",
+  "roles",
+  "audit_logs",
+  "branding",
+  "room_categories",
+  "rooms",
+  "room_blocks",
+  "room_availability",
+  "ota_sync",
+] as const;
 
 export type FoundationResource = (typeof FOUNDATION_RESOURCES)[number];
 
@@ -43,7 +54,18 @@ export const SYSTEM_ROLES = [
     description: "Hotel-scoped access prepared for reservation operations.",
     kind: "system" as const,
     isGlobal: false,
-    permissions: ["hotels.view", "users.view"],
+    permissions: [
+      "hotels.view",
+      "users.view",
+      "room_categories.view",
+      "rooms.view",
+      "room_blocks.view",
+      "room_availability.view",
+      "room_availability.create",
+      "room_availability.update",
+      "ota_sync.view",
+      "ota_sync.update",
+    ],
   },
   {
     key: "service_manager",
@@ -51,7 +73,16 @@ export const SYSTEM_ROLES = [
     description: "Hotel-scoped access prepared for service operations.",
     kind: "system" as const,
     isGlobal: false,
-    permissions: ["hotels.view"],
+    permissions: [
+      "hotels.view",
+      "room_categories.view",
+      "rooms.view",
+      "rooms.update",
+      "room_blocks.view",
+      "room_blocks.create",
+      "room_blocks.update",
+      "room_availability.view",
+    ],
   },
   {
     key: "accounts_user",
@@ -59,6 +90,13 @@ export const SYSTEM_ROLES = [
     description: "Hotel-scoped access prepared for accounts and audit export.",
     kind: "system" as const,
     isGlobal: false,
-    permissions: ["hotels.view", "audit_logs.view", "audit_logs.export"],
+    permissions: [
+      "hotels.view",
+      "room_categories.view",
+      "rooms.view",
+      "room_availability.view",
+      "audit_logs.view",
+      "audit_logs.export",
+    ],
   },
 ] as const;
