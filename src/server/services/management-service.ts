@@ -45,6 +45,44 @@ function assertCanGrant(access: AccessContext, keys: string[]) {
   }
 }
 
+async function assertActiveGlobalRoleManager(tx: ManagementTransaction) {
+  const requiredPermissions = ["roles.view", "roles.update", "roles.create"] as const;
+  const rows = await tx
+    .select({ roleId: roles.id, permissionKey: permissions.key })
+    .from(roles)
+    .innerJoin(
+      userHotelRoles,
+      and(eq(userHotelRoles.roleId, roles.id), isNull(userHotelRoles.hotelId)),
+    )
+    .innerJoin(user, eq(user.id, userHotelRoles.userId))
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+    .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+    .where(
+      and(
+        eq(roles.isGlobal, true),
+        eq(roles.isActive, true),
+        eq(user.status, "active"),
+        inArray(permissions.key, [...requiredPermissions]),
+      ),
+    );
+  const grantsByRole = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const grants = grantsByRole.get(row.roleId) ?? new Set<string>();
+    grants.add(row.permissionKey);
+    grantsByRole.set(row.roleId, grants);
+  }
+  const hasActiveManager = [...grantsByRole.values()].some((grants) =>
+    requiredPermissions.every((permission) => grants.has(permission)),
+  );
+  if (!hasActiveManager) {
+    throw new AppError(
+      409,
+      "LAST_GLOBAL_ROLE_MANAGER",
+      "At least one active user must retain an active global role with role view, update, and create permissions.",
+    );
+  }
+}
+
 async function permissionKeysForRole(roleId: string) {
   const rows = await db
     .select({ key: permissions.key })
@@ -547,21 +585,22 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
   const data = updateRoleSchema.parse(input);
   const [role] = await db.select().from(roles).where(eq(roles.id, roleId)).limit(1);
   if (!role) throw new AppError(404, "ROLE_NOT_FOUND", "Role not found.");
-  if (role.kind !== "custom") {
-    throw new AppError(409, "SYSTEM_ROLE_IMMUTABLE", "System roles cannot be changed.");
-  }
   if (data.permissions) assertCanGrant(access, data.permissions);
+  let nextKey: string | undefined;
   if (data.name) {
-    const nextKey = data.name
+    const normalizedKey = data.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "");
-    if (!nextKey)
-      throw new AppError(400, "INVALID_ROLE_NAME", "Role name must include a letter or number.");
+    if (role.kind === "custom") {
+      nextKey = normalizedKey;
+      if (!nextKey)
+        throw new AppError(400, "INVALID_ROLE_NAME", "Role name must include a letter or number.");
+    }
     const [collision] = await db
       .select({ id: roles.id })
       .from(roles)
-      .where(eq(roles.key, nextKey))
+      .where(role.kind === "custom" ? eq(roles.key, normalizedKey) : eq(roles.name, data.name))
       .limit(1);
     if (collision && collision.id !== roleId) {
       throw new AppError(409, "ROLE_NAME_IN_USE", "A role with this name already exists.");
@@ -580,16 +619,22 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
   }
 
   await db.transaction(async (tx) => {
+    if (role.isGlobal) {
+      await tx
+        .select({ id: roles.id })
+        .from(roles)
+        .where(eq(roles.isGlobal, true))
+        .orderBy(asc(roles.id))
+        .for("update");
+    }
     const [lockedRole] = await tx
       .select()
       .from(roles)
       .where(eq(roles.id, roleId))
       .limit(1)
       .for("update");
-    if (!lockedRole || lockedRole.kind !== "custom") {
-      throw new AppError(409, "SYSTEM_ROLE_IMMUTABLE", "System roles cannot be changed.");
-    }
-    if (data.isActive === false) {
+    if (!lockedRole) throw new AppError(404, "ROLE_NOT_FOUND", "Role not found.");
+    if (data.isActive === false && lockedRole.kind === "custom") {
       const [assignment] = await tx
         .select({ id: userHotelRoles.id })
         .from(userHotelRoles)
@@ -602,10 +647,7 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
     const updates: Partial<typeof roles.$inferInsert> = { updatedAt: new Date() };
     if (data.name !== undefined) {
       updates.name = data.name;
-      updates.key = data.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "_")
-        .replace(/^_+|_+$/g, "");
+      if (nextKey !== undefined) updates.key = nextKey;
     }
     if (data.description !== undefined) updates.description = data.description || null;
     if (data.isActive !== undefined) updates.isActive = data.isActive;
@@ -617,6 +659,12 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
           .insert(rolePermissions)
           .values(permissionRows.map((permission) => ({ roleId, permissionId: permission.id })));
       }
+    }
+    if (
+      lockedRole.isGlobal &&
+      (data.permissions !== undefined || data.isActive !== undefined)
+    ) {
+      await assertActiveGlobalRoleManager(tx);
     }
   });
   await writeAuditLog({

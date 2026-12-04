@@ -1,12 +1,20 @@
 import { z } from "zod";
-import { PERMISSION_ACTIONS, FOUNDATION_RESOURCES } from "@/lib/permissions/catalog";
+import {
+  PERMISSION_ACTIONS,
+  PERMISSION_RESOURCES,
+  ROLE_MODULE_ACTIONS,
+  ROLE_PERMISSION_MODULES,
+} from "@/lib/permissions/catalog";
 
 const permissionKeySchema = z.string().refine((value) => {
   const [resource, action, ...extra] = value.split(".");
+  const allowedActions = ROLE_PERMISSION_MODULES.some((module) => module.resource === resource)
+    ? ROLE_MODULE_ACTIONS
+    : PERMISSION_ACTIONS;
   return (
     extra.length === 0 &&
-    FOUNDATION_RESOURCES.some((candidate) => candidate === resource) &&
-    PERMISSION_ACTIONS.some((candidate) => candidate === action)
+    PERMISSION_RESOURCES.some((candidate) => candidate === resource) &&
+    allowedActions.some((candidate) => candidate === action)
   );
 }, "Unknown permission.");
 

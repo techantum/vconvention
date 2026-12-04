@@ -244,7 +244,7 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
           '<td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">' + escapeHtml(assignment ? assignment.roleName : "No role") + (assignment && assignment.hotelName ? '<span class="block text-on-surface-muted">' + escapeHtml(assignment.hotelName) + '</span>' : "") + '</td>' +
           '<td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">—</td>' +
           '<td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="inline-flex items-center px-2.5 py-1 rounded-full ' + statusClass + ' font-supporting text-supporting-sm">' + escapeHtml(user.status) + '</span></td>' +
-          '<td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs"><a href="/dashboard/add-edit-user?userId=' + encodeURIComponent(user.id) + '" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a>' + action + '</div></td>' +
+          '<td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs"><a data-vconvention-action href="/dashboard/add-edit-user?userId=' + encodeURIComponent(user.id) + '" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a>' + action + '</div></td>' +
         '</tr>';
       }).join("");
       if (!filtered.length) {
@@ -354,6 +354,7 @@ document.addEventListener("click", function (event) {
     return;
   }
   if (!el.closest("main")) return;
+  if (el.hasAttribute("data-vconvention-action")) return;
   if (!/^(Add|New|Edit|Invite|Generate|Record|Schedule|Create)\b/.test(label)) return;
   var slug = window.location.pathname.replace(/\/$/, "").split("/").pop() || "super-admin-dashboard";
   if (slug === "dashboard") slug = "super-admin-dashboard";

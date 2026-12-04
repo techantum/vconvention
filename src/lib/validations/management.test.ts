@@ -40,6 +40,18 @@ describe("management request validation", () => {
       createRoleSchema.safeParse({ name: "Front Desk", permissions: ["hotels.view"] }).success,
     ).toBe(true);
     expect(
+      createRoleSchema.safeParse({
+        name: "Front Desk",
+        permissions: ["reservations_check_in.view", "payments_gst_invoices.update"],
+      }).success,
+    ).toBe(true);
+    expect(
+      createRoleSchema.safeParse({
+        name: "Front Desk",
+        permissions: ["reservations_check_in.approve"],
+      }).success,
+    ).toBe(false);
+    expect(
       createRoleSchema.safeParse({ name: "Front Desk", permissions: ["system.root"] }).success,
     ).toBe(false);
     expect(

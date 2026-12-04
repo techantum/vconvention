@@ -22,6 +22,20 @@
       "when": 1796294824961,
       "tag": "0002_fat_queen_noir",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796300651922,
+      "tag": "0003_reconcile_branding_theme_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796300652922,
+      "tag": "0004_role_module_permissions",
+      "breakpoints": true
     }
   ]
 }
