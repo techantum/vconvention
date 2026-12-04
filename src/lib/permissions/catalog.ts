@@ -17,18 +17,24 @@ export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
 export const ROLE_MODULE_ACTIONS = ["view", "create", "update", "delete"] as const;
 
-export const FOUNDATION_RESOURCES = ["hotels", "users", "roles", "audit_logs", "branding"] as const;
+export const FOUNDATION_RESOURCES = [
+  "hotels",
+  "users",
+  "roles",
+  "audit_logs",
+  "branding",
+  "room_categories",
+  "rooms",
+  "room_blocks",
+  "room_availability",
+  "ota_sync",
+] as const;
 
 export type FoundationResource = (typeof FOUNDATION_RESOURCES)[number];
 
 export const LEGACY_PERMISSION_RESOURCES = ["rooms", "room_blocks", "ota_sync"] as const;
 
-export const EXTENDED_ACTION_RESOURCES = [
-  ...FOUNDATION_RESOURCES,
-  "room_categories",
-  "room_availability",
-  ...LEGACY_PERMISSION_RESOURCES,
-] as const;
+export const EXTENDED_ACTION_RESOURCES = [...FOUNDATION_RESOURCES] as const;
 
 export const ROLE_PERMISSION_MODULES = [
   {
@@ -131,6 +137,14 @@ export const SYSTEM_ROLES = [
     permissions: [
       "hotels.view",
       "users.view",
+      "room_categories.view",
+      "rooms.view",
+      "room_blocks.view",
+      "room_availability.view",
+      "room_availability.create",
+      "room_availability.update",
+      "ota_sync.view",
+      "ota_sync.update",
       "reservations_check_in.view",
       "reservations_check_in.create",
       "reservations_check_in.update",
@@ -147,6 +161,13 @@ export const SYSTEM_ROLES = [
     isGlobal: false,
     permissions: [
       "hotels.view",
+      "room_categories.view",
+      "rooms.view",
+      "rooms.update",
+      "room_blocks.view",
+      "room_blocks.create",
+      "room_blocks.update",
+      "room_availability.view",
       "reservations_check_in.view",
       "room_operations_audits.view",
       "room_operations_audits.create",
@@ -162,6 +183,9 @@ export const SYSTEM_ROLES = [
     isGlobal: false,
     permissions: [
       "hotels.view",
+      "room_categories.view",
+      "rooms.view",
+      "room_availability.view",
       "audit_logs.view",
       "audit_logs.export",
       "reservations_check_in.view",

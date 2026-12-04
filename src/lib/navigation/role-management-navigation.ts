@@ -233,6 +233,11 @@ export const settingsNavigationGroup = {
       href: "/dashboard/invoice-settings",
       resource: "invoice_settings",
     },
+    {
+      label: "Dropdown Settings",
+      href: "/dashboard/dropdown-settings",
+      resource: "dropdown_settings",
+    },
     { label: "Audit Logs", href: "/dashboard/audit-logs", resource: "audit_logs" },
   ],
 } as const satisfies NavigationGroup;

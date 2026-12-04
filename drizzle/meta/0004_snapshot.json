@@ -1,6 +1,6 @@
 {
   "id": "6a74cdf3-547d-4520-bdb9-7b81cda886f7",
-  "prevId": "e822b262-24fb-4e8f-a1d1-2adb6a367792",
+  "prevId": "00a2d6e7-cc54-4f6d-9827-30b3608afa92",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -302,6 +302,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1031,6 +1037,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         }
       },
       "indexes": {
