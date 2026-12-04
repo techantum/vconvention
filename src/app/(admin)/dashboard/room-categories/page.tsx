@@ -319,15 +319,26 @@ function formatInr(amount: number): string {
   return `₹${num.toLocaleString("en-IN")}`;
 }
 
+function pickDefaultPropertyId(options: Array<{ id: string; name: string }>): string {
+  if (options.length === 0) return "";
+  const preferred = options.find((opt) => {
+    const normalizedName = opt.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return normalizedName.includes("vconvention") || opt.id === "VCH-DEMO";
+  });
+  return (preferred ?? options[0]!).id;
+}
+
 export default function RoomCategoriesPage() {
   const router = useRouter();
   const [categories, setCategories] = useState<RoomCategoryDto[]>([]);
+  const [hotels, setHotels] = useState<HotelOptionDto[]>([]);
   const [loaded, setLoaded] = useState(false);
 
+  const [filterProperty, setFilterProperty] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPrice, setFilterPrice] = useState("all");
-  const [openDropdown, setOpenDropdown] = useState<"cat" | "status" | "price" | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<"property" | "cat" | "status" | "price" | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<RoomCategoryDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
@@ -365,6 +376,19 @@ export default function RoomCategoriesPage() {
 
   useEffect(() => {
     let active = true;
+
+    apiJson<{ hotels: HotelOptionDto[] }>("/api/hotels?status=active")
+      .then((data) => {
+        if (!active || !Array.isArray(data.hotels)) return;
+        setHotels(data.hotels);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (err instanceof ApiRequestError && err.status === 401) {
+          router.replace("/login");
+        }
+      });
+
     migrateLegacyLocalStorageIfPresent()
       .then((migrated) => {
         if (!active) return;
@@ -432,20 +456,48 @@ export default function RoomCategoriesPage() {
     };
   }, [confirmTarget, isToggling]);
 
+  const propertyOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string }>();
+    for (const hotel of hotels) {
+      if (hotel.id && !byId.has(hotel.id)) {
+        byId.set(hotel.id, { id: hotel.id, name: hotel.name });
+      }
+    }
+    for (const cat of categories) {
+      if (cat.hotelId && !byId.has(cat.hotelId)) {
+        byId.set(cat.hotelId, { id: cat.hotelId, name: cat.hotelName || "Property" });
+      }
+    }
+    return Array.from(byId.values());
+  }, [hotels, categories]);
+
+  const defaultPropertyId = useMemo(() => pickDefaultPropertyId(propertyOptions), [propertyOptions]);
+
+  const activePropertyId = useMemo(() => {
+    if (filterProperty && propertyOptions.some((hotel) => hotel.id === filterProperty)) {
+      return filterProperty;
+    }
+    return defaultPropertyId;
+  }, [filterProperty, propertyOptions, defaultPropertyId]);
+
+  const propertyCategories = useMemo(() => {
+    return categories.filter((cat) => !activePropertyId || cat.hotelId === activePropertyId);
+  }, [categories, activePropertyId]);
+
   const categoryOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: Array<{ code: string; name: string }> = [];
-    for (const cat of categories) {
+    for (const cat of propertyCategories) {
       const code = String(cat.code ?? "").trim().toUpperCase();
       if (!code || seen.has(code)) continue;
       seen.add(code);
       options.push({ code, name: cat.name });
     }
     return options;
-  }, [categories]);
+  }, [propertyCategories]);
 
   const filteredCategories = useMemo(() => {
-    let result = categories.filter((cat) => {
+    let result = propertyCategories.filter((cat) => {
       if (filterCategory !== "all" && String(cat.code ?? "").trim().toUpperCase() !== filterCategory) {
         return false;
       }
@@ -466,11 +518,16 @@ export default function RoomCategoriesPage() {
     }
 
     return result;
-  }, [categories, filterCategory, filterStatus, filterPrice]);
+  }, [propertyCategories, filterCategory, filterStatus, filterPrice]);
 
-  const hasActiveFilter = filterCategory !== "all" || filterStatus !== "all" || filterPrice !== "all";
+  const hasActiveFilter =
+    (defaultPropertyId !== "" && activePropertyId !== defaultPropertyId) ||
+    filterCategory !== "all" ||
+    filterStatus !== "all" ||
+    filterPrice !== "all";
 
   function resetFilters() {
+    setFilterProperty(defaultPropertyId);
     setFilterCategory("all");
     setFilterStatus("all");
     setFilterPrice("all");
@@ -866,7 +923,12 @@ export default function RoomCategoriesPage() {
             </div>
             <Link
               id="add-category-btn"
-              href="/dashboard/add-edit-room-category?mode=add"
+              href={
+                activePropertyId
+                  ? `/dashboard/add-edit-room-category?mode=add&hotelId=${encodeURIComponent(activePropertyId)}`
+                  : "/dashboard/add-edit-room-category?mode=add"
+              }
+              prefetch={false}
               data-component-id="button-with-icon"
               data-component-type="button"
               data-component-variant="with-icon"
@@ -881,109 +943,104 @@ export default function RoomCategoriesPage() {
           </div>
 
           {/* Filters Bar */}
-          <section aria-label="Room Category Filters" className="bg-surface-card border border-border rounded-card px-gutter-lg py-gutter-md sm:px-gutter-xl sm:py-gutter-lg flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-gutter-md">
-            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-gutter-sm sm:gap-gutter-md w-full sm:w-auto">
-              <div className="relative inline-flex items-center w-full sm:w-auto">
-                <select
-                  id="filter-category"
-                  aria-label="Filter by Category"
-                  aria-expanded={openDropdown === "cat"}
-                  value={filterCategory}
-                  onMouseDown={() => setOpenDropdown((p) => (p === "cat" ? null : "cat"))}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("cat");
-                    else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                  }}
-                  onChange={(e) => {
-                    setOpenDropdown(null);
-                    setFilterCategory(e.target.value);
-                  }}
-                  onBlur={() => setOpenDropdown(null)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Categories</option>
-                  {categoryOptions.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.name} ({opt.code})
-                    </option>
-                  ))}
-                </select>
-                <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "cat" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
-
-              <div className="relative inline-flex items-center w-full sm:w-auto">
-                <select
-                  id="filter-status"
-                  aria-label="Filter by Status"
-                  aria-expanded={openDropdown === "status"}
-                  value={filterStatus}
-                  onMouseDown={() => setOpenDropdown((p) => (p === "status" ? null : "status"))}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("status");
-                    else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                  }}
-                  onChange={(e) => {
-                    setOpenDropdown(null);
-                    setFilterStatus(e.target.value);
-                  }}
-                  onBlur={() => setOpenDropdown(null)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="active">Enabled (Active)</option>
-                  <option value="inactive">Disabled (Inactive)</option>
-                </select>
-                <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "status" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
-
-              <div className="relative inline-flex items-center w-full sm:w-auto">
-                <select
-                  id="filter-price"
-                  aria-label="Filter by Price"
-                  aria-expanded={openDropdown === "price"}
-                  value={filterPrice}
-                  onMouseDown={() => setOpenDropdown((p) => (p === "price" ? null : "price"))}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("price");
-                    else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                  }}
-                  onChange={(e) => {
-                    setOpenDropdown(null);
-                    setFilterPrice(e.target.value);
-                  }}
-                  onBlur={() => setOpenDropdown(null)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Prices</option>
-                  <option value="under-5000">Under ₹5,000</option>
-                  <option value="5000-8000">₹5,000 – ₹8,000</option>
-                  <option value="above-8000">Above ₹8,000</option>
-                  <option value="price-asc">Price: Low to High</option>
-                  <option value="price-desc">Price: High to Low</option>
-                </select>
-                <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "price" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
+          <section aria-label="Room Category Filters" className="bg-surface-card border border-border rounded-card px-gutter-lg py-gutter-md sm:px-gutter-xl sm:py-gutter-lg flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-center justify-between gap-gutter-sm sm:gap-gutter-md">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap lg:flex-nowrap items-center gap-gutter-sm w-full lg:w-auto min-w-0">
+              {[
+                {
+                  key: "property" as const,
+                  id: "filter-property",
+                  ariaLabel: "Filter by Property",
+                  value: activePropertyId,
+                  onValueChange: (val: string) => {
+                    setFilterProperty(val);
+                    setFilterCategory("all");
+                  },
+                  options:
+                    propertyOptions.length === 0
+                      ? [{ value: "", label: "Loading..." }]
+                      : propertyOptions.map((hotel) => ({ value: hotel.id, label: hotel.name })),
+                },
+                {
+                  key: "cat" as const,
+                  id: "filter-category",
+                  ariaLabel: "Filter by Category",
+                  value: filterCategory,
+                  onValueChange: (val: string) => setFilterCategory(val),
+                  options: [
+                    { value: "all", label: "All Categories" },
+                    ...categoryOptions.map((opt) => ({ value: opt.code, label: `${opt.name} (${opt.code})` })),
+                  ],
+                },
+                {
+                  key: "status" as const,
+                  id: "filter-status",
+                  ariaLabel: "Filter by Status",
+                  value: filterStatus,
+                  onValueChange: (val: string) => setFilterStatus(val),
+                  options: [
+                    { value: "all", label: "All Statuses" },
+                    { value: "active", label: "Enabled (Active)" },
+                    { value: "inactive", label: "Disabled (Inactive)" },
+                  ],
+                },
+                {
+                  key: "price" as const,
+                  id: "filter-price",
+                  ariaLabel: "Filter by Price",
+                  value: filterPrice,
+                  onValueChange: (val: string) => setFilterPrice(val),
+                  options: [
+                    { value: "all", label: "All Prices" },
+                    { value: "under-5000", label: "Under ₹5,000" },
+                    { value: "5000-8000", label: "₹5,000 – ₹8,000" },
+                    { value: "above-8000", label: "Above ₹8,000" },
+                    { value: "price-asc", label: "Price: Low to High" },
+                    { value: "price-desc", label: "Price: High to Low" },
+                  ],
+                },
+              ].map((filter) => (
+                <div key={filter.id} className="relative inline-flex items-center w-full sm:w-auto min-w-0">
+                  <select
+                    id={filter.id}
+                    aria-label={filter.ariaLabel}
+                    aria-expanded={openDropdown === filter.key}
+                    value={filter.value}
+                    onMouseDown={() => setOpenDropdown((p) => (p === filter.key ? null : filter.key))}
+                    onKeyDown={(e) => {
+                      if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown(filter.key);
+                      else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
+                    }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      filter.onValueChange(e.target.value);
+                    }}
+                    onBlur={() => setOpenDropdown(null)}
+                    style={{ backgroundImage: "none" }}
+                    className="appearance-none w-full sm:w-auto sm:max-w-[165px] xl:max-w-[200px] truncate h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  >
+                    {filter.options.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === filter.key ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </div>
+              ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-gutter-md w-full sm:w-auto">
-              <span id="filter-count" data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
-                {loaded ? `Showing ${filteredCategories.length} of ${categories.length} categories` : ""}
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end sm:ml-auto shrink-0 gap-gutter-sm sm:gap-gutter-md w-full sm:w-auto">
+              <span id="filter-count" data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted whitespace-nowrap">
+                {loaded ? `Showing ${filteredCategories.length} of ${propertyCategories.length} categories` : ""}
               </span>
               {hasActiveFilter ? (
                 <button
                   id="filter-reset-btn"
                   type="button"
                   onClick={resetFilters}
-                  className="inline-flex items-center justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                  className="inline-flex items-center justify-center shrink-0 whitespace-nowrap h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Reset Filters
                 </button>
@@ -1068,6 +1125,7 @@ export default function RoomCategoriesPage() {
                         </button>
                         <Link
                           href={`/dashboard/add-edit-room-category?mode=edit&id=${encodeURIComponent(cat.id)}`}
+                          prefetch={false}
                           data-action="edit-category"
                           data-id={cat.id}
                           className="inline-flex items-center justify-center flex-1 sm:flex-initial h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
