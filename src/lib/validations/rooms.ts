@@ -191,3 +191,14 @@ export const otaResyncSchema = z.object({
   simulateFailure: z.boolean().optional(),
   resolveConflictId: uuidSchema.optional(),
 });
+
+export const updateOtaConflictStatusSchema = z.object({
+  conflictStatus: z.enum(["resolved", "ignored"]),
+  remarks: z
+    .string()
+    .trim()
+    .max(400, "Remarks must be 400 characters or fewer.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});

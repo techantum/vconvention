@@ -152,7 +152,7 @@ export function PropertyFormClient({
 
   return (
     <main className="flex max-w-5xl flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-3">
+      <div className="sticky top-16 z-10 -mx-6 -mt-6 flex flex-col gap-2 border-b border-border bg-surface/95 px-6 py-3 backdrop-blur-sm">
         <Link
           href="/dashboard/hotels-organisations"
           className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-on-surface-muted hover:text-primary"
@@ -163,19 +163,38 @@ export function PropertyFormClient({
           </svg>
           <span>Back to Hotels / Organisations</span>
         </Link>
-        <div className="flex flex-col gap-1">
-          <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-            {isEditing ? "Edit Property" : "Create Property"}
-          </h1>
-          <p className="text-sm leading-5 text-on-surface-muted">
-            {isEditing
-              ? "Update property profile, contact details, and operational status."
-              : "Register a hotel or organisation property and configure its status and contact details."}
-          </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-0.5">
+            <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
+              {isEditing ? "Edit Property" : "Create Property"}
+            </h1>
+            <p className="text-sm leading-5 text-on-surface-muted">
+              {isEditing
+                ? "Update property profile, contact details, and operational status."
+                : "Register a hotel or organisation property and configure its status and contact details."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/dashboard/hotels-organisations"
+              className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              form="property-form"
+              disabled={submitting}
+              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary shadow-sm hover:bg-primary-hover disabled:opacity-60"
+            >
+              {submitting ? "Saving..." : isEditing ? "Update Property" : "Create Property"}
+            </button>
+          </div>
         </div>
       </div>
 
       <form
+        id="property-form"
         onSubmit={onSubmit}
         className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
       >

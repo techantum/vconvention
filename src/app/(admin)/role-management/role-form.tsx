@@ -125,8 +125,8 @@ export function RoleForm({
 
   return (
     <main className="flex w-full flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="flex flex-col gap-4">
+      <div className="sticky top-16 z-10 -mx-6 -mt-6 flex flex-col gap-4 border-b border-border bg-surface/95 px-6 py-3 backdrop-blur-sm xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-col gap-2">
           <Link
             href={backHref}
             className="w-fit text-xs leading-4 text-on-surface-muted transition-colors hover:text-primary"
@@ -143,45 +143,61 @@ export function RoleForm({
             </p>
           </div>
         </div>
-        <div className="flex w-fit shrink-0 items-center gap-1 rounded-control border border-border bg-surface px-1 py-1">
-          <label className="flex h-9 items-center rounded-control border border-border bg-surface-card px-3 shadow-sm">
-            <span className="sr-only">Select role to edit</span>
-            <select
-              value={activeRoleId}
-              onChange={(event) => {
-                if (event.target.value) {
-                  router.push(`${editorHref}?roleId=${encodeURIComponent(event.target.value)}`);
-                }
-              }}
-              disabled={roleOptions.length === 0}
-              className="max-w-44 bg-transparent text-sm text-on-surface outline-none disabled:cursor-not-allowed"
-              aria-label="Select role to edit"
+        <div className="flex flex-wrap items-center gap-3 xl:shrink-0">
+          <div className="flex w-fit shrink-0 items-center gap-1 rounded-control border border-border bg-surface px-1 py-1">
+            <label className="flex h-9 items-center rounded-control border border-border bg-surface-card px-3 shadow-sm">
+              <span className="sr-only">Select role to edit</span>
+              <select
+                value={activeRoleId}
+                onChange={(event) => {
+                  if (event.target.value) {
+                    router.push(`${editorHref}?roleId=${encodeURIComponent(event.target.value)}`);
+                  }
+                }}
+                disabled={roleOptions.length === 0}
+                className="max-w-44 bg-transparent text-sm text-on-surface outline-none disabled:cursor-not-allowed"
+                aria-label="Select role to edit"
+              >
+                {initialRole ? (
+                  <option value={initialRole.id}>Edit: {initialRole.name}</option>
+                ) : (
+                  <option value="">Edit role</option>
+                )}
+                {roleOptions
+                  .filter((role) => role.id !== initialRole?.id)
+                  .map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <Link
+              href={`${editorHref}?mode=create`}
+              aria-current={!initialRole ? "page" : undefined}
+              className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-control px-3 text-sm transition-colors ${
+                initialRole
+                  ? "text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+                  : "bg-surface-card font-medium text-on-surface shadow-sm"
+              }`}
             >
-              {initialRole ? (
-                <option value={initialRole.id}>Edit: {initialRole.name}</option>
-              ) : (
-                <option value="">Edit role</option>
-              )}
-              {roleOptions
-                .filter((role) => role.id !== initialRole?.id)
-                .map((role) => (
-                  <option key={role.id} value={role.id}>
-                    {role.name}
-                  </option>
-                ))}
-            </select>
-          </label>
+              Create Role
+            </Link>
+          </div>
           <Link
-            href={`${editorHref}?mode=create`}
-            aria-current={!initialRole ? "page" : undefined}
-            className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-control px-3 text-sm transition-colors ${
-              initialRole
-                ? "text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-                : "bg-surface-card font-medium text-on-surface shadow-sm"
-            }`}
+            href={backHref}
+            className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] leading-[18px] text-on-surface transition-colors hover:bg-surface-muted"
           >
-            Create Role
+            Cancel
           </Link>
+          <button
+            type="submit"
+            form="role-form"
+            disabled={disabled}
+            className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {pending ? "Saving..." : initialRole ? "Save Role" : "Create Role"}
+          </button>
         </div>
       </div>
 
@@ -195,6 +211,7 @@ export function RoleForm({
       ) : null}
 
       <form
+        id="role-form"
         onSubmit={onSubmit}
         className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
       >
