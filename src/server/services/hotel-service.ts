@@ -1,10 +1,12 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { hasGlobalPermission, hasPermission, hotelIdsForPermission } from "@/lib/permissions/access";
 import { AppError } from "@/lib/utils/api";
 import type { HotelCreateInput, HotelUpdateInput } from "@/lib/validations/hotels";
 import {
   createHotel,
-  findHotelByCode,
   findHotelById,
+  listHotelCodes,
   listHotels,
   updateHotel,
 } from "@/server/repositories/hotel-repository";
@@ -20,6 +22,21 @@ async function requireActiveAccess(userId: string) {
     throw new AppError(403, "ACCOUNT_INACTIVE", "This account cannot access hotels.");
   }
   return access;
+}
+
+export async function getNextPropertyCode(): Promise<string> {
+  const codes = await listHotelCodes();
+  let maxNumber = 0;
+  for (const code of codes) {
+    const match = code.trim().match(/^ORG[\s-]*(\d+)$/i);
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNumber) {
+        maxNumber = parsed;
+      }
+    }
+  }
+  return `ORG ${String(maxNumber + 1).padStart(2, "0")}`;
 }
 
 export async function listAuthorizedHotels(userId: string, status?: "active" | "inactive") {
@@ -43,23 +60,59 @@ export async function getAuthorizedHotel(userId: string, hotelId: string) {
   return hotel;
 }
 
+const HOTEL_LOGO_DIR = path.join(process.cwd(), "public", "uploads", "hotels");
+const ALLOWED_HOTEL_LOGO_TYPES = new Map([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/webp", "webp"],
+  ["image/svg+xml", "svg"],
+]);
+
+export async function uploadHotelLogoFile(userId: string, file: File) {
+  const access = await requireActiveAccess(userId);
+  if (!hasGlobalPermission(access, "hotels.create") && hotelIdsForPermission(access, "hotels.update") !== "all") {
+    const updatable = hotelIdsForPermission(access, "hotels.update");
+    if (Array.isArray(updatable) && updatable.length === 0) {
+      throw new AppError(403, "FORBIDDEN", "You do not have permission to upload hotel logos.");
+    }
+  }
+
+  const extension = ALLOWED_HOTEL_LOGO_TYPES.get(file.type);
+  if (!extension) {
+    throw new AppError(400, "INVALID_LOGO_TYPE", "Logo must be PNG, JPG, WEBP, or SVG.");
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    throw new AppError(400, "LOGO_TOO_LARGE", "Logo must be 2MB or smaller.");
+  }
+
+  await mkdir(HOTEL_LOGO_DIR, { recursive: true });
+  const filename = `hotel-logo-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
+  const absolute = path.join(HOTEL_LOGO_DIR, filename);
+  const buffer = Buffer.from(await file.arrayBuffer());
+  await writeFile(absolute, buffer);
+
+  return `/uploads/hotels/${filename}`;
+}
+
 export async function createAuthorizedHotel(userId: string, input: HotelCreateInput) {
   const access = await requireActiveAccess(userId);
   if (!hasGlobalPermission(access, "hotels.create")) {
     throw new AppError(403, "FORBIDDEN", "Creating a property requires Super Admin access.");
   }
 
-  const existing = await findHotelByCode(input.code);
-  if (existing) {
-    throw new AppError(409, "HOTEL_CODE_EXISTS", "A property with this code already exists.");
-  }
+  const generatedCode = await getNextPropertyCode();
 
   const created = await createHotel({
     name: input.name,
-    code: input.code,
+    code: generatedCode,
     email: input.email,
     phone: input.phone ?? null,
     address: input.address ?? null,
+    logoUrl: input.logoUrl ?? null,
+    totalFloors: input.totalFloors ?? null,
+    gstNumber: input.gstNumber ?? null,
+    checkInTime: input.checkInTime ?? null,
+    checkOutTime: input.checkOutTime ?? null,
     status: input.status,
   });
 
@@ -86,19 +139,16 @@ export async function updateAuthorizedHotel(userId: string, hotelId: string, inp
     throw new AppError(404, "HOTEL_NOT_FOUND", "Property not found.");
   }
 
-  if (input.code && input.code !== current.code) {
-    const duplicate = await findHotelByCode(input.code);
-    if (duplicate && duplicate.id !== hotelId) {
-      throw new AppError(409, "HOTEL_CODE_EXISTS", "A property with this code already exists.");
-    }
-  }
-
   const updated = await updateHotel(hotelId, {
     ...(input.name !== undefined ? { name: input.name } : {}),
-    ...(input.code !== undefined ? { code: input.code } : {}),
     ...(input.email !== undefined ? { email: input.email } : {}),
     ...(input.phone !== undefined ? { phone: input.phone } : {}),
     ...(input.address !== undefined ? { address: input.address } : {}),
+    ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+    ...(input.totalFloors !== undefined ? { totalFloors: input.totalFloors } : {}),
+    ...(input.gstNumber !== undefined ? { gstNumber: input.gstNumber } : {}),
+    ...(input.checkInTime !== undefined ? { checkInTime: input.checkInTime } : {}),
+    ...(input.checkOutTime !== undefined ? { checkOutTime: input.checkOutTime } : {}),
     ...(input.status !== undefined ? { status: input.status } : {}),
   });
 
