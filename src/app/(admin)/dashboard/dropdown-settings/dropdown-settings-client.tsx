@@ -97,6 +97,7 @@ export function DropdownSettingsClient({
     label: "",
     value: "",
     description: "",
+    color: "",
     status: "Active",
   });
   const [optionErrors, setOptionErrors] = useState<Record<string, string>>({});
@@ -269,6 +270,7 @@ export function DropdownSettingsClient({
       label: "",
       value: "",
       description: "",
+      color: "",
       status: "Active",
     });
     setOptionErrors({});
@@ -281,6 +283,7 @@ export function DropdownSettingsClient({
       label: option.label,
       value: option.value,
       description: option.description,
+      color: option.color ?? "",
       status: option.status,
     });
     setOptionErrors({});
@@ -302,6 +305,7 @@ export function DropdownSettingsClient({
     const trimmedLabel = optionForm.label.trim();
     const resolvedValue = optionForm.value.trim() || slugifyDropdownKey(trimmedLabel);
     const trimmedDesc = optionForm.description.trim();
+    const trimmedColor = optionForm.color?.trim() || undefined;
 
     setCategories((prev) =>
       prev.map((cat) => {
@@ -316,6 +320,7 @@ export function DropdownSettingsClient({
                     label: trimmedLabel,
                     value: resolvedValue,
                     description: trimmedDesc,
+                    color: trimmedColor,
                     status: optionForm.status,
                   }
                 : opt,
@@ -329,6 +334,7 @@ export function DropdownSettingsClient({
           label: trimmedLabel,
           value: resolvedValue,
           description: trimmedDesc,
+          color: trimmedColor,
           status: optionForm.status,
           sortOrder: nextOrder,
         };
@@ -1202,9 +1208,19 @@ export function DropdownSettingsClient({
                                 </div>
                               </td>
                               <td className="py-gutter-md px-gutter-lg">
-                                <span className="font-label text-label-md text-on-surface block">
-                                  {opt.label}
-                                </span>
+                                <div className="flex items-center gap-gutter-sm">
+                                  {opt.color ? (
+                                    <span
+                                      aria-hidden="true"
+                                      title={opt.color}
+                                      style={{ backgroundColor: opt.color }}
+                                      className="w-3 h-3 rounded-full shrink-0 border border-border"
+                                    />
+                                  ) : null}
+                                  <span className="font-label text-label-md text-on-surface">
+                                    {opt.label}
+                                  </span>
+                                </div>
                                 {opt.description ? (
                                   <span className="font-supporting text-supporting-sm text-on-surface-muted block">
                                     {opt.description}
@@ -1507,6 +1523,47 @@ export function DropdownSettingsClient({
                     <option value="Active">Active</option>
                     <option value="Inactive">Inactive</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="opt-color-hex" className="font-label text-label-md text-on-surface">
+                  Color (Optional)
+                </label>
+                <div className="flex items-center gap-gutter-sm">
+                  <input
+                    id="opt-color-picker"
+                    type="color"
+                    aria-label="Pick option color"
+                    value={
+                      optionForm.color && /^#[0-9a-fA-F]{6}$/.test(optionForm.color)
+                        ? optionForm.color
+                        : "#4F46E5"
+                    }
+                    onChange={(e) =>
+                      setOptionForm((f) => ({ ...f, color: e.target.value.toUpperCase() }))
+                    }
+                    className="vc-color-picker h-10 w-12 shrink-0 rounded-control border border-border bg-surface-card cursor-pointer"
+                  />
+                  <input
+                    id="opt-color-hex"
+                    type="text"
+                    value={optionForm.color ?? ""}
+                    onChange={(e) =>
+                      setOptionForm((f) => ({ ...f, color: e.target.value }))
+                    }
+                    placeholder="e.g. #10B981 (leave blank for none)"
+                    className="flex-1 h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                  {optionForm.color ? (
+                    <button
+                      type="button"
+                      onClick={() => setOptionForm((f) => ({ ...f, color: "" }))}
+                      className="h-10 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
                 </div>
               </div>
 

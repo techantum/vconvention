@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import {
-  DEFAULT_FLOORS,
+  FALLBACK_HOTELS,
   INITIAL_ROOM_INVENTORY,
   ROOM_BLOCK_REASONS,
   ROOM_CATEGORIES,
   ROOM_STATUSES,
   addDaysIsoDate,
-  computeRoomSummary,
+  buildFloorOptions,
   consumeRoomInventoryFlashToast,
   defaultHousekeepingStatus,
   filterRooms,
@@ -19,9 +19,12 @@ import {
   getAllowedTargetStatuses,
   isValidStatusTransition,
   loadRoomInventory,
+  loadSelectedHotelKey,
   saveRoomInventory,
+  saveSelectedHotelKey,
   todayIsoDate,
   validateRoomBlockForm,
+  type FallbackHotelOption,
   type HousekeepingStatus,
   type RoomBlockFormValues,
   type RoomBlockRecord,
@@ -121,7 +124,9 @@ export function RoomInventoryClient({
 
   // Room Inventory state (local dummy data synced with Add / Edit Room page)
   const [rooms, setRooms] = useState<RoomRecord[]>(() => INITIAL_ROOM_INVENTORY);
-  const [storageReady, setStorageReady] = useState(false);
+  const [hotels, setHotels] = useState<FallbackHotelOption[]>([...FALLBACK_HOTELS]);
+  const [hotelsLoading, setHotelsLoading] = useState(true);
+  const [selectedHotelKey, setSelectedHotelKey] = useState<string>(FALLBACK_HOTELS[0].code);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [floorFilter, setFloorFilter] = useState<string>("all");
@@ -161,9 +166,20 @@ export function RoomInventoryClient({
     toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   }
 
+  function updateRooms(updater: (prev: RoomRecord[]) => RoomRecord[]) {
+    setRooms((prev) => {
+      const next = updater(prev);
+      saveRoomInventory(next);
+      return next;
+    });
+  }
+
   useEffect(() => {
     setRooms(loadRoomInventory());
-    setStorageReady(true);
+    const savedHotel = loadSelectedHotelKey();
+    if (savedHotel) {
+      setSelectedHotelKey(savedHotel);
+    }
     const flash = consumeRoomInventoryFlashToast();
     if (flash) {
       showToast(flash);
@@ -171,10 +187,51 @@ export function RoomInventoryClient({
   }, []);
 
   useEffect(() => {
-    if (storageReady) {
-      saveRoomInventory(rooms);
+    let active = true;
+    async function loadHotels() {
+      try {
+        const res = await fetch("/api/hotels?status=active", {
+          credentials: "same-origin",
+        });
+        const body = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: {
+            hotels?: Array<{
+              id: string;
+              code: string;
+              name: string;
+              totalFloors?: number | null;
+            }>;
+          };
+        } | null;
+
+        if (!active) return;
+        const fetched = body?.ok && Array.isArray(body.data?.hotels) ? body.data.hotels : [];
+        if (fetched.length > 0) {
+          const mapped: FallbackHotelOption[] = fetched.map((h) => ({
+            id: h.id,
+            code: h.code,
+            name: h.name,
+            totalFloors: h.totalFloors ?? null,
+          }));
+          setHotels(mapped);
+          const savedKey = loadSelectedHotelKey();
+          const matched =
+            mapped.find((h) => (h.id ?? h.code) === savedKey || h.code === savedKey) ??
+            mapped[0];
+          setSelectedHotelKey(matched.id ?? matched.code);
+        }
+      } catch {
+        // Fall back to FALLBACK_HOTELS
+      } finally {
+        if (active) setHotelsLoading(false);
+      }
     }
-  }, [rooms, storageReady]);
+    void loadHotels();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -201,25 +258,52 @@ export function RoomInventoryClient({
     };
   }, []);
 
-  const summary = useMemo(() => computeRoomSummary(rooms), [rooms]);
+  const selectedHotel = useMemo(
+    () =>
+      hotels.find((h) => (h.id ?? h.code) === selectedHotelKey || h.code === selectedHotelKey) ??
+      hotels[0],
+    [hotels, selectedHotelKey],
+  );
 
-  const floorOptions = useMemo(() => {
-    const set = new Set<string>(DEFAULT_FLOORS);
-    for (const r of rooms) {
-      if (r.floor.trim()) set.add(r.floor.trim());
-    }
-    return Array.from(set);
-  }, [rooms]);
+  const hotelRooms = useMemo(() => {
+    if (!selectedHotel) return [];
+    const primaryHotel = hotels[0];
+    const isPrimarySelected =
+      primaryHotel &&
+      (selectedHotel.id ?? selectedHotel.code) === (primaryHotel.id ?? primaryHotel.code);
+
+    return rooms.filter((room) => {
+      const hasHotelBinding = Boolean(room.hotelId || room.hotelCode || room.hotelName);
+      if (!hasHotelBinding) {
+        return Boolean(isPrimarySelected);
+      }
+      if (selectedHotel.id && room.hotelId) {
+        return room.hotelId === selectedHotel.id;
+      }
+      if (room.hotelCode) {
+        return room.hotelCode.toLowerCase() === selectedHotel.code.toLowerCase();
+      }
+      if (room.hotelName) {
+        return room.hotelName.toLowerCase() === selectedHotel.name.toLowerCase();
+      }
+      return false;
+    });
+  }, [rooms, hotels, selectedHotel]);
+
+  const floorOptions = useMemo(
+    () => buildFloorOptions(selectedHotel?.totalFloors),
+    [selectedHotel?.totalFloors],
+  );
 
   const filteredRooms = useMemo(
     () =>
-      filterRooms(rooms, {
+      filterRooms(hotelRooms, {
         search: searchQuery,
         category: categoryFilter,
         floor: floorFilter,
         status: statusFilter,
       }),
-    [rooms, searchQuery, categoryFilter, floorFilter, statusFilter],
+    [hotelRooms, searchQuery, categoryFilter, floorFilter, statusFilter],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / pageSize));
@@ -297,7 +381,7 @@ export function RoomInventoryClient({
       return;
     }
     const nowTs = formatTimestampNow();
-    setRooms((prev) =>
+    updateRooms((prev) =>
       prev.map((r) => {
         if (r.id !== room.id) return r;
         return {
@@ -345,7 +429,7 @@ export function RoomInventoryClient({
     const shouldSetMaintenance =
       blockForm.reason === "Maintenance" || blockForm.reason === "Renovation";
 
-    setRooms((prev) =>
+    updateRooms((prev) =>
       prev.map((r) => {
         if (r.id !== blockModalRoom.id) return r;
         const nextStatus: RoomStatus =
@@ -385,7 +469,7 @@ export function RoomInventoryClient({
     const nowTs = formatTimestampNow();
     const trimmedRemarks = releaseRemarks.trim();
 
-    setRooms((prev) =>
+    updateRooms((prev) =>
       prev.map((r) => {
         if (r.id !== roomId) return r;
         const updatedBlocks = r.blocks.map((b) =>
@@ -1007,28 +1091,59 @@ export function RoomInventoryClient({
         {/* Main Content */}
         <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
           {/* Page Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
-            <div className="flex flex-col gap-gutter-xs">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+            <div className="flex flex-col gap-gutter-xs min-w-0">
               <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                 Room Inventory
               </h1>
               <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                Master list of all {summary.total} physical rooms at V Convention by floor, category, and operational state.
+                Master list of all {hotelRooms.length} physical rooms at{" "}
+                {selectedHotel?.name ?? "V Convention"} by floor, category, and operational state.
               </p>
             </div>
-            <Link
-              href="/dashboard/add-room"
-              prefetch={false}
-              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
-              <span data-design-text-token="label-md" className="font-label text-label-md">
-                Add Room
-              </span>
-            </Link>
+            <div className="flex items-center gap-gutter-md shrink-0">
+              <select
+                aria-label="Select Hotel"
+                disabled={hotelsLoading}
+                value={selectedHotel ? selectedHotel.id ?? selectedHotel.code : ""}
+                onChange={(e) => {
+                  const nextKey = e.target.value;
+                  setSelectedHotelKey(nextKey);
+                  setFloorFilter("all");
+                  setPage(1);
+                  saveSelectedHotelKey(nextKey);
+                }}
+                className="h-10 pl-gutter-md pr-9 max-w-[260px] truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-60"
+              >
+                {hotels.map((hotel) => (
+                  <option key={hotel.id ?? hotel.code} value={hotel.id ?? hotel.code}>
+                    {hotel.name} ({hotel.code})
+                  </option>
+                ))}
+              </select>
+
+              <Link
+                href={
+                  selectedHotel
+                    ? `/dashboard/add-room?${new URLSearchParams(
+                        selectedHotel.id
+                          ? { hotelId: selectedHotel.id, hotelCode: selectedHotel.code }
+                          : { hotelCode: selectedHotel.code },
+                      ).toString()}`
+                    : "/dashboard/add-room"
+                }
+                prefetch={false}
+                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change whitespace-nowrap shrink-0"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="M12 5v14" />
+                </svg>
+                <span data-design-text-token="label-md" className="font-label text-label-md">
+                  Add Room
+                </span>
+              </Link>
+            </div>
           </div>
 
           {/* Room Inventory Table Card */}

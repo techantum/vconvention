@@ -4,18 +4,20 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  DEFAULT_FLOORS,
   FALLBACK_HOTELS,
   HOUSEKEEPING_STATUSES,
   ROOM_CATEGORIES,
   ROOM_STATUSES,
+  buildFloorOptions,
   canChangeRoomCategory,
   defaultHousekeepingStatus,
   getAllowedTargetStatuses,
   loadRoomInventory,
   saveRoomInventory,
+  saveSelectedHotelKey,
   setRoomInventoryFlashToast,
   validateRoomForm,
+  type FallbackHotelOption,
   type HousekeepingStatus,
   type RoomCategory,
   type RoomFormValues,
@@ -49,6 +51,8 @@ export function AddEditRoomClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryId = searchParams.get("id");
+  const queryHotelId = searchParams.get("hotelId");
+  const queryHotelCode = searchParams.get("hotelCode");
   const actorName = userName?.trim() || "Super Admin";
   const initials =
     actorName
@@ -79,6 +83,8 @@ export function AddEditRoomClient({
   const profileRef = useRef<HTMLDivElement>(null);
 
   const [rooms, setRooms] = useState<RoomRecord[]>(() => loadRoomInventory());
+  const [hotels, setHotels] = useState<FallbackHotelOption[]>([...FALLBACK_HOTELS]);
+  const [hotelsLoading, setHotelsLoading] = useState(true);
   const [mode, setMode] = useState<"edit" | "add">(
     fixedMode ?? (queryId ? "edit" : "add"),
   );
@@ -100,6 +106,7 @@ export function AddEditRoomClient({
       const found = initialList.find((r) => r.id === queryId);
       if (found) {
         return {
+          hotelId: found.hotelId,
           hotelCode: found.hotelCode ?? FALLBACK_HOTELS[0].code,
           hotelName: found.hotelName ?? FALLBACK_HOTELS[0].name,
           roomNumber: found.roomNumber,
@@ -128,6 +135,77 @@ export function AddEditRoomClient({
     };
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+    async function loadHotels() {
+      try {
+        const res = await fetch("/api/hotels?status=active", {
+          credentials: "same-origin",
+        });
+        const body = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: {
+            hotels?: Array<{
+              id: string;
+              code: string;
+              name: string;
+              totalFloors?: number | null;
+            }>;
+          };
+        } | null;
+
+        if (!active) return;
+        const fetched = body?.ok && Array.isArray(body.data?.hotels) ? body.data.hotels : [];
+        if (fetched.length > 0) {
+          const mapped: FallbackHotelOption[] = fetched.map((h) => ({
+            id: h.id,
+            code: h.code,
+            name: h.name,
+            totalFloors: h.totalFloors ?? null,
+          }));
+          setHotels(mapped);
+          setForm((prev) => {
+            const matched =
+              (fixedMode === "add"
+                ? mapped.find(
+                    (h) =>
+                      (queryHotelId && h.id === queryHotelId) ||
+                      (queryHotelCode &&
+                        h.code.toLowerCase() === queryHotelCode.toLowerCase()),
+                  )
+                : undefined) ??
+              mapped.find(
+                (h) =>
+                  (prev.hotelId && h.id === prev.hotelId) ||
+                  (prev.hotelCode && h.code === prev.hotelCode) ||
+                  (prev.hotelName && h.name === prev.hotelName),
+              ) ??
+              mapped[0];
+            const validFloors = buildFloorOptions(matched.totalFloors);
+            const nextFloor = validFloors.includes(prev.floor)
+              ? prev.floor
+              : validFloors[0];
+            return {
+              ...prev,
+              hotelId: matched.id,
+              hotelCode: matched.code,
+              hotelName: matched.name,
+              floor: nextFloor,
+            };
+          });
+        }
+      } catch {
+        // Fall back to FALLBACK_HOTELS
+      } finally {
+        if (active) setHotelsLoading(false);
+      }
+    }
+    void loadHotels();
+    return () => {
+      active = false;
+    };
+  }, [queryHotelId, queryHotelCode, fixedMode]);
 
   useEffect(() => {
     const loaded = loadRoomInventory();
@@ -172,13 +250,32 @@ export function AddEditRoomClient({
     return () => document.removeEventListener("click", handleOutsideClick);
   }, []);
 
-  const floorOptions = useMemo(() => {
-    const set = new Set<string>(DEFAULT_FLOORS);
-    for (const r of rooms) {
-      if (r.floor.trim()) set.add(r.floor.trim());
-    }
-    return Array.from(set);
-  }, [rooms]);
+  const selectedHotel = useMemo(
+    () =>
+      hotels.find(
+        (h) =>
+          (form.hotelId && h.id === form.hotelId) ||
+          (form.hotelCode && h.code === form.hotelCode) ||
+          (form.hotelName && h.name === form.hotelName),
+      ) ?? hotels[0],
+    [hotels, form.hotelId, form.hotelCode, form.hotelName],
+  );
+
+  const floorOptions = useMemo(
+    () => buildFloorOptions(selectedHotel?.totalFloors),
+    [selectedHotel?.totalFloors],
+  );
+
+  function handleSelectHotel(matched: FallbackHotelOption | undefined, fallback?: { code?: string; name?: string }) {
+    const nextFloors = buildFloorOptions(matched?.totalFloors);
+    setForm((f) => ({
+      ...f,
+      hotelId: matched?.id ?? f.hotelId,
+      hotelCode: matched?.code ?? fallback?.code ?? f.hotelCode,
+      hotelName: matched?.name ?? fallback?.name ?? f.hotelName,
+      floor: nextFloors.includes(f.floor) ? f.floor : nextFloors[0],
+    }));
+  }
 
   const allowedStatuses =
     mode === "edit" && editingRoom
@@ -188,11 +285,13 @@ export function AddEditRoomClient({
     mode === "edit" && editingRoom ? canChangeRoomCategory(editingRoom) : true;
 
   function switchToAddMode() {
+    const defaultHotel = hotels[0] ?? FALLBACK_HOTELS[0];
     setMode("add");
     setEditingRoomId(null);
     setForm({
-      hotelCode: FALLBACK_HOTELS[0].code,
-      hotelName: FALLBACK_HOTELS[0].name,
+      hotelId: defaultHotel.id,
+      hotelCode: defaultHotel.code,
+      hotelName: defaultHotel.name,
       roomNumber: "",
       category: "Standard",
       floor: "1st Floor",
@@ -206,6 +305,7 @@ export function AddEditRoomClient({
   }
 
   function switchToEditMode() {
+    const defaultHotel = hotels[0] ?? FALLBACK_HOTELS[0];
     const target =
       (queryId ? rooms.find((r) => r.id === queryId) : null) ??
       rooms.find((r) => r.roomNumber === "402") ??
@@ -214,8 +314,9 @@ export function AddEditRoomClient({
     setMode("edit");
     setEditingRoomId(target.id);
     setForm({
-      hotelCode: target.hotelCode ?? FALLBACK_HOTELS[0].code,
-      hotelName: target.hotelName ?? FALLBACK_HOTELS[0].name,
+      hotelId: target.hotelId ?? defaultHotel.id,
+      hotelCode: target.hotelCode ?? defaultHotel.code,
+      hotelName: target.hotelName ?? defaultHotel.name,
       roomNumber: target.roomNumber,
       category: target.category,
       floor: target.floor,
@@ -243,8 +344,31 @@ export function AddEditRoomClient({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (hotelsLoading) return;
+
+    const currentRooms = loadRoomInventory();
+    const resolvedHotel = selectedHotel ?? hotels[0] ?? FALLBACK_HOTELS[0];
+    const resolvedHotelId = form.hotelId ?? resolvedHotel.id;
+    const resolvedHotelCode = form.hotelCode ?? resolvedHotel.code;
+    const resolvedHotelName = form.hotelName ?? resolvedHotel.name;
+
     const targetEditId = mode === "edit" && editingRoom ? editingRoom.id : undefined;
-    const validationErrors = validateRoomForm(form, rooms, targetEditId);
+    const primaryHotel = hotels[0];
+    const isPrimaryHotel =
+      primaryHotel &&
+      (resolvedHotelId ?? resolvedHotelCode) === (primaryHotel.id ?? primaryHotel.code);
+
+    const sameHotelRooms = currentRooms.filter((r) => {
+      const hasHotelBinding = Boolean(r.hotelId || r.hotelCode || r.hotelName);
+      if (!hasHotelBinding) return Boolean(isPrimaryHotel);
+      if (resolvedHotelId && r.hotelId) return r.hotelId === resolvedHotelId;
+      if (r.hotelCode && resolvedHotelCode) {
+        return r.hotelCode.toLowerCase() === resolvedHotelCode.toLowerCase();
+      }
+      return false;
+    });
+
+    const validationErrors = validateRoomForm(form, sameHotelRooms, targetEditId);
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) return;
 
@@ -256,7 +380,7 @@ export function AddEditRoomClient({
 
     if (mode === "edit" && editingRoom) {
       const statusChanged = editingRoom.status !== form.status;
-      const updatedRooms = rooms.map((r) => {
+      const updatedRooms = currentRooms.map((r) => {
         if (r.id !== editingRoom.id) return r;
         const nextHistory = statusChanged
           ? [
@@ -275,8 +399,9 @@ export function AddEditRoomClient({
           : r.statusHistory;
         return {
           ...r,
-          hotelCode: form.hotelCode ?? FALLBACK_HOTELS[0].code,
-          hotelName: form.hotelName ?? FALLBACK_HOTELS[0].name,
+          hotelId: resolvedHotelId,
+          hotelCode: resolvedHotelCode,
+          hotelName: resolvedHotelName,
           roomNumber: trimmedNumber,
           category: form.category as RoomCategory,
           floor: trimmedFloor,
@@ -289,13 +414,15 @@ export function AddEditRoomClient({
         };
       });
       saveRoomInventory(updatedRooms);
+      saveSelectedHotelKey(resolvedHotelId ?? resolvedHotelCode);
       setRoomInventoryFlashToast(`Room ${trimmedNumber} updated successfully.`);
       router.push("/dashboard/room-inventory");
     } else {
       const newRoom: RoomRecord = {
         id: `room-${Date.now()}-${trimmedNumber}`,
-        hotelCode: form.hotelCode ?? FALLBACK_HOTELS[0].code,
-        hotelName: form.hotelName ?? FALLBACK_HOTELS[0].name,
+        hotelId: resolvedHotelId,
+        hotelCode: resolvedHotelCode,
+        hotelName: resolvedHotelName,
         roomNumber: trimmedNumber,
         category: form.category as RoomCategory,
         floor: trimmedFloor,
@@ -316,8 +443,9 @@ export function AddEditRoomClient({
           },
         ],
       };
-      const updatedRooms = [newRoom, ...rooms];
+      const updatedRooms = [newRoom, ...currentRooms];
       saveRoomInventory(updatedRooms);
+      saveSelectedHotelKey(resolvedHotelId ?? resolvedHotelCode);
       setRoomInventoryFlashToast(`Room ${trimmedNumber} added to inventory.`);
       router.push("/dashboard/room-inventory");
     }
@@ -931,23 +1059,26 @@ export function AddEditRoomClient({
                   </label>
                   <select
                     id="rm-hotel-name"
-                    value={form.hotelName ?? FALLBACK_HOTELS[0].name}
+                    disabled={hotelsLoading || mode === "edit"}
+                    value={form.hotelName ?? hotels[0]?.name ?? ""}
                     onChange={(e) => {
-                      const matched = FALLBACK_HOTELS.find((h) => h.name === e.target.value);
-                      setForm((f) => ({
-                        ...f,
-                        hotelName: e.target.value,
-                        hotelCode: matched ? matched.code : f.hotelCode,
-                      }));
+                      if (mode === "edit") return;
+                      const matched = hotels.find((h) => h.name === e.target.value);
+                      handleSelectHotel(matched, { name: e.target.value });
                     }}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-surface-muted disabled:text-on-surface-muted disabled:cursor-not-allowed"
                   >
-                    {FALLBACK_HOTELS.map((hotel) => (
-                      <option key={hotel.code} value={hotel.name}>
+                    {hotels.map((hotel) => (
+                      <option key={hotel.id ?? hotel.code} value={hotel.name}>
                         {hotel.name}
                       </option>
                     ))}
                   </select>
+                  {mode === "edit" ? (
+                    <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                      Hotel cannot be changed for an existing room.
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -956,23 +1087,26 @@ export function AddEditRoomClient({
                   </label>
                   <select
                     id="rm-hotel-code"
-                    value={form.hotelCode ?? FALLBACK_HOTELS[0].code}
+                    disabled={hotelsLoading || mode === "edit"}
+                    value={form.hotelCode ?? hotels[0]?.code ?? ""}
                     onChange={(e) => {
-                      const matched = FALLBACK_HOTELS.find((h) => h.code === e.target.value);
-                      setForm((f) => ({
-                        ...f,
-                        hotelCode: e.target.value,
-                        hotelName: matched ? matched.name : f.hotelName,
-                      }));
+                      if (mode === "edit") return;
+                      const matched = hotels.find((h) => h.code === e.target.value);
+                      handleSelectHotel(matched, { code: e.target.value });
                     }}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-surface-muted disabled:text-on-surface-muted disabled:cursor-not-allowed"
                   >
-                    {FALLBACK_HOTELS.map((hotel) => (
-                      <option key={hotel.code} value={hotel.code}>
+                    {hotels.map((hotel) => (
+                      <option key={hotel.id ?? hotel.code} value={hotel.code}>
                         {hotel.code}
                       </option>
                     ))}
                   </select>
+                  {mode === "edit" ? (
+                    <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                      Hotel code is locked after creation.
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -1168,7 +1302,8 @@ export function AddEditRoomClient({
               </Link>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                disabled={hotelsLoading}
+                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M20 6 9 17l-5-5" />

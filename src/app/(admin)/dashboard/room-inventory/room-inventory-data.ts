@@ -56,18 +56,46 @@ export type RoomStatusHistoryEntry = {
 };
 
 export type FallbackHotelOption = {
+  id?: string;
   code: string;
   name: string;
+  totalFloors?: number | null;
 };
 
 export const FALLBACK_HOTELS: readonly FallbackHotelOption[] = [
-  { code: "VCONV-HYD", name: "V Convention Main Property" },
-  { code: "VCONV-HER", name: "V Convention Heritage Wing" },
-  { code: "VCONV-GRD", name: "V Convention Grand Suites" },
+  { code: "VCONV-HYD", name: "V Convention Main Property", totalFloors: 4 },
+  { code: "VCONV-HER", name: "V Convention Heritage Wing", totalFloors: 3 },
+  { code: "VCONV-GRD", name: "V Convention Grand Suites", totalFloors: 6 },
 ] as const;
+
+export function formatOrdinalFloor(floorNumber: number): string {
+  const mod100 = floorNumber % 100;
+  if (mod100 >= 11 && mod100 <= 13) {
+    return `${floorNumber}th Floor`;
+  }
+  switch (floorNumber % 10) {
+    case 1:
+      return `${floorNumber}st Floor`;
+    case 2:
+      return `${floorNumber}nd Floor`;
+    case 3:
+      return `${floorNumber}rd Floor`;
+    default:
+      return `${floorNumber}th Floor`;
+  }
+}
+
+export function buildFloorOptions(totalFloors?: number | null): string[] {
+  if (typeof totalFloors === "number" && Number.isFinite(totalFloors) && totalFloors >= 1) {
+    const count = Math.min(Math.floor(totalFloors), 100);
+    return Array.from({ length: count }, (_, idx) => formatOrdinalFloor(idx + 1));
+  }
+  return [...DEFAULT_FLOORS];
+}
 
 export type RoomRecord = {
   id: string;
+  hotelId?: string;
   hotelCode?: string;
   hotelName?: string;
   roomNumber: string;
@@ -82,6 +110,7 @@ export type RoomRecord = {
 };
 
 export type RoomFormValues = {
+  hotelId?: string;
   hotelCode?: string;
   hotelName?: string;
   roomNumber: string;
@@ -496,6 +525,25 @@ export const INITIAL_ROOM_INVENTORY: RoomRecord[] = createInitialRooms();
 
 const STORAGE_KEY = "vconvention.roomInventory.v2";
 const FLASH_TOAST_KEY = "vconvention.roomInventory.flashToast";
+const SELECTED_HOTEL_KEY = "vconvention.roomInventory.selectedHotel";
+
+export function loadSelectedHotelKey(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(SELECTED_HOTEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveSelectedHotelKey(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(SELECTED_HOTEL_KEY, key);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadRoomInventory(): RoomRecord[] {
   if (typeof window === "undefined") return INITIAL_ROOM_INVENTORY;
