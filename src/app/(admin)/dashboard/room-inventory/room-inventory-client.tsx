@@ -1017,7 +1017,7 @@ export function RoomInventoryClient({
               </p>
             </div>
             <Link
-              href="/dashboard/add-edit-room"
+              href="/dashboard/add-room"
               prefetch={false}
               className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
             >
@@ -1239,7 +1239,7 @@ export function RoomInventoryClient({
                                 View
                               </button>
                               <Link
-                                href={`/dashboard/add-edit-room?id=${encodeURIComponent(room.id)}`}
+                                href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
                                 prefetch={false}
                                 className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
                               >
@@ -1495,7 +1495,7 @@ export function RoomInventoryClient({
 
             <div className="px-gutter-xl py-gutter-md border-t border-border flex items-center justify-end gap-gutter-md shrink-0">
               <Link
-                href={`/dashboard/add-edit-room?id=${encodeURIComponent(detailsRoom.id)}`}
+                href={`/dashboard/edit-room?id=${encodeURIComponent(detailsRoom.id)}`}
                 prefetch={false}
                 className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
               >

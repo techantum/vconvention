@@ -55,8 +55,21 @@ export type RoomStatusHistoryEntry = {
   changedAt: string;
 };
 
+export type FallbackHotelOption = {
+  code: string;
+  name: string;
+};
+
+export const FALLBACK_HOTELS: readonly FallbackHotelOption[] = [
+  { code: "VCONV-HYD", name: "V Convention Main Property" },
+  { code: "VCONV-HER", name: "V Convention Heritage Wing" },
+  { code: "VCONV-GRD", name: "V Convention Grand Suites" },
+] as const;
+
 export type RoomRecord = {
   id: string;
+  hotelCode?: string;
+  hotelName?: string;
   roomNumber: string;
   category: RoomCategory;
   floor: string;
@@ -69,6 +82,8 @@ export type RoomRecord = {
 };
 
 export type RoomFormValues = {
+  hotelCode?: string;
+  hotelName?: string;
   roomNumber: string;
   category: RoomCategory | "";
   floor: string;

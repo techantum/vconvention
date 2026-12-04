@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_FLOORS,
+  FALLBACK_HOTELS,
   HOUSEKEEPING_STATUSES,
   ROOM_CATEGORIES,
   ROOM_STATUSES,
@@ -26,6 +27,7 @@ type AddEditRoomClientProps = {
   companyName: string;
   logoUrl: string | null;
   userName?: string | null;
+  fixedMode?: "add" | "edit";
 };
 
 function formatTimestampNow(): string {
@@ -42,6 +44,7 @@ export function AddEditRoomClient({
   companyName,
   logoUrl,
   userName,
+  fixedMode,
 }: AddEditRoomClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -76,8 +79,12 @@ export function AddEditRoomClient({
   const profileRef = useRef<HTMLDivElement>(null);
 
   const [rooms, setRooms] = useState<RoomRecord[]>(() => loadRoomInventory());
-  const [mode, setMode] = useState<"edit" | "add">(queryId ? "edit" : "add");
-  const [editingRoomId, setEditingRoomId] = useState<string | null>(queryId);
+  const [mode, setMode] = useState<"edit" | "add">(
+    fixedMode ?? (queryId ? "edit" : "add"),
+  );
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(
+    fixedMode === "add" ? null : queryId,
+  );
 
   const editingRoom = useMemo(() => {
     if (mode !== "edit") return null;
@@ -93,6 +100,8 @@ export function AddEditRoomClient({
       const found = initialList.find((r) => r.id === queryId);
       if (found) {
         return {
+          hotelCode: found.hotelCode ?? FALLBACK_HOTELS[0].code,
+          hotelName: found.hotelName ?? FALLBACK_HOTELS[0].name,
           roomNumber: found.roomNumber,
           category: found.category,
           floor: found.floor,
@@ -106,6 +115,8 @@ export function AddEditRoomClient({
       }
     }
     return {
+      hotelCode: FALLBACK_HOTELS[0].code,
+      hotelName: FALLBACK_HOTELS[0].name,
       roomNumber: "",
       category: "Standard",
       floor: "1st Floor",
@@ -121,25 +132,34 @@ export function AddEditRoomClient({
   useEffect(() => {
     const loaded = loadRoomInventory();
     setRooms(loaded);
-    if (queryId) {
-      const found = loaded.find((r) => r.id === queryId);
-      if (found) {
-        setMode("edit");
-        setEditingRoomId(found.id);
-        setForm({
-          roomNumber: found.roomNumber,
-          category: found.category,
-          floor: found.floor,
-          location: found.location,
-          description: found.description,
-          status: found.status,
-          housekeepingStatus:
-            found.housekeepingStatus ?? defaultHousekeepingStatus(found.status),
-          statusReason: "",
-        });
-      }
+    if (fixedMode === "add") {
+      setMode("add");
+      setEditingRoomId(null);
+      return;
     }
-  }, [queryId]);
+    const target = queryId
+      ? loaded.find((r) => r.id === queryId)
+      : fixedMode === "edit"
+        ? loaded[0]
+        : undefined;
+    if (target) {
+      setMode("edit");
+      setEditingRoomId(target.id);
+      setForm({
+        hotelCode: target.hotelCode ?? FALLBACK_HOTELS[0].code,
+        hotelName: target.hotelName ?? FALLBACK_HOTELS[0].name,
+        roomNumber: target.roomNumber,
+        category: target.category,
+        floor: target.floor,
+        location: target.location,
+        description: target.description,
+        status: target.status,
+        housekeepingStatus:
+          target.housekeepingStatus ?? defaultHousekeepingStatus(target.status),
+        statusReason: "",
+      });
+    }
+  }, [queryId, fixedMode]);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -171,6 +191,8 @@ export function AddEditRoomClient({
     setMode("add");
     setEditingRoomId(null);
     setForm({
+      hotelCode: FALLBACK_HOTELS[0].code,
+      hotelName: FALLBACK_HOTELS[0].name,
       roomNumber: "",
       category: "Standard",
       floor: "1st Floor",
@@ -192,6 +214,8 @@ export function AddEditRoomClient({
     setMode("edit");
     setEditingRoomId(target.id);
     setForm({
+      hotelCode: target.hotelCode ?? FALLBACK_HOTELS[0].code,
+      hotelName: target.hotelName ?? FALLBACK_HOTELS[0].name,
       roomNumber: target.roomNumber,
       category: target.category,
       floor: target.floor,
@@ -251,6 +275,8 @@ export function AddEditRoomClient({
           : r.statusHistory;
         return {
           ...r,
+          hotelCode: form.hotelCode ?? FALLBACK_HOTELS[0].code,
+          hotelName: form.hotelName ?? FALLBACK_HOTELS[0].name,
           roomNumber: trimmedNumber,
           category: form.category as RoomCategory,
           floor: trimmedFloor,
@@ -268,6 +294,8 @@ export function AddEditRoomClient({
     } else {
       const newRoom: RoomRecord = {
         id: `room-${Date.now()}-${trimmedNumber}`,
+        hotelCode: form.hotelCode ?? FALLBACK_HOTELS[0].code,
+        hotelName: form.hotelName ?? FALLBACK_HOTELS[0].name,
         roomNumber: trimmedNumber,
         category: form.category as RoomCategory,
         floor: trimmedFloor,
@@ -822,39 +850,49 @@ export function AddEditRoomClient({
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
               <div className="flex flex-col gap-gutter-xs">
                 <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
-                  Add / Edit Room
+                  {fixedMode === "add"
+                    ? "Add Room"
+                    : fixedMode === "edit"
+                      ? editingRoom
+                        ? `Edit Room ${editingRoom.roomNumber}`
+                        : "Edit Room"
+                      : "Add / Edit Room"}
                 </h1>
                 <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                  Register a physical room unit, assign its floor, wing, and operational status for V Convention.
+                  {fixedMode === "edit"
+                    ? "Update physical room details, housekeeping status, and operational status for V Convention."
+                    : "Register a physical room unit, assign its floor, wing, and operational status for V Convention."}
                 </p>
               </div>
 
-              <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
-                <button
-                  type="button"
-                  onClick={switchToEditMode}
-                  className={
-                    mode === "edit"
-                      ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                      : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-                  }
-                >
-                  <span data-design-text-token="label-md">
-                    {editingRoom ? `Edit: Room ${editingRoom.roomNumber}` : "Edit Room"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={switchToAddMode}
-                  className={
-                    mode === "add"
-                      ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                      : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-                  }
-                >
-                  <span data-design-text-token="label-md">Add New Room</span>
-                </button>
-              </div>
+              {!fixedMode ? (
+                <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
+                  <button
+                    type="button"
+                    onClick={switchToEditMode}
+                    className={
+                      mode === "edit"
+                        ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                        : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                    }
+                  >
+                    <span data-design-text-token="label-md">
+                      {editingRoom ? `Edit: Room ${editingRoom.roomNumber}` : "Edit Room"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={switchToAddMode}
+                    className={
+                      mode === "add"
+                        ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                        : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                    }
+                  >
+                    <span data-design-text-token="label-md">Add New Room</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -887,6 +925,56 @@ export function AddEditRoomClient({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="rm-hotel-name" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Hotel Name
+                  </label>
+                  <select
+                    id="rm-hotel-name"
+                    value={form.hotelName ?? FALLBACK_HOTELS[0].name}
+                    onChange={(e) => {
+                      const matched = FALLBACK_HOTELS.find((h) => h.name === e.target.value);
+                      setForm((f) => ({
+                        ...f,
+                        hotelName: e.target.value,
+                        hotelCode: matched ? matched.code : f.hotelCode,
+                      }));
+                    }}
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  >
+                    {FALLBACK_HOTELS.map((hotel) => (
+                      <option key={hotel.code} value={hotel.name}>
+                        {hotel.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="rm-hotel-code" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Hotel Code
+                  </label>
+                  <select
+                    id="rm-hotel-code"
+                    value={form.hotelCode ?? FALLBACK_HOTELS[0].code}
+                    onChange={(e) => {
+                      const matched = FALLBACK_HOTELS.find((h) => h.code === e.target.value);
+                      setForm((f) => ({
+                        ...f,
+                        hotelCode: e.target.value,
+                        hotelName: matched ? matched.name : f.hotelName,
+                      }));
+                    }}
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  >
+                    {FALLBACK_HOTELS.map((hotel) => (
+                      <option key={hotel.code} value={hotel.code}>
+                        {hotel.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rm-num" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
                     Room Number <span className="text-error">*</span>
