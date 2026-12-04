@@ -93,3 +93,24 @@
 @utility duration-surface-enter {
   transition-duration: 180ms;
 }
+
+input[type="color"].vc-color-picker {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 3px;
+  cursor: pointer;
+}
+
+input[type="color"].vc-color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input[type="color"].vc-color-picker::-webkit-color-swatch {
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 6px;
+}
+
+input[type="color"].vc-color-picker::-moz-color-swatch {
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 6px;
+}
