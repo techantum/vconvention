@@ -1,0 +1,287 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Add / Edit Property — VCONVENTION Super Admin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3b489369ca1a6800===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#4F46E5',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#4338CA',
+        'primary-container': '#F2EFFF',
+        'on-primary-container': '#3323CC',
+        'surface': '#F8FAFC',
+        'on-surface': '#0F172A',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F172A',
+        'surface-muted': '#F1F5F9',
+        'on-surface-muted': '#627188',
+        'border': '#E2E8F0',
+        'success': '#10B981',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#006C49',
+        'warning': '#F59E0B',
+        'warning-container': '#FFEEDE',
+        'on-warning-container': '#855300',
+        'error': '#EF4444',
+        'error-container': '#FFEDEB',
+        'on-error-container': '#B91A24',
+        'info': '#3B82F6',
+        'info-container': '#EDF0FF',
+        'on-info-container': '#004395',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'control': '10px',
+        'md': '12px',
+        'card': '14px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'kpi': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'section': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'supporting': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'kpi-value': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'page-title': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'section-heading': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'card-title': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'supporting-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-screen flex bg-surface">
+    <aside class="w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col">
+      <div class="h-16 px-gutter-xl flex items-center border-b border-border shrink-0">
+        <a href="/dashboard" class="flex items-center gap-gutter-sm rounded-sm">
+          <span data-design-text-token="section-heading" class="font-section text-section-heading tracking-tight text-on-surface">VCONVENTION</span>
+        </a>
+      </div>
+      <nav aria-label="Main Navigation" class="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs"></nav>
+    </aside>
+
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-end gap-gutter-md sticky top-0 z-20">
+        <button id="notification-btn" type="button" aria-label="Notifications" class="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface">
+          <i data-lucide="bell" class="w-5 h-5" aria-hidden="true"></i>
+          <span class="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-supporting text-[10px] font-medium leading-none">4</span>
+        </button>
+        <button id="profile-btn" type="button" aria-label="User profile menu" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border">
+          <span data-design-text-token="label-md" class="font-label text-label-md">SA</span>
+        </button>
+      </header>
+
+      <main class="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-5xl">
+        <div class="flex flex-col gap-gutter-md">
+          <a href="/dashboard/hotels-organisations" class="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit">
+            <i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Back to Hotels / Organisations</span>
+          </a>
+          <div class="flex flex-col gap-gutter-xs">
+            <h1 id="property-page-title" data-design-text-token="page-title" class="font-title text-page-title text-on-surface">Add Property</h1>
+            <p id="property-page-subtitle" data-design-text-token="body-md" class="font-body text-body-md text-on-surface-muted">Register a hotel or organisation property and configure its status and contact details.</p>
+          </div>
+        </div>
+
+        <form id="property-form" class="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl">
+          <input id="property-id" type="hidden" value="">
+
+          <section class="flex flex-col gap-gutter-lg">
+            <div class="pb-gutter-md border-b border-border flex items-center justify-between">
+              <div>
+                <h2 data-design-text-token="section-heading" class="font-section text-section-heading text-on-surface">Property Details</h2>
+                <p data-design-text-token="supporting-sm" class="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">Identity, contact information, location, and operational status.</p>
+              </div>
+              <span id="property-status-pill" class="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">Active</span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+              <div class="flex flex-col gap-1.5">
+                <label for="property-name" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Property Name *</label>
+                <input id="property-name" name="name" type="text" required minlength="2" maxlength="120" placeholder="Enter property name" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="property-code" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Property Code *</label>
+                <input id="property-code" name="code" type="text" required minlength="2" maxlength="32" placeholder="Enter property code" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md uppercase focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="property-email" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Email *</label>
+                <input id="property-email" name="email" type="email" required maxlength="160" placeholder="Enter property email" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="property-phone" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Phone</label>
+                <input id="property-phone" name="phone" type="tel" maxlength="40" placeholder="Enter phone number" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+              <div class="flex flex-col gap-1.5 md:col-span-2">
+                <label for="property-address" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Address / Location</label>
+                <input id="property-address" name="address" type="text" maxlength="300" placeholder="Enter property address" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label for="property-status" data-design-text-token="label-md" class="font-label text-label-md text-on-surface">Status</label>
+                <select id="property-status" name="status" class="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20">
+                  <option value="active">Active</option>
+                  <option value="inactive">Disabled</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <p id="property-form-error" hidden role="alert" class="rounded-control bg-error-container px-gutter-md py-gutter-sm font-supporting text-supporting-sm text-on-error-container"></p>
+
+          <div class="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
+            <a href="/dashboard/hotels-organisations" class="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md">Cancel</a>
+            <button id="property-form-submit" type="submit" class="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60">Create Property</button>
+          </div>
+        </form>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.lucide) window.lucide.createIcons();
+
+      var params = new URLSearchParams(window.location.search);
+      var hotelId = params.get('id');
+      var titleEl = document.getElementById('property-page-title');
+      var subtitleEl = document.getElementById('property-page-subtitle');
+      var submitBtn = document.getElementById('property-form-submit');
+      var form = document.getElementById('property-form');
+      var formError = document.getElementById('property-form-error');
+      var statusPill = document.getElementById('property-status-pill');
+
+      var idInput = document.getElementById('property-id');
+      var nameInput = document.getElementById('property-name');
+      var codeInput = document.getElementById('property-code');
+      var emailInput = document.getElementById('property-email');
+      var phoneInput = document.getElementById('property-phone');
+      var addressInput = document.getElementById('property-address');
+      var statusInput = document.getElementById('property-status');
+
+      function updateStatusPill(status) {
+        if (!statusPill) return;
+        var isActive = status === 'active';
+        statusPill.textContent = isActive ? 'Active' : 'Disabled';
+        statusPill.className = isActive
+          ? 'inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm'
+          : 'inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm';
+      }
+
+      if (statusInput) {
+        statusInput.addEventListener('change', function () {
+          updateStatusPill(statusInput.value);
+        });
+      }
+
+      async function loadProperty(id) {
+        try {
+          var res = await fetch('/api/hotels/' + encodeURIComponent(id), { credentials: 'same-origin' });
+          var body = await res.json();
+          if (!res.ok || !body.ok || !body.data || !body.data.hotel) {
+            throw new Error((body.error && body.error.message) || 'Failed to load property.');
+          }
+          var hotel = body.data.hotel;
+          idInput.value = hotel.id;
+          nameInput.value = hotel.name || '';
+          codeInput.value = hotel.code || '';
+          emailInput.value = hotel.email || '';
+          phoneInput.value = hotel.phone || '';
+          addressInput.value = hotel.address || '';
+          statusInput.value = hotel.status || 'active';
+          updateStatusPill(statusInput.value);
+        } catch (err) {
+          formError.textContent = err.message || 'Failed to load property.';
+          formError.hidden = false;
+        }
+      }
+
+      if (hotelId) {
+        titleEl.textContent = 'Edit Property';
+        subtitleEl.textContent = 'Update property profile, contact details, and operational status.';
+        submitBtn.textContent = 'Update Property';
+        loadProperty(hotelId);
+      }
+
+      if (form) {
+        form.addEventListener('submit', async function (event) {
+          event.preventDefault();
+          formError.hidden = true;
+          formError.textContent = '';
+
+          var editingId = idInput.value.trim() || (hotelId || '').trim();
+          var payload = {
+            name: nameInput.value.trim(),
+            code: codeInput.value.trim().toUpperCase(),
+            email: emailInput.value.trim(),
+            phone: phoneInput.value.trim() || null,
+            address: addressInput.value.trim() || null,
+            status: statusInput.value,
+          };
+
+          submitBtn.disabled = true;
+          try {
+            var url = editingId ? '/api/hotels/' + encodeURIComponent(editingId) : '/api/hotels';
+            var method = editingId ? 'PATCH' : 'POST';
+            var res = await fetch(url, {
+              method: method,
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            var body = await res.json();
+            if (!res.ok || !body.ok) {
+              throw new Error((body.error && body.error.message) || 'Failed to save property.');
+            }
+            window.location.assign('/dashboard/hotels-organisations');
+          } catch (err) {
+            formError.textContent = err.message || 'Failed to save property.';
+            formError.hidden = false;
+          } finally {
+            submitBtn.disabled = false;
+          }
+        });
+      }
+    });
+  </script>
+
+</body></html>
