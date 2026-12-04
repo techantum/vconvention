@@ -1,6 +1,6 @@
 # VCONVENTION
 
-Hotel room booking and management platform. This repository is the application foundation: Next.js, PostgreSQL, authentication, and hotel-scoped authorization. Business modules and the approved Google Stitch screens are not implemented yet.
+Hotel room booking and management platform. This repository includes the Next.js/PostgreSQL foundation, authentication, hotel-scoped authorization, and working user and access management. Other business modules and their approved Google Stitch screens are not implemented yet.
 
 Prisma is not used. PostgreSQL access goes through Drizzle ORM so the Better Auth adapter, migrations, and application queries share one schema.
 
@@ -65,16 +65,17 @@ npm run db:up
 ```
 
 Point `DATABASE_URL` at the local credentials in `docker-compose.yml`, then migrate and seed as usual. Data is stored in the named volume `vconvention_pg_data`. Stop the container with `npm run db:down`. That command does not delete the volume.
+
 ## Environment variables
 
-| Variable | Scope | Purpose |
-| --- | --- | --- |
-| `DATABASE_URL` | Server | PostgreSQL connection string |
-| `BETTER_AUTH_SECRET` | Server | Session and encryption secret |
-| `BETTER_AUTH_URL` | Server | Public application origin, such as `http://localhost:3000` |
-| `NEXT_PUBLIC_APP_NAME` | Public | Application name |
-| `BOOTSTRAP_ADMIN_EMAIL` | Server | Development Super Admin email |
-| `BOOTSTRAP_ADMIN_PASSWORD` | Server | Development Super Admin password |
+| Variable                   | Scope  | Purpose                                                    |
+| -------------------------- | ------ | ---------------------------------------------------------- |
+| `DATABASE_URL`             | Server | PostgreSQL connection string                               |
+| `BETTER_AUTH_SECRET`       | Server | Session and encryption secret                              |
+| `BETTER_AUTH_URL`          | Server | Public application origin, such as `http://localhost:3000` |
+| `NEXT_PUBLIC_APP_NAME`     | Public | Application name                                           |
+| `BOOTSTRAP_ADMIN_EMAIL`    | Server | Development Super Admin email                              |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Server | Development Super Admin password                           |
 
 Only `NEXT_PUBLIC_APP_NAME` is exposed to the browser.
 
@@ -149,23 +150,33 @@ The seed uses Better Auth's password hasher and internal account API. It does no
 
 ## API endpoints
 
-| Method | Path | Access |
-| --- | --- | --- |
-| GET, POST | `/api/auth/*` | Better Auth handler |
-| GET | `/api/health` | Public. Reports application and database status without connection details |
-| GET | `/api/me` | Signed-in active user. Returns profile, roles, and permission keys |
-| GET | `/api/hotels` | Signed-in active user. Optional `status=active` or `status=inactive`. Returns only hotels that user may view |
+| Method     | Path                            | Access                                                                                                       |
+| ---------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| GET, POST  | `/api/auth/*`                   | Better Auth handler                                                                                          |
+| GET        | `/api/health`                   | Public. Reports application and database status without connection details                                   |
+| GET        | `/api/me`                       | Signed-in active user. Returns profile, roles, and permission keys                                           |
+| GET        | `/api/hotels`                   | Signed-in active user. Optional `status=active` or `status=inactive`. Returns only hotels that user may view |
+| GET, POST  | `/api/users`                    | Global `users.view` or `users.create`; lists users or creates an invitation                                  |
+| GET, PATCH | `/api/users/:userId`            | Global `users.view` or `users.update`; reads or updates user profile, role, hotel scope, and status          |
+| POST       | `/api/users/:userId/invitation` | Global `users.update`; rotates a pending invitation link                                                     |
+| GET, POST  | `/api/roles`                    | Global `roles.view` or `roles.create`; lists roles or creates a custom role                                  |
+| PATCH      | `/api/roles/:roleId`            | Global `roles.update`; edits or deactivates custom roles                                                     |
+| GET        | `/api/permissions`              | Global `roles.view`; returns the permission catalog                                                          |
+| POST       | `/api/invitations/accept`       | Public one-time invitation acceptance; sets the user's password                                              |
 
 Authorization is enforced in the hotel service. A Super Admin assignment with no hotel id can view every hotel. Any other assignment can view only its own hotel, and only when that role includes `hotels.view`.
+
+User and role management screens are available at `/dashboard/all-users` and `/dashboard/roles-permissions`. Only users with the corresponding global permission can load the management data. Staff invitations create a seven-day, one-use setup link; copy and share it with the invitee manually. Its token is carried in the URL fragment (not sent to the server in the page request), stored as a SHA-256 digest, and never written to audit logs. Pending invitations can be resent, which invalidates the previous link. Until an invitee sets a password, their account remains `invited` and cannot sign in or be activated by an administrator. Suspending an account revokes its active sessions. System roles cannot be edited, custom roles cannot be deactivated while assigned, and the final active Super Admin cannot be suspended or reassigned.
 
 ## Folder structure
 
 ```text
 src/
   app/
-    (auth)/login/          temporary sign-in page
+    (auth)/login/          sign-in page
+    (auth)/accept-invitation/ one-time account setup
     (admin)/dashboard/     protected placeholder
-    api/auth, health, me, hotels
+    api/auth, health, me, hotels, users, roles, permissions, invitations
   components/ui/           reserved for future Stitch components
   config/env.ts            server environment validation
   lib/auth, db, permissions, validations, utils
@@ -176,7 +187,7 @@ drizzle/                   generated SQL migrations
 public/images, public/icons
 ```
 
-Business rules stay in `src/server` and `src/lib`. Pages stay thin so the Stitch screens can replace them without moving database or permission code.
+Business rules stay in `src/server` and `src/lib`. User and access management uses the approved Stitch screens; other pages remain placeholders until their modules are implemented.
 
 ## Google Stitch
 

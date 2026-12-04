@@ -1,0 +1,26 @@
+import { requireSession } from "@/lib/auth/session";
+import { apiSuccess, parseJsonBody, toErrorResponse } from "@/lib/utils/api";
+import {
+  inviteManagedUser,
+  listManagedUsers,
+  requireGlobalManagementPermission,
+} from "@/server/services/management-service";
+
+export async function GET(request: Request) {
+  try {
+    const session = await requireSession(request.headers);
+    await requireGlobalManagementPermission(session.user.id, "users.view");
+    return apiSuccess({ users: await listManagedUsers() });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const session = await requireSession(request.headers);
+    return apiSuccess(await inviteManagedUser(session.user.id, await parseJsonBody(request)), 201);
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}

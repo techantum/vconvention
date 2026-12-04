@@ -3,6 +3,8 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
 import { requireSession } from "@/lib/auth/session";
+import { AppError } from "@/lib/utils/api";
+import { requireGlobalManagementPermission } from "@/server/services/management-service";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 
 const pageRoot = path.join(process.cwd(), "src/stitch-pages");
@@ -169,8 +171,9 @@ function injectBranding(html: string, branding: Awaited<ReturnType<typeof getBra
 }
 
 export async function GET(request: Request, context: { params: Promise<{ slug?: string[] }> }) {
+  let session: Awaited<ReturnType<typeof requireSession>>;
   try {
-    await requireSession(request.headers);
+    session = await requireSession(request.headers);
   } catch {
     return NextResponse.redirect(new URL("/login", request.url));
   }
@@ -183,6 +186,23 @@ export async function GET(request: Request, context: { params: Promise<{ slug?: 
   const key = slug?.[0] ?? "super-admin-dashboard";
   if (!/^[a-z0-9-]+$/.test(key)) {
     return new NextResponse("Not found", { status: 404 });
+  }
+
+  const requiredPermission =
+    key === "all-users" || key === "add-edit-user"
+      ? "users.view"
+      : key === "roles-permissions" || key === "add-edit-role-and-permissions"
+        ? "roles.view"
+        : null;
+  if (requiredPermission) {
+    try {
+      await requireGlobalManagementPermission(session.user.id, requiredPermission);
+    } catch (error) {
+      if (error instanceof AppError) {
+        return new NextResponse(error.message, { status: error.status });
+      }
+      throw error;
+    }
   }
 
   try {

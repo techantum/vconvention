@@ -57,6 +57,7 @@ export const roles = pgTable(
     description: text("description"),
     kind: roleKind("kind").notNull(),
     isGlobal: boolean("is_global").default(false).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
