@@ -18,6 +18,26 @@ export type BrandingTheme = {
   h6Size: string;
 };
 
+export const DEFAULT_BRANDING_THEME: BrandingTheme = {
+  companyName: "VCONVENTION",
+  logoUrl: null,
+  faviconUrl: null,
+  primaryButtonColor: "#4F46E5",
+  primaryButtonTextColor: "#FFFFFF",
+  secondaryButtonColor: "#FFFFFF",
+  secondaryButtonTextColor: "#0F172A",
+  activeStatusColor: "#10B981",
+  hoverColor: "#4338CA",
+  fontFamily: "Inter",
+  paragraphSize: "14px",
+  h1Size: "26px",
+  h2Size: "22px",
+  h3Size: "18px",
+  h4Size: "16px",
+  h5Size: "14px",
+  h6Size: "12px",
+};
+
 export function brandingThemeCss(theme: BrandingTheme) {
   const family = theme.fontFamily.includes(" ")
     ? `"${theme.fontFamily}", sans-serif`
