@@ -1,4 +1,4 @@
-import { ReservationPageInteractions } from "../reservation-page-interactions";
+import { Suspense } from "react";
 import { ReservationPageShell } from "../reservation-page-shell";
 import { AddEditReservationContent } from "./page-content";
 
@@ -7,9 +7,9 @@ export const instant = false;
 export default function AddEditReservationPage() {
   return (
     <ReservationPageShell activeHref="/dashboard/all-reservations">
-      <ReservationPageInteractions>
+      <Suspense fallback={null}>
         <AddEditReservationContent />
-      </ReservationPageInteractions>
+      </Suspense>
     </ReservationPageShell>
   );
 }
