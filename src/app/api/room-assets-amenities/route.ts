@@ -6,6 +6,7 @@ import { dropdownOptions, roomAssetsAmenities } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
 
 const createItemSchema = z.object({
+  hotelId: z.uuid("Select a hotel.").optional().nullable(),
   itemTypeId: z.uuid("Select an item type."),
   kind: z.enum(["Asset", "Amenity"]).optional(),
   name: z.string().trim().min(1, "Item name is required.").max(120),
@@ -23,10 +24,21 @@ const createItemSchema = z.object({
 export async function GET(request: Request) {
   try {
     await requireSession(request.headers);
-    const items = await db
-      .select()
-      .from(roomAssetsAmenities)
-      .orderBy(asc(roomAssetsAmenities.name));
+    const url = new URL(request.url);
+    const hotelIdParam = url.searchParams.get("hotelId");
+    const hotelId =
+      hotelIdParam && hotelIdParam !== "all" ? z.uuid().parse(hotelIdParam) : undefined;
+
+    const items = hotelId
+      ? await db
+          .select()
+          .from(roomAssetsAmenities)
+          .where(eq(roomAssetsAmenities.hotelId, hotelId))
+          .orderBy(asc(roomAssetsAmenities.name))
+      : await db
+          .select()
+          .from(roomAssetsAmenities)
+          .orderBy(asc(roomAssetsAmenities.name));
 
     return apiSuccess({ items });
   } catch (error) {
@@ -54,6 +66,7 @@ export async function POST(request: Request) {
     const [created] = await db
       .insert(roomAssetsAmenities)
       .values({
+        hotelId: body.hotelId ?? null,
         itemTypeId: option.id,
         itemTypeLabel: option.label,
         kind,

@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 type PaginationProps = {
   page: number;
   pageSize: number;
@@ -49,6 +51,7 @@ export function Pagination({
   const startItem = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const endItem = Math.min(safePage * pageSize, totalItems);
   const pageNumbers = buildPageNumbers(safePage, totalPages);
+  const [rowsDropdownOpen, setRowsDropdownOpen] = useState(false);
 
   return (
     <nav
@@ -67,18 +70,48 @@ export function Pagination({
         {onPageSizeChange ? (
           <label className="inline-flex items-center gap-gutter-sm font-supporting text-supporting-sm text-on-surface-muted">
             <span>Rows:</span>
-            <select
-              aria-label="Rows per page"
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="h-8 pl-2.5 pr-7 rounded-control bg-surface-card text-on-surface border border-border font-supporting text-supporting-sm focus:outline-none focus:border-primary cursor-pointer"
-            >
-              {pageSizeOptions.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+            <span className="relative inline-flex items-center">
+              <select
+                aria-label="Rows per page"
+                aria-expanded={rowsDropdownOpen}
+                value={pageSize}
+                onMouseDown={() => setRowsDropdownOpen((prev) => !prev)}
+                onKeyDown={(e) => {
+                  if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
+                    setRowsDropdownOpen(true);
+                  } else if (e.key === "Escape" || e.key === "Tab") {
+                    setRowsDropdownOpen(false);
+                  }
+                }}
+                onChange={(e) => {
+                  setRowsDropdownOpen(false);
+                  onPageSizeChange(Number(e.target.value));
+                }}
+                onBlur={() => setRowsDropdownOpen(false)}
+                style={{ backgroundImage: "none" }}
+                className="appearance-none h-8 pl-2.5 pr-7 rounded-control bg-surface-card text-on-surface border border-border font-supporting text-supporting-sm focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+              >
+                {pageSizeOptions.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+              <svg
+                className={`w-3.5 h-3.5 text-on-surface-muted pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
+                  rowsDropdownOpen ? "rotate-180" : ""
+                }`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
           </label>
         ) : null}
       </div>

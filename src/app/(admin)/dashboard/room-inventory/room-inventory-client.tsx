@@ -28,6 +28,7 @@ import {
   type FallbackHotelOption,
   type HousekeepingStatus,
   type RoomBlockFormValues,
+  type AssignedRoomAssetAmenity,
   type RoomBlockRecord,
   type RoomRecord,
   type RoomStatus,
@@ -88,6 +89,68 @@ function getHousekeepingBadgeClasses(status: HousekeepingStatus): string {
     case "Under Maintenance":
       return "bg-error-container text-on-error-container";
   }
+}
+
+function AlignedSelect({
+  id,
+  ariaLabel,
+  value,
+  disabled,
+  onChange,
+  selectClassName = "w-full sm:w-auto",
+  wrapperClassName = "relative inline-flex items-center",
+  children,
+}: {
+  id?: string;
+  ariaLabel?: string;
+  value: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  selectClassName?: string;
+  wrapperClassName?: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className={wrapperClassName}>
+      <select
+        id={id}
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        value={value}
+        disabled={disabled}
+        onMouseDown={() => setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpen(true);
+          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
+        }}
+        onChange={(e) => {
+          setOpen(false);
+          onChange(e.target.value);
+        }}
+        onBlur={() => setOpen(false)}
+        style={{ backgroundImage: "none" }}
+        className={`appearance-none h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${selectClassName}`}
+      >
+        {children}
+      </select>
+      <svg
+        className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
+          open ? "rotate-180" : ""
+        }`}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </div>
+  );
 }
 
 export function RoomInventoryClient({
@@ -238,6 +301,141 @@ export function RoomInventoryClient({
   }, []);
 
   useEffect(() => {
+    let active = true;
+    async function loadDbRooms() {
+      try {
+        const [roomsRes, catalogRes] = await Promise.all([
+          fetch("/api/rooms", { credentials: "same-origin", cache: "no-store" }),
+          fetch("/api/room-assets-amenities", { credentials: "same-origin", cache: "no-store" }),
+        ]);
+
+        const roomsBody = (await roomsRes.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: {
+            rooms?: Array<{
+              id: string;
+              hotelId: string;
+              hotelCode: string;
+              hotelName: string;
+              categoryName: string;
+              roomNumber: string;
+              floor: string;
+              location: string | null;
+              description: string | null;
+              status: string;
+              amenitiesSummary?: string[];
+              activeBlocks?: Array<{
+                id: string;
+                reason: string;
+                startDate: string;
+                endDate: string;
+                remarks?: string | null;
+                createdAt?: string;
+                createdByName?: string | null;
+              }>;
+            }>;
+          };
+        } | null;
+
+        const catalogBody = (await catalogRes.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: {
+            items?: Array<
+              AssignedRoomAssetAmenity & {
+                hotelId?: string | null;
+                roomCategories?: string[];
+                isActive?: boolean;
+              }
+            >;
+          };
+        } | null;
+
+        if (!active || !roomsBody?.ok || !Array.isArray(roomsBody.data?.rooms)) return;
+
+        const activeCatalog =
+          catalogBody?.ok && Array.isArray(catalogBody.data?.items)
+            ? catalogBody.data.items.filter((item) => item.isActive !== false)
+            : [];
+
+        const normalizeStatus = (raw: string): RoomStatus => {
+          const lower = raw.toLowerCase();
+          if (lower === "reserved") return "Reserved";
+          if (lower === "occupied") return "Occupied";
+          if (lower === "cleaning") return "Cleaning";
+          if (lower === "maintenance") return "Maintenance";
+          return "Available";
+        };
+
+        const mappedDbRooms: RoomRecord[] = roomsBody.data.rooms.map((r) => {
+          const status = normalizeStatus(r.status);
+          const categoryKey = r.categoryName.trim().toLowerCase();
+          const matchedCatalog: AssignedRoomAssetAmenity[] = activeCatalog
+            .filter(
+              (item) =>
+                (!item.hotelId || item.hotelId === r.hotelId) &&
+                Array.isArray(item.roomCategories) &&
+                item.roomCategories.some((c) => c.trim().toLowerCase() === categoryKey),
+            )
+            .map(({ id, name, kind, itemTypeLabel, replacementCost }) => ({
+              id,
+              name,
+              kind,
+              itemTypeLabel,
+              replacementCost: replacementCost ?? null,
+            }));
+
+          const assignedAssetsAmenities: AssignedRoomAssetAmenity[] =
+            matchedCatalog.length > 0
+              ? matchedCatalog
+              : (Array.isArray(r.amenitiesSummary) ? r.amenitiesSummary : []).map((name, idx) => ({
+                  id: `${r.id}-summary-${idx}`,
+                  name,
+                  kind: "Item",
+                  itemTypeLabel: "Category Item",
+                  replacementCost: null,
+                }));
+
+          return {
+            id: r.id,
+            hotelId: r.hotelId,
+            hotelCode: r.hotelCode,
+            hotelName: r.hotelName,
+            roomNumber: r.roomNumber,
+            category: r.categoryName,
+            floor: r.floor,
+            location: r.location ?? "Main Wing",
+            description: r.description ?? "",
+            status,
+            housekeepingStatus: defaultHousekeepingStatus(status),
+            assignedAssetsAmenities,
+            blocks: Array.isArray(r.activeBlocks)
+              ? r.activeBlocks.map((b) => ({
+                  id: b.id,
+                  reason: (b.reason as RoomBlockReason) ?? "Maintenance",
+                  startDate: b.startDate,
+                  endDate: b.endDate,
+                  remarks: b.remarks ?? "",
+                  createdAt: b.createdAt ?? "",
+                  createdBy: b.createdByName ?? "Admin",
+                }))
+              : [],
+            statusHistory: [],
+          };
+        });
+
+        setRooms(mappedDbRooms);
+        saveRoomInventory(mappedDbRooms);
+      } catch {
+        // Keep fallback localStorage rooms on error
+      }
+    }
+    void loadDbRooms();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
       const target = event.target as Node | null;
       if (notifRef.current && target && !notifRef.current.contains(target)) setNotifOpen(false);
@@ -293,6 +491,11 @@ export function RoomInventoryClient({
       return false;
     });
   }, [rooms, hotels, selectedHotel]);
+
+  const categoryOptions = useMemo(() => {
+    const dynamic = hotelRooms.map((r) => r.category).filter(Boolean);
+    return Array.from(new Set([...ROOM_CATEGORIES, ...dynamic]));
+  }, [hotelRooms]);
 
   const floorOptions = useMemo(
     () => buildFloorOptions(selectedHotel?.totalFloors),
@@ -642,25 +845,24 @@ export function RoomInventoryClient({
               </p>
             </div>
             <div className="flex items-center gap-gutter-md shrink-0">
-              <select
-                aria-label="Select Hotel"
+              <AlignedSelect
+                ariaLabel="Select Hotel"
                 disabled={hotelsLoading}
                 value={selectedHotel ? selectedHotel.id ?? selectedHotel.code : ""}
-                onChange={(e) => {
-                  const nextKey = e.target.value;
+                onChange={(nextKey) => {
                   setSelectedHotelKey(nextKey);
                   setFloorFilter("all");
                   setPage(1);
                   saveSelectedHotelKey(nextKey);
                 }}
-                className="h-10 pl-gutter-md pr-9 max-w-[260px] truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-60"
+                selectClassName="max-w-[260px] truncate"
               >
                 {hotels.map((hotel) => (
                   <option key={hotel.id ?? hotel.code} value={hotel.id ?? hotel.code}>
                     {hotel.name} ({hotel.code})
                   </option>
                 ))}
-              </select>
+              </AlignedSelect>
 
               <Link
                 href={
@@ -721,31 +923,29 @@ export function RoomInventoryClient({
               </div>
 
               <div className="flex flex-wrap items-center gap-gutter-md">
-                <select
-                  aria-label="Filter by Category"
+                <AlignedSelect
+                  ariaLabel="Filter by Category"
                   value={categoryFilter}
-                  onChange={(e) => {
-                    setCategoryFilter(e.target.value);
+                  onChange={(val) => {
+                    setCategoryFilter(val);
                     setPage(1);
                   }}
-                  className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
                 >
                   <option value="all">All Categories</option>
-                  {ROOM_CATEGORIES.map((cat) => (
+                  {categoryOptions.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>
                   ))}
-                </select>
+                </AlignedSelect>
 
-                <select
-                  aria-label="Filter by Floor"
+                <AlignedSelect
+                  ariaLabel="Filter by Floor"
                   value={floorFilter}
-                  onChange={(e) => {
-                    setFloorFilter(e.target.value);
+                  onChange={(val) => {
+                    setFloorFilter(val);
                     setPage(1);
                   }}
-                  className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
                 >
                   <option value="all">All Floors</option>
                   {floorOptions.map((fl) => (
@@ -753,16 +953,15 @@ export function RoomInventoryClient({
                       {fl}
                     </option>
                   ))}
-                </select>
+                </AlignedSelect>
 
-                <select
-                  aria-label="Filter by Status"
+                <AlignedSelect
+                  ariaLabel="Filter by Status"
                   value={statusFilter}
-                  onChange={(e) => {
-                    setStatusFilter(e.target.value);
+                  onChange={(val) => {
+                    setStatusFilter(val);
                     setPage(1);
                   }}
-                  className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
                 >
                   <option value="all">All Statuses</option>
                   {ROOM_STATUSES.map((st) => (
@@ -770,7 +969,7 @@ export function RoomInventoryClient({
                       {st}
                     </option>
                   ))}
-                </select>
+                </AlignedSelect>
 
                 {hasActiveFilter ? (
                   <button
@@ -1002,22 +1201,46 @@ export function RoomInventoryClient({
                 </p>
               </div>
 
+              {/* Assigned Assets & Amenities */}
+              <div>
+                <h3 className="font-label text-label-md text-on-surface mb-2">
+                  Assigned Assets &amp; Amenities
+                </h3>
+                {!detailsRoom.assignedAssetsAmenities ||
+                detailsRoom.assignedAssetsAmenities.length === 0 ? (
+                  <p className="font-body text-body-md text-on-surface-muted">
+                    No assets or amenities assigned to this category.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {detailsRoom.assignedAssetsAmenities.map((item) => (
+                      <span
+                        key={item.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs text-on-surface"
+                      >
+                        <span className="font-medium">{item.name}</span>
+                        <span className="text-on-surface-muted">({item.kind})</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Quick Status Transition */}
               <div className="p-gutter-lg rounded-control bg-surface border border-border flex flex-col gap-gutter-md">
                 <h3 className="font-label text-label-md text-on-surface">Update Room Status</h3>
                 <div className="flex flex-wrap items-center gap-gutter-md">
-                  <select
-                    aria-label="New room status"
+                  <AlignedSelect
+                    ariaLabel="New room status"
                     value={quickStatusTarget}
-                    onChange={(e) => setQuickStatusTarget(e.target.value as RoomStatus)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    onChange={(val) => setQuickStatusTarget(val as RoomStatus)}
                   >
                     {getAllowedTargetStatuses(detailsRoom.status).map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
                     ))}
-                  </select>
+                  </AlignedSelect>
                   <input
                     type="text"
                     value={quickStatusReason}
@@ -1208,23 +1431,24 @@ export function RoomInventoryClient({
                 <label htmlFor="block-reason" className="font-label text-label-md text-on-surface">
                   Blocking Reason <span className="text-error">*</span>
                 </label>
-                <select
+                <AlignedSelect
                   id="block-reason"
                   value={blockForm.reason}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setBlockForm((f) => ({
                       ...f,
-                      reason: e.target.value as RoomBlockFormValues["reason"],
+                      reason: val as RoomBlockFormValues["reason"],
                     }))
                   }
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  wrapperClassName="relative flex w-full items-center"
+                  selectClassName="w-full"
                 >
                   {ROOM_BLOCK_REASONS.map((reason) => (
                     <option key={reason} value={reason}>
                       {reason}
                     </option>
                   ))}
-                </select>
+                </AlignedSelect>
                 {blockFormErrors.reason ? (
                   <span className="font-supporting text-supporting-sm text-error">
                     {blockFormErrors.reason}

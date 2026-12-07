@@ -7,6 +7,7 @@ import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
 
 const updateItemSchema = z
   .object({
+    hotelId: z.uuid().nullable().optional(),
     itemTypeId: z.uuid().optional(),
     kind: z.enum(["Asset", "Amenity"]).optional(),
     name: z.string().trim().min(1).max(120).optional(),
@@ -50,6 +51,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ itemI
     const [updated] = await db
       .update(roomAssetsAmenities)
       .set({
+        ...(body.hotelId !== undefined ? { hotelId: body.hotelId } : {}),
         ...(itemTypeFields ?? (body.kind ? { kind: body.kind } : {})),
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.skuPrefix !== undefined ? { skuPrefix: body.skuPrefix } : {}),

@@ -6,6 +6,7 @@ import { Pagination } from "@/components/ui/pagination";
 
 export type RoomAssetAmenityRecord = {
   id: string;
+  hotelId: string | null;
   itemTypeId: string | null;
   itemTypeLabel: string;
   kind: string;
@@ -14,6 +15,12 @@ export type RoomAssetAmenityRecord = {
   replacementCost: number | null;
   roomCategories: string[];
   isActive: boolean;
+};
+
+export type HotelFilterOption = {
+  id: string;
+  code: string;
+  name: string;
 };
 
 export type DropdownItemTypeOption = {
@@ -27,10 +34,15 @@ export type DropdownItemTypeOption = {
 
 export function RoomAssetsAmenitiesClient({
   initialItems,
+  initialHotels = [],
 }: {
   initialItems: RoomAssetAmenityRecord[];
+  initialHotels?: HotelFilterOption[];
 }) {
   const [items, setItems] = useState<RoomAssetAmenityRecord[]>(initialItems);
+  const [hotels, setHotels] = useState<HotelFilterOption[]>(initialHotels);
+  const [selectedHotelId, setSelectedHotelId] = useState<string>("all");
+  const [hotelDropdownOpen, setHotelDropdownOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"amenities" | "assets">("amenities");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -55,17 +67,29 @@ export function RoomAssetsAmenitiesClient({
         }
       })
       .catch(() => undefined);
+    fetch("/api/hotels?status=active", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { hotels?: HotelFilterOption[] } }) => {
+        if (active && body.ok && Array.isArray(body.data?.hotels)) {
+          setHotels(body.data.hotels);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, []);
 
   const { amenities, assets } = useMemo(() => {
+    const hotelFiltered =
+      selectedHotelId === "all"
+        ? items
+        : items.filter((item) => item.hotelId === selectedHotelId);
     return {
-      amenities: items.filter((item) => item.kind !== "Asset"),
-      assets: items.filter((item) => item.kind === "Asset"),
+      amenities: hotelFiltered.filter((item) => item.kind !== "Asset"),
+      assets: hotelFiltered.filter((item) => item.kind === "Asset"),
     };
-  }, [items]);
+  }, [items, selectedHotelId]);
 
   const displayedItems = useMemo(() => {
     const base = activeTab === "amenities" ? amenities : assets;
@@ -127,9 +151,15 @@ export function RoomAssetsAmenitiesClient({
         </div>
         <Link
           href={
-            activeTab === "amenities"
-              ? "/dashboard/room-assets-amenities/create-amenity"
-              : "/dashboard/room-assets-amenities/create-asset"
+            (() => {
+              const base =
+                activeTab === "amenities"
+                  ? "/dashboard/room-assets-amenities/create-amenity"
+                  : "/dashboard/room-assets-amenities/create-asset";
+              return selectedHotelId !== "all"
+                ? `${base}?hotelId=${encodeURIComponent(selectedHotelId)}`
+                : base;
+            })()
           }
           className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover"
         >
@@ -185,33 +215,80 @@ export function RoomAssetsAmenitiesClient({
             </button>
           </div>
 
-          <div className="relative w-full sm:w-auto">
-            <svg
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              placeholder={
-                activeTab === "amenities" ? "Search amenities..." : "Search room assets..."
-              }
-              aria-label={
-                activeTab === "amenities" ? "Search amenities" : "Search room assets"
-              }
-              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-56"
-            />
+          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative flex w-full items-center sm:w-auto">
+              <select
+                aria-label="Filter by Hotel"
+                aria-expanded={hotelDropdownOpen}
+                value={selectedHotelId}
+                onMouseDown={() => setHotelDropdownOpen((prev) => !prev)}
+                onKeyDown={(e) => {
+                  if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
+                    setHotelDropdownOpen(true);
+                  } else if (e.key === "Escape" || e.key === "Tab") {
+                    setHotelDropdownOpen(false);
+                  }
+                }}
+                onChange={(e) => {
+                  setHotelDropdownOpen(false);
+                  setSelectedHotelId(e.target.value);
+                  setPage(1);
+                }}
+                onBlur={() => setHotelDropdownOpen(false)}
+                style={{ backgroundImage: "none" }}
+                className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-56"
+              >
+                <option value="all">All Hotels</option>
+                {hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {hotel.name} ({hotel.code})
+                  </option>
+                ))}
+              </select>
+              <svg
+                className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
+                  hotelDropdownOpen ? "rotate-180" : ""
+                }`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </div>
+
+            <div className="relative w-full sm:w-auto">
+              <svg
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={
+                  activeTab === "amenities" ? "Search amenities..." : "Search room assets..."
+                }
+                aria-label={
+                  activeTab === "amenities" ? "Search amenities" : "Search room assets"
+                }
+                className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-56"
+              />
+            </div>
           </div>
         </div>
 

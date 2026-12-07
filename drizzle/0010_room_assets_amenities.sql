@@ -37,3 +37,6 @@ ALTER TABLE "room_assets_amenities"
 
 CREATE INDEX IF NOT EXISTS "room_assets_amenities_kind_active_idx"
   ON "room_assets_amenities" ("kind", "is_active");
+
+CREATE INDEX IF NOT EXISTS "room_assets_amenities_hotel_idx"
+  ON "room_assets_amenities" ("hotel_id");

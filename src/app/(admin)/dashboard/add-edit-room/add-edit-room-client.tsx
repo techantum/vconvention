@@ -7,7 +7,6 @@ import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import {
   FALLBACK_HOTELS,
   HOUSEKEEPING_STATUSES,
-  ROOM_CATEGORIES,
   ROOM_STATUSES,
   buildFloorOptions,
   canChangeRoomCategory,
@@ -20,6 +19,7 @@ import {
   validateRoomForm,
   type FallbackHotelOption,
   type HousekeepingStatus,
+  type AssignedRoomAssetAmenity,
   type RoomCategory,
   type RoomFormValues,
   type RoomRecord,
@@ -86,6 +86,20 @@ export function AddEditRoomClient({
   const [rooms, setRooms] = useState<RoomRecord[]>(() => loadRoomInventory());
   const [hotels, setHotels] = useState<FallbackHotelOption[]>([...FALLBACK_HOTELS]);
   const [hotelsLoading, setHotelsLoading] = useState(true);
+  const [hotelCategories, setHotelCategories] = useState<string[]>([]);
+  const [hotelCategoryEntries, setHotelCategoryEntries] = useState<
+    Array<{ id: string; name: string }>
+  >([]);
+  const [loadedCategoriesHotelId, setLoadedCategoriesHotelId] = useState<string | null>(null);
+  const [catalogItems, setCatalogItems] = useState<
+    Array<
+      AssignedRoomAssetAmenity & {
+        hotelId?: string | null;
+        roomCategories: string[];
+        isActive: boolean;
+      }
+    >
+  >([]);
   const [mode, setMode] = useState<"edit" | "add">(
     fixedMode ?? (queryId ? "edit" : "add"),
   );
@@ -136,6 +150,9 @@ export function AddEditRoomClient({
     };
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const categoriesLoading =
+    Boolean(form.hotelId) && loadedCategoriesHotelId !== form.hotelId;
+  const visibleCategories = form.hotelId ? hotelCategories : [];
 
   useEffect(() => {
     let active = true;
@@ -207,6 +224,98 @@ export function AddEditRoomClient({
       active = false;
     };
   }, [queryHotelId, queryHotelCode, fixedMode]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/room-assets-amenities", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => res.json())
+      .then(
+        (body: {
+          ok?: boolean;
+          data?: {
+            items?: Array<
+              AssignedRoomAssetAmenity & {
+                hotelId?: string | null;
+                roomCategories?: string[];
+                isActive?: boolean;
+              }
+            >;
+          };
+        }) => {
+          if (active && body.ok && Array.isArray(body.data?.items)) {
+            setCatalogItems(
+              body.data.items
+                .filter((item) => item.isActive !== false)
+                .map((item) => ({
+                  id: item.id,
+                  hotelId: item.hotelId ?? null,
+                  name: item.name,
+                  kind: item.kind,
+                  itemTypeLabel: item.itemTypeLabel,
+                  replacementCost: item.replacementCost ?? null,
+                  roomCategories: Array.isArray(item.roomCategories) ? item.roomCategories : [],
+                  isActive: item.isActive !== false,
+                })),
+            );
+          }
+        },
+      )
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const targetHotelId = form.hotelId;
+    if (!targetHotelId) {
+      return;
+    }
+    let active = true;
+    fetch(`/api/room-categories?activeOnly=true&hotelId=${encodeURIComponent(targetHotelId)}`, {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then(
+        (body: {
+          ok?: boolean;
+          data?: { categories?: Array<{ id?: string; name?: string }> };
+        }) => {
+          if (!active) return;
+          const rawCategories =
+            body.ok && Array.isArray(body.data?.categories) ? body.data.categories : [];
+          const entries = rawCategories
+            .filter(
+              (cat): cat is { id: string; name: string } =>
+                typeof cat.id === "string" &&
+                typeof cat.name === "string" &&
+                cat.name.trim().length > 0,
+            )
+            .map((cat) => ({ id: cat.id, name: cat.name.trim() }));
+          const names = Array.from(new Set(entries.map((cat) => cat.name)));
+          setHotelCategoryEntries(entries);
+          setHotelCategories(names);
+        setLoadedCategoriesHotelId(targetHotelId);
+        setForm((prev) => {
+          if (names.length === 0) {
+            return mode === "edit" ? prev : { ...prev, category: "" };
+          }
+          if (names.includes(prev.category)) return prev;
+          return { ...prev, category: names[0] };
+        });
+      })
+      .catch(() => {
+        if (active) {
+          setHotelCategories([]);
+          setLoadedCategoriesHotelId(targetHotelId);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [form.hotelId, mode]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -346,7 +455,7 @@ export function AddEditRoomClient({
     });
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (hotelsLoading) return;
 
@@ -381,6 +490,20 @@ export function AddEditRoomClient({
     const trimmedFloor = form.floor.trim();
     const trimmedLocation = form.location.trim();
     const trimmedDesc = form.description.trim();
+    const categoryKey = form.category.trim().toLowerCase();
+    const matchedAssetsAmenities: AssignedRoomAssetAmenity[] = catalogItems
+      .filter(
+        (item) =>
+          (!item.hotelId || !resolvedHotelId || item.hotelId === resolvedHotelId) &&
+          item.roomCategories.some((cat) => cat.trim().toLowerCase() === categoryKey),
+      )
+      .map(({ id, name, kind, itemTypeLabel, replacementCost }) => ({
+        id,
+        name,
+        kind,
+        itemTypeLabel,
+        replacementCost,
+      }));
 
     if (mode === "edit" && editingRoom) {
       const statusChanged = editingRoom.status !== form.status;
@@ -414,6 +537,10 @@ export function AddEditRoomClient({
           status: form.status,
           housekeepingStatus:
             form.housekeepingStatus ?? defaultHousekeepingStatus(form.status),
+          assignedAssetsAmenities:
+            r.category !== form.category || !r.assignedAssetsAmenities
+              ? matchedAssetsAmenities
+              : r.assignedAssetsAmenities,
           statusHistory: nextHistory,
         };
       });
@@ -422,8 +549,49 @@ export function AddEditRoomClient({
       setRoomInventoryFlashToast(`Room ${trimmedNumber} updated successfully.`);
       router.push("/dashboard/room-inventory");
     } else {
+      const categoryEntry = hotelCategoryEntries.find(
+        (c) => c.name.toLowerCase() === categoryKey,
+      );
+      let createdId = `room-${Date.now()}-${trimmedNumber}`;
+      if (resolvedHotelId && categoryEntry?.id) {
+        try {
+          const res = await fetch("/api/rooms", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              hotelId: resolvedHotelId,
+              categoryId: categoryEntry.id,
+              roomNumber: trimmedNumber,
+              floor: trimmedFloor,
+              location: trimmedLocation || "Main Wing",
+              description: trimmedDesc || null,
+              status: form.status.toLowerCase(),
+              amenitiesSummary: matchedAssetsAmenities.map((item) => item.name),
+            }),
+          });
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            data?: { room?: { id?: string } };
+            error?: { message?: string };
+          } | null;
+          if (!res.ok || !body?.ok) {
+            setErrors({
+              roomNumber: body?.error?.message ?? "Failed to create room.",
+            });
+            return;
+          }
+          if (body.data?.room?.id) {
+            createdId = body.data.room.id;
+          }
+        } catch {
+          setErrors({ roomNumber: "Failed to save room to database." });
+          return;
+        }
+      }
+
       const newRoom: RoomRecord = {
-        id: `room-${Date.now()}-${trimmedNumber}`,
+        id: createdId,
         hotelId: resolvedHotelId,
         hotelCode: resolvedHotelCode,
         hotelName: resolvedHotelName,
@@ -435,6 +603,7 @@ export function AddEditRoomClient({
         status: form.status,
         housekeepingStatus:
           form.housekeepingStatus ?? defaultHousekeepingStatus(form.status),
+        assignedAssetsAmenities: matchedAssetsAmenities,
         blocks: [],
         statusHistory: [
           {
@@ -525,7 +694,7 @@ export function AddEditRoomClient({
         </header>
 
         {/* Main Content — exact layout from add-edit-room.html */}
-        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-5xl">
+        <main className="flex-1 w-full p-gutter-xl flex flex-col gap-gutter-xl">
           <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm flex flex-col gap-gutter-sm">
             <Link
               href="/dashboard/room-inventory"
@@ -723,17 +892,32 @@ export function AddEditRoomClient({
                   <select
                     id="rm-cat"
                     value={form.category}
-                    disabled={!categoryChangeAllowed}
+                    disabled={!categoryChangeAllowed || categoriesLoading}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, category: e.target.value as RoomCategory }))
                     }
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-surface-muted disabled:text-on-surface-muted disabled:cursor-not-allowed"
                   >
-                    {ROOM_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    {categoriesLoading ? (
+                      <option value="">Loading categories...</option>
+                    ) : visibleCategories.length === 0 ? (
+                      mode === "edit" && form.category ? (
+                        <option value={form.category}>{form.category}</option>
+                      ) : (
+                        <option value="">No active room categories</option>
+                      )
+                    ) : (
+                      (mode === "edit" &&
+                      form.category &&
+                      !visibleCategories.includes(form.category)
+                        ? [form.category, ...visibleCategories]
+                        : visibleCategories
+                      ).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))
+                    )}
                   </select>
                   {!categoryChangeAllowed && editingRoom ? (
                     <span className="font-supporting text-supporting-sm text-on-surface-muted">
