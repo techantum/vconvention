@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+
+export const DashboardShellContext = createContext(false);
 
 export function DashboardShell({
   branding,
@@ -13,6 +15,33 @@ export function DashboardShell({
 }: {
   branding: BrandingTheme;
   activeGroupId?: string;
+  activeHref: string;
+  userInitials: string;
+  children: React.ReactNode;
+}) {
+  const isNestedInShell = useContext(DashboardShellContext);
+  if (isNestedInShell) {
+    return <>{children}</>;
+  }
+
+  return (
+    <DashboardShellFrame
+      branding={branding}
+      activeHref={activeHref}
+      userInitials={userInitials}
+    >
+      {children}
+    </DashboardShellFrame>
+  );
+}
+
+function DashboardShellFrame({
+  branding,
+  activeHref,
+  userInitials,
+  children,
+}: {
+  branding: BrandingTheme;
   activeHref: string;
   userInitials: string;
   children: React.ReactNode;

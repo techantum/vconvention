@@ -75,6 +75,7 @@ async function loadFormOptions(): Promise<{
     kind: row.kind,
     itemTypeLabel: row.itemTypeLabel,
     roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
+    isMandatory: row.isMandatory,
     isActive: row.isActive,
   }));
 

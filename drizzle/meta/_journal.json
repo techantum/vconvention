@@ -119,6 +119,8 @@
       "version": "7",
       "when": 1796387000000,
       "tag": "0017_dropdown_settings_permissions",
+      "when": 1796637400000,
+      "tag": "0017_ota_channex_channels",
       "breakpoints": true
     }
   ]

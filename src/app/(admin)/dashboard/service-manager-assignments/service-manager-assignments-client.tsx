@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
@@ -59,6 +60,9 @@ export function ServiceManagerAssignmentsClient({
   const [assignmentsError, setAssignmentsError] = useState("");
   const [search, setSearch] = useState("");
   const [shiftFilter, setShiftFilter] = useState<(typeof SHIFT_FILTERS)[number]["value"]>("all");
+  const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -74,6 +78,13 @@ export function ServiceManagerAssignmentsClient({
       return matchesName && matchesShift;
     });
   }, [assignments, search, shiftFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(visibleAssignments.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedAssignments = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return visibleAssignments.slice(start, start + pageSize);
+  }, [visibleAssignments, pageSize, safePage]);
 
   useEffect(() => {
     let active = true;
@@ -272,7 +283,7 @@ export function ServiceManagerAssignmentsClient({
               {dutyError}
             </p>
           ) : null}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
+          <div className="sticky top-16 z-10 -mx-gutter-lg sm:-mx-gutter-xl -mt-gutter-lg sm:-mt-gutter-xl border-b border-border bg-surface px-gutter-lg sm:px-gutter-xl py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
             <div className="flex flex-col gap-gutter-xs">
               <h1 className="font-title text-page-title text-on-surface">
                 Service Manager Assignments
@@ -310,27 +321,59 @@ export function ServiceManagerAssignmentsClient({
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value);
+                  setPage(1);
+                }}
                 placeholder="Search manager name..."
                 aria-label="Search service managers"
                 className="h-10 pl-gutter-md pr-gutter-md w-full sm:w-56 rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
-              <select
-                aria-label="Filter by shift"
-                value={shiftFilter}
-                onChange={(event) =>
-                  setShiftFilter(
-                    event.currentTarget.value as (typeof SHIFT_FILTERS)[number]["value"],
-                  )
-                }
-                className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-              >
-                {SHIFT_FILTERS.map((filter) => (
-                  <option key={filter.value} value={filter.value}>
-                    {filter.label}
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex w-full items-center sm:w-auto">
+                <select
+                  aria-label="Filter by shift"
+                  aria-expanded={shiftDropdownOpen}
+                  value={shiftFilter}
+                  onMouseDown={() => setShiftDropdownOpen((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
+                      setShiftDropdownOpen(true);
+                    } else if (e.key === "Escape" || e.key === "Tab") {
+                      setShiftDropdownOpen(false);
+                    }
+                  }}
+                  onChange={(event) => {
+                    setShiftDropdownOpen(false);
+                    setShiftFilter(
+                      event.currentTarget.value as (typeof SHIFT_FILTERS)[number]["value"],
+                    );
+                    setPage(1);
+                  }}
+                  onBlur={() => setShiftDropdownOpen(false)}
+                  style={{ backgroundImage: "none" }}
+                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                >
+                  {SHIFT_FILTERS.map((filter) => (
+                    <option key={filter.value} value={filter.value}>
+                      {filter.label}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
+                    shiftDropdownOpen ? "rotate-180" : ""
+                  }`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -376,7 +419,7 @@ export function ServiceManagerAssignmentsClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {visibleAssignments.map((assignment) => (
+                  {paginatedAssignments.map((assignment) => (
                     <tr key={assignment.id} className="hover:bg-surface">
                       <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                         <div className="flex items-center gap-gutter-md">
@@ -474,6 +517,19 @@ export function ServiceManagerAssignmentsClient({
                 </tbody>
               </table>
             </div>
+            {visibleAssignments.length > 10 ? (
+              <Pagination
+                page={safePage}
+                pageSize={pageSize}
+                totalItems={visibleAssignments.length}
+                onPageChange={setPage}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                }}
+                itemLabel="assignments"
+              />
+            ) : null}
           </section>
         </main>
       </div>

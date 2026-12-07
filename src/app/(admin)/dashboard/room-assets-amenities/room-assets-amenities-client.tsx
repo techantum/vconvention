@@ -15,6 +15,7 @@ export type RoomAssetAmenityRecord = {
   skuPrefix: string | null;
   replacementCost: number | null;
   roomCategories: string[];
+  isMandatory?: boolean;
   isActive: boolean;
 };
 
@@ -81,6 +82,14 @@ export function RoomAssetsAmenitiesClient({
     };
   }, []);
 
+  const hotelNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const hotel of hotels) {
+      map.set(hotel.id, hotel.name);
+    }
+    return map;
+  }, [hotels]);
+
   const { amenities, assets } = useMemo(() => {
     const hotelFiltered =
       selectedHotelId === "all"
@@ -141,7 +150,7 @@ export function RoomAssetsAmenitiesClient({
 
   return (
     <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-4 border-b border-border bg-surface px-4 py-4 sm:-mx-6 sm:-mt-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex flex-col gap-1">
           <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
             Room Assets &amp; Amenities
@@ -333,7 +342,25 @@ export function RoomAssetsAmenitiesClient({
                 paginatedItems.map((item) => (
                   <tr key={item.id} className="transition-colors duration-150 hover:bg-surface">
                     <td className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface">
-                      {item.name}
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-2">
+                          <span>{item.name}</span>
+                          <span
+                            className={
+                              item.isMandatory === false
+                                ? "rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
+                                : "rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
+                            }
+                          >
+                            {item.isMandatory === false ? "Optional" : "Mandatory"}
+                          </span>
+                        </div>
+                        {item.hotelId && hotelNameById.get(item.hotelId) ? (
+                          <span className="text-xs font-normal text-on-surface-muted">
+                            {hotelNameById.get(item.hotelId)}
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
                       {item.itemTypeLabel}

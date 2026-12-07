@@ -30,6 +30,7 @@ import {
   type HousekeepingStatus,
   type RoomBlockFormValues,
   type AssignedRoomAssetAmenity,
+  type RoomBlockReason,
   type RoomBlockRecord,
   type RoomRecord,
   type RoomStatus,
@@ -418,6 +419,7 @@ export function RoomInventoryClient({
                   remarks: b.remarks ?? "",
                   createdAt: b.createdAt ?? "",
                   createdBy: b.createdByName ?? "Admin",
+                  status: "Active" as const,
                 }))
               : [],
             statusHistory: [],
