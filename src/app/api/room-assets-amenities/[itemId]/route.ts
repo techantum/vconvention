@@ -20,6 +20,7 @@ const updateItemSchema = z
       .transform((v) => (v && v.length > 0 ? v : null)),
     replacementCost: z.number().int().min(0).max(10_000_000).nullable().optional(),
     roomCategories: z.array(z.string().trim().min(1)).optional(),
+    isMandatory: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, "At least one field must be provided.");
@@ -57,6 +58,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ itemI
         ...(body.skuPrefix !== undefined ? { skuPrefix: body.skuPrefix } : {}),
         ...(body.replacementCost !== undefined ? { replacementCost: body.replacementCost } : {}),
         ...(body.roomCategories !== undefined ? { roomCategories: body.roomCategories } : {}),
+        ...(body.isMandatory !== undefined ? { isMandatory: body.isMandatory } : {}),
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         updatedAt: new Date(),
       })

@@ -14,6 +14,7 @@ export type InspectionChecklistItem = {
   isMandatory: boolean;
   conditionStatus: string;
   remarks: string | null;
+  replacementCost?: number | null;
 };
 
 export type RoomInspectionRecord = {
@@ -23,6 +24,7 @@ export type RoomInspectionRecord = {
   hotelCode: string;
   roomId: string;
   roomNumber: string;
+  roomStatus?: string;
   categoryId: string | null;
   categoryName: string | null;
   inspectionType: string;
@@ -30,6 +32,9 @@ export type RoomInspectionRecord = {
   reservationRef: string | null;
   inspectedByName: string | null;
   overallStatus: string;
+  exceptionApproved?: boolean;
+  exceptionReason?: string | null;
+  exceptionApprovedBy?: string | null;
   remarks: string | null;
   createdAt: string;
   updatedAt: string;
@@ -58,6 +63,25 @@ function statusBadgeClasses(status: string): string {
   }
 }
 
+function toLocalDateKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatCreatedDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export function RoomInspectionsClient({
   initialInspections,
   initialHotels,
@@ -69,12 +93,16 @@ export function RoomInspectionsClient({
   const [hotels, setHotels] = useState<InspectionHotelOption[]>(initialHotels);
   const [selectedHotelId, setSelectedHotelId] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [hotelOpen, setHotelOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [exceptionTarget, setExceptionTarget] = useState<RoomInspectionRecord | null>(null);
+  const [exceptionReason, setExceptionReason] = useState("");
   const [toast, setToast] = useState<string | null>(null);
 
   function showToast(message: string) {
@@ -120,6 +148,12 @@ export function RoomInspectionsClient({
     return inspections.filter((row) => {
       if (selectedHotelId !== "all" && row.hotelId !== selectedHotelId) return false;
       if (statusFilter !== "all" && row.overallStatus !== statusFilter) return false;
+      if (fromDate || toDate) {
+        const dateKey = toLocalDateKey(row.createdAt);
+        if (!dateKey) return false;
+        if (fromDate && dateKey < fromDate) return false;
+        if (toDate && dateKey > toDate) return false;
+      }
       if (!q) return true;
       return (
         row.roomNumber.toLowerCase().includes(q) ||
@@ -129,7 +163,7 @@ export function RoomInspectionsClient({
         row.hotelName.toLowerCase().includes(q)
       );
     });
-  }, [inspections, selectedHotelId, statusFilter, search]);
+  }, [inspections, selectedHotelId, statusFilter, fromDate, toDate, search]);
 
   const totalPages = Math.max(1, Math.ceil(filteredInspections.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -138,7 +172,23 @@ export function RoomInspectionsClient({
     return filteredInspections.slice(start, start + pageSize);
   }, [filteredInspections, pageSize, safePage]);
 
-  async function approveInspection(row: RoomInspectionRecord) {
+  async function approveInspection(
+    row: RoomInspectionRecord,
+    exceptionPayload?: { exceptionApproved: boolean; exceptionReason: string },
+  ) {
+    const incompleteMandatory = row.items.filter(
+      (item) =>
+        item.isMandatory &&
+        item.conditionStatus !== "Verified" &&
+        item.conditionStatus !== "Not Applicable",
+    );
+
+    if (incompleteMandatory.length > 0 && !exceptionPayload) {
+      setExceptionReason(row.exceptionReason ?? "");
+      setExceptionTarget(row);
+      return;
+    }
+
     setBusyId(row.id);
     try {
       const response = await fetch(`/api/room-inspections/${encodeURIComponent(row.id)}`, {
@@ -147,11 +197,7 @@ export function RoomInspectionsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           overallStatus: "Approved",
-          items: row.items.map((item) => ({
-            id: item.id,
-            conditionStatus: "Verified",
-            observedQuantity: item.expectedQuantity,
-          })),
+          ...(exceptionPayload ?? {}),
         }),
       });
       const body = (await response.json()) as {
@@ -167,7 +213,13 @@ export function RoomInspectionsClient({
       setInspections((current) =>
         current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
       );
-      showToast(`Room ${row.roomNumber} approved.`);
+      setExceptionTarget(null);
+      setExceptionReason("");
+      showToast(
+        exceptionPayload
+          ? `Room ${row.roomNumber} approved via authorised exception.`
+          : `Room ${row.roomNumber} approved.`,
+      );
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Failed to approve inspection.");
     } finally {
@@ -177,7 +229,7 @@ export function RoomInspectionsClient({
 
   return (
     <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-4 border-b border-border bg-surface px-4 py-4 sm:-mx-6 sm:-mt-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex flex-col gap-1">
           <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
             Room Inspections
@@ -329,6 +381,42 @@ export function RoomInspectionsClient({
                 <path d="m6 9 6 6 6-6" />
               </svg>
             </div>
+
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <input
+                type="date"
+                aria-label="Filter from created date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setPage(1);
+                }}
+                className="h-10 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
+              />
+              <input
+                type="date"
+                aria-label="Filter to created date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setPage(1);
+                }}
+                className="h-10 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
+              />
+              {fromDate || toDate ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate("");
+                    setToDate("");
+                    setPage(1);
+                  }}
+                  className="h-10 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+                >
+                  Clear Dates
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -352,6 +440,9 @@ export function RoomInspectionsClient({
                   Checklist Progress
                 </th>
                 <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                  Created Date
+                </th>
+                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                   Status
                 </th>
                 <th scope="col" className="px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
@@ -362,7 +453,7 @@ export function RoomInspectionsClient({
             <tbody className="divide-y divide-border">
               {paginatedInspections.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-sm text-on-surface-muted">
+                  <td colSpan={8} className="px-4 py-6 text-sm text-on-surface-muted">
                     No room inspections scheduled yet. Click Schedule Inspection to verify a room&apos;s category assets and amenities.
                   </td>
                 </tr>
@@ -386,6 +477,9 @@ export function RoomInspectionsClient({
                       {row.checklistTotal === 0
                         ? "No checklist items"
                         : `${row.checklistVerified} / ${row.checklistTotal} verified`}
+                    </td>
+                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
+                      {formatCreatedDate(row.createdAt)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span
@@ -437,6 +531,77 @@ export function RoomInspectionsClient({
           />
         ) : null}
       </section>
+
+      {exceptionTarget ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exception-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
+        >
+          <div className="w-full max-w-md rounded-card border border-border bg-surface-card p-6 shadow-xl">
+            <h2 id="exception-modal-title" className="text-lg font-semibold text-on-surface">
+              Authorised Exception Required
+            </h2>
+            <p className="mt-1 text-sm text-on-surface-muted">
+              Room {exceptionTarget.roomNumber} still has incomplete, damaged, or missing mandatory items:
+            </p>
+            <ul className="mt-2 list-disc pl-5 text-xs text-error">
+              {exceptionTarget.items
+                .filter(
+                  (i) =>
+                    i.isMandatory &&
+                    i.conditionStatus !== "Verified" &&
+                    i.conditionStatus !== "Not Applicable",
+                )
+                .map((i) => (
+                  <li key={i.id}>
+                    {i.itemName} ({i.conditionStatus})
+                  </li>
+                ))}
+            </ul>
+            <div className="mt-4 flex flex-col gap-1.5">
+              <label htmlFor="insp-exception-reason" className="text-xs font-medium text-on-surface">
+                Exception Reason *
+              </label>
+              <textarea
+                id="insp-exception-reason"
+                rows={3}
+                maxLength={300}
+                value={exceptionReason}
+                onChange={(e) => setExceptionReason(e.target.value)}
+                placeholder="Explain why approval is granted despite incomplete mandatory items..."
+                className="rounded-control border border-border bg-surface-card p-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+              />
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setExceptionTarget(null);
+                  setExceptionReason("");
+                }}
+                className="h-9 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!exceptionReason.trim() || busyId === exceptionTarget.id}
+                onClick={() =>
+                  void approveInspection(exceptionTarget, {
+                    exceptionApproved: true,
+                    exceptionReason: exceptionReason.trim(),
+                  })
+                }
+                className="h-9 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+              >
+                Approve with Exception
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {toast ? (
         <div

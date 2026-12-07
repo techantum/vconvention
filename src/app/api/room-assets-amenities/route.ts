@@ -18,6 +18,7 @@ const createItemSchema = z.object({
     .transform((v) => (v && v.length > 0 ? v : null)),
   replacementCost: z.number().int().min(0).max(10_000_000).nullable().optional(),
   roomCategories: z.array(z.string().trim().min(1)).default([]),
+  isMandatory: z.boolean().default(true),
   isActive: z.boolean().default(true),
 });
 
@@ -74,6 +75,7 @@ export async function POST(request: Request) {
         skuPrefix: body.skuPrefix ?? null,
         replacementCost: body.replacementCost ?? null,
         roomCategories: body.roomCategories,
+        isMandatory: body.isMandatory,
         isActive: body.isActive,
       })
       .returning();

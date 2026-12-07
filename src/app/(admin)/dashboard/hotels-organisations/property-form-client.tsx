@@ -213,7 +213,6 @@ export function PropertyFormClient({
 
       <form
         id="property-form"
-        id="property-form"
         onSubmit={onSubmit}
         className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
       >
