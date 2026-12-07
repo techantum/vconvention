@@ -3,7 +3,7 @@ import Link from "next/link";
 export function AddEditReservationContent() {
   return (
     <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-5xl">
-      <div className="flex flex-col gap-gutter-md">
+      <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-col gap-gutter-sm border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
         <Link
           href="/dashboard/all-reservations"
           className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit"
@@ -14,7 +14,7 @@ export function AddEditReservationContent() {
             {"Back to All Reservations"}
           </span>{" "}
         </Link>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
           <div className="flex flex-col gap-gutter-xs">
             <h1
               data-design-text-token="page-title"
@@ -31,23 +31,43 @@ export function AddEditReservationContent() {
               }
             </p>
           </div>
-          <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
-            <button
-              type="button"
-              className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+          <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
+            <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+              <button
+                type="button"
+                className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+              >
+                <span data-design-text-token="label-md">{"Edit: #VC-9486"}</span>
+              </button>
+              <button
+                type="button"
+                className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+              >
+                <span data-design-text-token="label-md">{"New Booking"}</span>
+              </button>
+            </div>
+            <Link
+              href="/dashboard/all-reservations"
+              className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
             >
-              <span data-design-text-token="label-md">{"Edit: #VC-9486"}</span>
-            </button>
+              <span data-design-text-token="label-md">{"Cancel"}</span>
+            </Link>
             <button
-              type="button"
-              className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+              type="submit"
+              form="reservation-form"
+              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
             >
-              <span data-design-text-token="label-md">{"New Booking"}</span>
+              {" "}
+              <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <span data-design-text-token="label-md">{"Save Reservation"}</span>{" "}
             </button>
           </div>
         </div>
       </div>
-      <form className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl">
+      <form
+        id="reservation-form"
+        className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl"
+      >
         <section className="flex flex-col gap-gutter-lg">
           <div className="pb-gutter-md border-b border-border flex items-center justify-between">
             <div>

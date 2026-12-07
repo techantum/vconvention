@@ -176,15 +176,18 @@ export function RoomInventoryClient({
   }
 
   useEffect(() => {
-    setRooms(loadRoomInventory());
-    const savedHotel = loadSelectedHotelKey();
-    if (savedHotel) {
-      setSelectedHotelKey(savedHotel);
-    }
-    const flash = consumeRoomInventoryFlashToast();
-    if (flash) {
-      showToast(flash);
-    }
+    const timer = window.setTimeout(() => {
+      setRooms(loadRoomInventory());
+      const savedHotel = loadSelectedHotelKey();
+      if (savedHotel) {
+        setSelectedHotelKey(savedHotel);
+      }
+      const flash = consumeRoomInventoryFlashToast();
+      if (flash) {
+        showToast(flash);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -516,7 +519,7 @@ export function RoomInventoryClient({
   }
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-hidden">
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       
 
       {/* Fixed Left Sidebar (260px) — preserves original VCONVENTION Stitch layout */}

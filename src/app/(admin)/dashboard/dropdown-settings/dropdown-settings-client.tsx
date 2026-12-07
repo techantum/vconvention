@@ -474,7 +474,7 @@ export function DropdownSettingsClient({
   }
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-hidden">
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       
 
       {/* Fixed Left Sidebar (260px) — preserves original VCONVENTION Stitch layout */}

@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hotels,
+  otaSyncLogs,
   roomAllocations,
   roomBlocks,
   rooms,
@@ -29,9 +30,12 @@ import {
 } from "@/lib/rooms/rules";
 import { AppError } from "@/lib/utils/api";
 import { listHotels } from "@/server/repositories/hotel-repository";
+import { listServiceAssignments } from "@/server/repositories/service-assignment-repository";
 import {
+  expireStaleRoomBlocks,
   findBlockById,
   findCategoryById,
+  findOtaSyncLogById,
   findRoomById,
   listActiveAllocationsForHotels,
   listAllocationsForRoom,
@@ -502,6 +506,7 @@ export async function listAuthorizedRoomBlocks(
 ) {
   const access = await requireActiveAccess(userId);
   const hotelIds = await resolveScopedHotelIds(access, "room_blocks.view", options?.hotelId);
+  await expireStaleRoomBlocks(todayIsoDate(), hotelIds);
   return listBlocksForHotels(hotelIds, {
     status: options?.status,
     roomId: options?.roomId,
@@ -918,19 +923,47 @@ export async function getRoomAvailabilityData(
     query.hotelId,
   );
 
-  const [allRooms, categories, activeBlocks, activeAllocations, syncLogs] = await Promise.all([
-    listRoomsWithFilters({
-      hotelIds: selectedHotelIds,
-      categoryId: query.categoryId,
-      floor: query.floor,
-    }),
-    listCategoriesByHotels(selectedHotelIds, false),
-    listBlocksForHotels(selectedHotelIds, { status: "active" }),
-    listActiveAllocationsForHotels(selectedHotelIds),
-    listOtaSyncLogsForHotels(selectedHotelIds, 25),
-  ]);
-
   const today = todayIsoDate();
+  await expireStaleRoomBlocks(today, selectedHotelIds);
+
+  const [allRooms, categories, activeBlocks, activeAllocations, syncLogs, assignments] =
+    await Promise.all([
+      listRoomsWithFilters({
+        hotelIds: selectedHotelIds,
+        categoryId: query.categoryId,
+        floor: query.floor,
+      }),
+      listCategoriesByHotels(selectedHotelIds, false),
+      listBlocksForHotels(selectedHotelIds, { status: "active" }),
+      listActiveAllocationsForHotels(selectedHotelIds),
+      listOtaSyncLogsForHotels(selectedHotelIds, 25),
+      listServiceAssignments({ hotelIds: selectedHotelIds }).catch(() => []),
+    ]);
+
+  function findAssignedManagerName(hotelId: string, floor: string): string | null {
+    const hotelAssignments = assignments.filter((a) => a.hotelId === hotelId);
+    if (hotelAssignments.length === 0) return null;
+
+    const normRoomFloor = floor.trim().toLowerCase();
+    const matchesFloor = (assignmentFloor: string) => {
+      const normAssign = assignmentFloor.trim().toLowerCase();
+      if (!normAssign) return false;
+      if (normAssign.includes("all floor")) return true;
+      if (normRoomFloor && (normAssign.includes(normRoomFloor) || normRoomFloor.includes(normAssign))) {
+        return true;
+      }
+      return false;
+    };
+
+    const onDutyFloorMatch = hotelAssignments.find((a) => a.onDuty && matchesFloor(a.floor));
+    if (onDutyFloorMatch) return onDutyFloorMatch.managerName;
+
+    const anyFloorMatch = hotelAssignments.find((a) => matchesFloor(a.floor));
+    if (anyFloorMatch) return anyFloorMatch.managerName;
+
+    const onDutyHotelFallback = hotelAssignments.find((a) => a.onDuty);
+    return onDutyHotelFallback?.managerName ?? null;
+  }
 
   const evaluatedRooms = allRooms.map((room) => {
     const overlappingBlocks = activeBlocks.filter(
@@ -954,6 +987,7 @@ export async function getRoomAvailabilityData(
     return {
       ...room,
       availabilityState,
+      assignedManagerName: findAssignedManagerName(room.hotelId, room.floor),
       overlappingBlocks,
       overlappingAllocations,
     };
@@ -1038,6 +1072,9 @@ export async function getRoomAvailabilityData(
       canManageBlocks:
         selectedHotelIds.length > 0 &&
         selectedHotelIds.every((id) => hasPermission(access, "room_blocks.create", id)),
+      canUpdateStatus:
+        selectedHotelIds.length > 0 &&
+        selectedHotelIds.every((id) => hasPermission(access, "rooms.update", id)),
       canResyncOta:
         selectedHotelIds.length > 0 &&
         selectedHotelIds.every((id) => hasPermission(access, "ota_sync.update", id)),
@@ -1086,4 +1123,62 @@ export async function triggerAuthorizedOtaResync(
     otaReportedCount: input.otaReportedCount ?? null,
     simulateFailure: input.simulateFailure ?? false,
   });
+}
+
+export async function updateAuthorizedOtaConflictStatus(
+  userId: string,
+  logId: string,
+  input: {
+    conflictStatus: "resolved" | "ignored";
+    remarks?: string | null;
+  },
+) {
+  const access = await requireActiveAccess(userId);
+  const existing = await findOtaSyncLogById(logId);
+  if (!existing) {
+    throw new AppError(404, "CONFLICT_NOT_FOUND", "OTA sync conflict record not found.");
+  }
+
+  assertHotelPermission(access, "ota_sync.update", existing.hotelId);
+
+  if (existing.status !== "conflict") {
+    throw new AppError(
+      400,
+      "NOT_A_CONFLICT",
+      "Only OTA sync records with status 'conflict' can be resolved or ignored.",
+    );
+  }
+
+  const now = new Date();
+  const nextPayload = {
+    ...(existing.payload ?? {}),
+    ...(input.remarks ? { resolutionRemarks: input.remarks } : {}),
+  };
+
+  const [updated] = await db
+    .update(otaSyncLogs)
+    .set({
+      conflictStatus: input.conflictStatus,
+      resolvedBy: userId,
+      resolvedAt: now,
+      payload: nextPayload,
+    })
+    .where(eq(otaSyncLogs.id, existing.id))
+    .returning();
+
+  await writeAuditLog({
+    userId,
+    hotelId: existing.hotelId,
+    action: `ota_sync.conflict_${input.conflictStatus}`,
+    entityType: "ota_sync_log",
+    entityId: existing.id,
+    metadata: {
+      channelName: existing.channelName,
+      previousConflictStatus: existing.conflictStatus,
+      newConflictStatus: input.conflictStatus,
+      remarks: input.remarks ?? null,
+    },
+  });
+
+  return updated;
 }

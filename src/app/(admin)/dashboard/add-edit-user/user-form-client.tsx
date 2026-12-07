@@ -252,7 +252,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
 
   return (
     <main className="flex max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div className="flex flex-col gap-4">
+      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-3 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:-mt-6 sm:px-6">
         <Link
           href="/dashboard/all-users"
           className="w-fit text-sm text-on-surface-muted hover:text-primary"
@@ -278,9 +278,29 @@ export function UserFormClient({ userId }: UserFormClientProps) {
               Invite staff members, assign their role at V Convention, and manage account access.
             </p>
           </div>
-          <span className="inline-flex items-center rounded-full bg-surface-muted px-3 py-1.5 text-xs text-on-surface-muted">
-            {userId ? `Edit: ${name || "User"}` : "Invite User"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+            <span className="inline-flex items-center rounded-full bg-surface-muted px-3 py-1.5 text-xs text-on-surface-muted">
+              {userId ? `Edit: ${name || "User"}` : "Invite User"}
+            </span>
+            {!invitation ? (
+              <>
+                <Link
+                  href="/dashboard/all-users"
+                  className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-sm text-on-surface hover:bg-surface-muted"
+                >
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  form="user-form"
+                  disabled={isLoading || Boolean(loadError) || isSaving}
+                  className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+                >
+                  {isSaving ? "Saving..." : userId ? "Save User" : "Create Invitation"}
+                </button>
+              </>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -328,6 +348,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
         </div>
       ) : (
         <form
+          id="user-form"
           onSubmit={(event) => void submitUser(event)}
           className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-4 sm:p-6"
         >

@@ -209,35 +209,38 @@ export function AddEditRoomClient({
   }, [queryHotelId, queryHotelCode, fixedMode]);
 
   useEffect(() => {
-    const loaded = loadRoomInventory();
-    setRooms(loaded);
-    if (fixedMode === "add") {
-      setMode("add");
-      setEditingRoomId(null);
-      return;
-    }
-    const target = queryId
-      ? loaded.find((r) => r.id === queryId)
-      : fixedMode === "edit"
-        ? loaded[0]
-        : undefined;
-    if (target) {
-      setMode("edit");
-      setEditingRoomId(target.id);
-      setForm({
-        hotelCode: target.hotelCode ?? FALLBACK_HOTELS[0].code,
-        hotelName: target.hotelName ?? FALLBACK_HOTELS[0].name,
-        roomNumber: target.roomNumber,
-        category: target.category,
-        floor: target.floor,
-        location: target.location,
-        description: target.description,
-        status: target.status,
-        housekeepingStatus:
-          target.housekeepingStatus ?? defaultHousekeepingStatus(target.status),
-        statusReason: "",
-      });
-    }
+    const timer = window.setTimeout(() => {
+      const loaded = loadRoomInventory();
+      setRooms(loaded);
+      if (fixedMode === "add") {
+        setMode("add");
+        setEditingRoomId(null);
+        return;
+      }
+      const target = queryId
+        ? loaded.find((r) => r.id === queryId)
+        : fixedMode === "edit"
+          ? loaded[0]
+          : undefined;
+      if (target) {
+        setMode("edit");
+        setEditingRoomId(target.id);
+        setForm({
+          hotelCode: target.hotelCode ?? FALLBACK_HOTELS[0].code,
+          hotelName: target.hotelName ?? FALLBACK_HOTELS[0].name,
+          roomNumber: target.roomNumber,
+          category: target.category,
+          floor: target.floor,
+          location: target.location,
+          description: target.description,
+          status: target.status,
+          housekeepingStatus:
+            target.housekeepingStatus ?? defaultHousekeepingStatus(target.status),
+          statusReason: "",
+        });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [queryId, fixedMode]);
 
   useEffect(() => {
@@ -523,7 +526,7 @@ export function AddEditRoomClient({
 
         {/* Main Content — exact layout from add-edit-room.html */}
         <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl max-w-5xl">
-          <div className="flex flex-col gap-gutter-md">
+          <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm flex flex-col gap-gutter-sm">
             <Link
               href="/dashboard/room-inventory"
               prefetch={false}
@@ -556,38 +559,60 @@ export function AddEditRoomClient({
                 </p>
               </div>
 
-              {!fixedMode ? (
-                <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
-                  <button
-                    type="button"
-                    onClick={switchToEditMode}
-                    className={
-                      mode === "edit"
-                        ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                        : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-                    }
-                  >
-                    <span data-design-text-token="label-md">
-                      {editingRoom ? `Edit: Room ${editingRoom.roomNumber}` : "Edit Room"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={switchToAddMode}
-                    className={
-                      mode === "add"
-                        ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                        : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-                    }
-                  >
-                    <span data-design-text-token="label-md">Add New Room</span>
-                  </button>
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+                {!fixedMode ? (
+                  <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                    <button
+                      type="button"
+                      onClick={switchToEditMode}
+                      className={
+                        mode === "edit"
+                          ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                          : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                      }
+                    >
+                      <span data-design-text-token="label-md">
+                        {editingRoom ? `Edit: Room ${editingRoom.roomNumber}` : "Edit Room"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={switchToAddMode}
+                      className={
+                        mode === "add"
+                          ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                          : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                      }
+                    >
+                      <span data-design-text-token="label-md">Add New Room</span>
+                    </button>
+                  </div>
+                ) : null}
+
+                <Link
+                  href="/dashboard/room-inventory"
+                  prefetch={false}
+                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                >
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  form="add-edit-room-form"
+                  disabled={hotelsLoading}
+                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md shadow-sm"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span>{mode === "edit" ? "Update Room" : "Save Room"}</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <form
+            id="add-edit-room-form"
             onSubmit={handleSubmit}
             noValidate
             className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl"

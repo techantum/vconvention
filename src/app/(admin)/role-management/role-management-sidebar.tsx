@@ -4,17 +4,23 @@ import type { BrandingTheme } from "@/lib/branding/theme";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 
 type RoleManagementSidebarProps = {
-  activeHref: string;
+  activeHref?: string;
+  activePage?: "users" | "list" | "editor";
   branding: BrandingTheme;
 };
 
-export function RoleManagementSidebar({ activePage, branding }: RoleManagementSidebarProps) {
-  const activeHref =
-    activePage === "users" ? "/dashboard/all-users" : "/dashboard/roles-permissions";
+export function RoleManagementSidebar({
+  activeHref,
+  activePage,
+  branding,
+}: RoleManagementSidebarProps) {
+  const resolvedHref =
+    activeHref ??
+    (activePage === "users" ? "/dashboard/all-users" : "/dashboard/roles-permissions");
 
   return (
     <AdminSidebar
-      activeHref={activeHref}
+      activeHref={resolvedHref}
       companyName={branding.companyName}
       logoUrl={branding.logoUrl}
     />

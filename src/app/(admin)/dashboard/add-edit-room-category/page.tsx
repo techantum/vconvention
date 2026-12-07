@@ -599,39 +599,68 @@ function AddEditRoomCategoryInner({
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 px-gutter-lg pb-gutter-lg sm:px-gutter-xl sm:pb-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl w-full">
-          {/* Sticky Back Link, Page Header & Top-Right Actions */}
-          <div className="sticky top-16 z-10 bg-surface pt-gutter-lg sm:pt-gutter-xl pb-gutter-md -mx-gutter-lg px-gutter-lg sm:-mx-gutter-xl sm:px-gutter-xl border-b border-border/60 flex flex-col gap-gutter-md">
-            <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <Link href="/dashboard/room-categories" className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m12 19-7-7 7-7" />
-                  <path d="M19 12H5" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Back to Room Categories</span>
-              </Link>
-              {isEditMode ? (
-                <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border w-full sm:w-auto">
-                  <button
-                    id="mode-edit-tab"
-                    type="button"
-                    onClick={() => loadEditCategory(editingId || queryId || "")}
-                    className={ACTIVE_TAB_CLASS}
-                  >
-                    <span data-design-text-token="label-md">
-                      {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
-                    </span>
-                  </button>
-                  <button
-                    id="mode-add-tab"
-                    type="button"
-                    onClick={applyAddMode}
-                    className={INACTIVE_TAB_CLASS}
-                  >
-                    <span data-design-text-token="label-md">New Category</span>
-                  </button>
-                </div>
-              ) : null}
+        <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl w-full">
+          {/* Sticky Back Link & Page Header */}
+          <div className="sticky top-16 z-10 -mx-gutter-lg sm:-mx-gutter-xl -mt-gutter-lg sm:-mt-gutter-xl border-b border-border bg-surface/95 px-gutter-lg sm:px-gutter-xl py-gutter-md backdrop-blur-sm flex flex-col gap-gutter-sm">
+            <Link href="/dashboard/room-categories" className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m12 19-7-7 7-7" />
+                <path d="M19 12H5" />
+              </svg>
+              <span data-design-text-token="label-md" className="font-label text-label-md">Back to Room Categories</span>
+            </Link>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+              <div className="flex flex-col gap-gutter-xs">
+                <h1 id="page-heading" data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
+                  {isEditMode ? "Edit Room Category" : "Add Room Category"}
+                </h1>
+                <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
+                  Define category identity, occupancy limits, base tariff, and linked amenities for V Convention.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+                {isEditMode ? (
+                  <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                    <button
+                      id="mode-edit-tab"
+                      type="button"
+                      onClick={() => loadEditCategory(editingId || queryId || "")}
+                      className={ACTIVE_TAB_CLASS}
+                    >
+                      <span data-design-text-token="label-md">
+                        {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
+                      </span>
+                    </button>
+                    <button
+                      id="mode-add-tab"
+                      type="button"
+                      onClick={applyAddMode}
+                      className={INACTIVE_TAB_CLASS}
+                    >
+                      <span data-design-text-token="label-md">New Category</span>
+                    </button>
+                  </div>
+                ) : null}
+                <Link
+                  href="/dashboard/room-categories"
+                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                >
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  form="room-category-form"
+                  disabled={isSaving}
+                  className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md shadow-sm ${
+                    isSaving ? "opacity-60 cursor-not-allowed" : ""
+                  }`}
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span>{isSaving ? "Saving..." : isEditMode ? "Update Category" : "Save Category"}</span>
+                </button>
+              </div>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
               <div className="flex flex-col gap-gutter-xs min-w-0">
