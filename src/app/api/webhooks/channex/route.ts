@@ -34,10 +34,10 @@ export async function POST(request: Request) {
     if (event.includes("booking")) {
       const result = await ingestChannexBookingWebhook({
         event,
-        propertyId: parsed.property_id,
-        revisionId: parsed.revision_id,
-        bookingId: parsed.booking_id,
-        payload: parsed.payload,
+        propertyId: parsed.property_id ?? undefined,
+        revisionId: parsed.revision_id ?? undefined,
+        bookingId: parsed.booking_id ?? undefined,
+        payload: parsed.payload ?? undefined,
       });
       return apiSuccess({ received: true, event, ...result });
     }

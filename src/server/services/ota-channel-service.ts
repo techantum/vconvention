@@ -1265,7 +1265,14 @@ export async function ingestChannexBookingWebhook(input: {
 }) {
   const rawPayload = input.payload ?? {};
   const revisionId =
-    input.revisionId || String(rawPayload.revision_id ?? rawPayload.id ?? input.bookingId ?? "");
+    input.revisionId ||
+    String(
+      rawPayload.booking_revision_id ??
+        rawPayload.revision_id ??
+        rawPayload.id ??
+        input.bookingId ??
+        "",
+    );
   const propertyId = input.propertyId || String(rawPayload.property_id ?? "");
 
   if (!propertyId) {

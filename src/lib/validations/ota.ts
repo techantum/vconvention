@@ -65,8 +65,8 @@ export const syncAllChannelsRequestSchema = z.object({
 
 export const channexWebhookPayloadSchema = z.object({
   event: z.string().min(1),
-  property_id: z.string().min(1).optional(),
-  payload: z.record(z.string(), z.unknown()).optional(),
-  revision_id: z.string().optional(),
-  booking_id: z.string().optional(),
+  property_id: z.string().min(1).nullish(),
+  payload: z.record(z.string(), z.unknown()).nullish(),
+  revision_id: z.string().nullish(),
+  booking_id: z.string().nullish(),
 });
