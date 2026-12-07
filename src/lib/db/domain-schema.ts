@@ -487,3 +487,63 @@ export const serviceAssignments = pgTable(
     index("service_assignments_hotel_created_idx").on(table.hotelId, table.createdAt),
   ],
 );
+
+/** M09 – Front-desk Walk-In Bookings linked to room allocations & guest contact/payment records. */
+export const walkInBookings = pgTable(
+  "walk_in_bookings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "restrict" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    allocationId: uuid("allocation_id").references(() => roomAllocations.id, {
+      onDelete: "set null",
+    }),
+    bookingCode: text("booking_code").notNull().unique(),
+    bookingStatus: allocationStatus("booking_status").notNull().default("checked_in"),
+    checkInDate: date("check_in_date").notNull(),
+    checkOutDate: date("check_out_date").notNull(),
+    adults: integer("adults").notNull(),
+    children: integer("children").notNull().default(0),
+    guestName: text("guest_name").notNull(),
+    guestPhone: text("guest_phone").notNull(),
+    guestEmail: text("guest_email").notNull(),
+    idProofType: text("id_proof_type").notNull().default("aadhaar"),
+    specialRequests: text("special_requests"),
+    paymentMode: text("payment_mode").notNull().default("upi"),
+    advanceAmount: numeric("advance_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    nightlyRate: numeric("nightly_rate", { precision: 12, scale: 2 }).notNull(),
+    roomTariff: numeric("room_tariff", { precision: 12, scale: 2 }).notNull(),
+    gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    totalPayable: numeric("total_payable", { precision: 12, scale: 2 }).notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("walk_in_bookings_hotel_created_idx").on(table.hotelId, table.createdAt),
+    index("walk_in_bookings_room_dates_idx").on(
+      table.roomId,
+      table.checkInDate,
+      table.checkOutDate,
+    ),
+    check("walk_in_bookings_dates_valid", sql`${table.checkOutDate} > ${table.checkInDate}`),
+    check("walk_in_bookings_adults_positive", sql`${table.adults} >= 1`),
+    check("walk_in_bookings_children_non_negative", sql`${table.children} >= 0`),
+    check("walk_in_bookings_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
+    check("walk_in_bookings_payment_mode_valid", sql`${table.paymentMode} IN ('upi', 'edc', 'cash', 'later')`),
+    check("walk_in_bookings_advance_non_negative", sql`${table.advanceAmount} >= 0`),
+    check("walk_in_bookings_nightly_positive", sql`${table.nightlyRate} > 0`),
+    check("walk_in_bookings_tariff_non_negative", sql`${table.roomTariff} >= 0`),
+    check("walk_in_bookings_gst_non_negative", sql`${table.gstAmount} >= 0`),
+    check("walk_in_bookings_total_non_negative", sql`${table.totalPayable} >= 0`),
+  ],
+);

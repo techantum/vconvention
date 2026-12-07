@@ -1,4 +1,866 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  isValidGuestEmail,
+  isValidGuestName,
+  isValidGuestPhone,
+  parseCurrencyAmount,
+  type WalkInActionMode,
+  type WalkInIdProofType,
+  type WalkInPaymentMode,
+} from "@/lib/validations/walk-in-bookings";
+import {
+  loadRoomInventory,
+  saveRoomInventory,
+  type RoomRecord,
+} from "../room-inventory/room-inventory-data";
+
+type HotelOptionDto = {
+  id: string;
+  name: string;
+  code: string;
+  checkInTime: string | null;
+  checkOutTime: string | null;
+};
+
+type CategoryOptionDto = {
+  id: string;
+  hotelId: string;
+  name: string;
+  code: string;
+  baseRate: number;
+  nightlyRate: number;
+  extraAdultCharge: number;
+  maxAdults: number;
+  maxChildren: number;
+};
+
+type AvailableRoomDto = {
+  id: string;
+  hotelId: string;
+  categoryId: string;
+  categoryName: string;
+  roomNumber: string;
+  floor: string;
+  location?: string | null;
+  description?: string | null;
+  status: string;
+  fromInventory?: boolean;
+};
+
+type WalkInWorkspaceResponse = {
+  hotels: HotelOptionDto[];
+  selectedHotelId: string | null;
+  startDate: string;
+  endDate: string;
+  categories: CategoryOptionDto[];
+  availableRooms: AvailableRoomDto[];
+  unavailableRoomNumbers: string[];
+};
+
+type WalkInCreatedResponse = {
+  booking: {
+    id: string;
+    bookingCode: string;
+    bookingStatus: string;
+  };
+  roomNumber: string;
+};
+
+type WalkInFieldName =
+  | "hotelId"
+  | "checkInDate"
+  | "checkOutDate"
+  | "categoryId"
+  | "roomId"
+  | "adults"
+  | "children"
+  | "guestName"
+  | "guestPhone"
+  | "guestEmail"
+  | "idProofType"
+  | "paymentMode"
+  | "advanceAmount";
+
+type DropdownKey =
+  | "hotel"
+  | "category"
+  | "room"
+  | "adults"
+  | "children"
+  | "idType"
+  | "paymentMode";
+
+class ApiRequestError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    cache: "no-store",
+    ...options,
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    data?: T;
+    error?: { code?: string; message?: string; details?: Array<{ path?: string; message?: string }> };
+  };
+  if (!res.ok || !body?.ok || body.data === undefined) {
+    let errMsg = body?.error?.message || "Request failed";
+    if (Array.isArray(body?.error?.details) && body.error.details.length > 0) {
+      errMsg = body.error.details[0]?.message || errMsg;
+    }
+    throw new ApiRequestError(errMsg, res.status, body?.error?.code);
+  }
+  return body.data;
+}
+
+const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function parseIsoDayMs(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  const ms = Date.UTC(y, m - 1, d);
+  const dt = new Date(ms);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return ms;
+}
+
+function addDaysToIso(isoDate: string, days: number): string {
+  const ms = parseIsoDayMs(isoDate);
+  if (ms === null) return isoDate;
+  const dt = new Date(ms + days * 86_400_000);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function calculateNights(checkInDate: string, checkOutDate: string): number {
+  const startMs = parseIsoDayMs(checkInDate);
+  const endMs = parseIsoDayMs(checkOutDate);
+  if (startMs === null || endMs === null || endMs <= startMs) return 0;
+  return Math.round((endMs - startMs) / 86_400_000);
+}
+
+function formatStayRangeLabel(checkInDate: string, checkOutDate: string): string {
+  const startMs = parseIsoDayMs(checkInDate);
+  const endMs = parseIsoDayMs(checkOutDate);
+  if (startMs === null || endMs === null || endMs <= startMs) return "Select dates";
+  const nights = Math.round((endMs - startMs) / 86_400_000);
+  const startDt = new Date(startMs);
+  const endDt = new Date(endMs);
+  const sDay = String(startDt.getUTCDate()).padStart(2, "0");
+  const sMon = MONTH_ABBR[startDt.getUTCMonth()] ?? "";
+  const eDay = String(endDt.getUTCDate()).padStart(2, "0");
+  const eMon = MONTH_ABBR[endDt.getUTCMonth()] ?? "";
+  const nightLabel = nights === 1 ? "Night" : "Nights";
+  if (sMon === eMon) {
+    return `${nights} ${nightLabel} (${sDay}–${eDay} ${sMon})`;
+  }
+  return `${nights} ${nightLabel} (${sDay} ${sMon}–${eDay} ${eMon})`;
+}
+
+function formatInr(amount: number): string {
+  if (!Number.isFinite(amount)) return "0";
+  return Math.round(amount).toLocaleString("en-IN");
+}
+
+function fieldClass(base: string, hasError: boolean): string {
+  return `${base} ${
+    hasError
+      ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
+      : "border-border focus:border-primary focus:ring-2 focus:ring-primary/20"
+  }`;
+}
+
+function renderFieldError(message?: string, id?: string) {
+  if (!message) return null;
+  return (
+    <p
+      id={id}
+      role="alert"
+      data-design-text-token="supporting-sm"
+      className="font-supporting text-supporting-sm text-on-error-container"
+    >
+      {message}
+    </p>
+  );
+}
+
+function SelectChevron({ isOpen }: { isOpen: boolean }) {
+  return (
+    <svg
+      className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-gutter-md top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
+        isOpen ? "rotate-180" : ""
+      }`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function mergeInventoryAvailableRooms(
+  dbRooms: AvailableRoomDto[],
+  unavailableRoomNumbers: string[],
+  inventoryRooms: RoomRecord[],
+  categories: CategoryOptionDto[],
+  selectedHotel: HotelOptionDto | null,
+  checkInDate: string,
+  checkOutDate: string,
+): AvailableRoomDto[] {
+  const unavailableSet = new Set(unavailableRoomNumbers.map((n) => n.trim().toLowerCase()));
+  const byRoomNumber = new Map<string, AvailableRoomDto>();
+
+  for (const room of dbRooms) {
+    byRoomNumber.set(room.roomNumber.trim().toLowerCase(), room);
+  }
+
+  const isDefaultVConvention =
+    selectedHotel !== null &&
+    (selectedHotel.code === "VCH-DEMO" ||
+      selectedHotel.name.toLowerCase().replace(/[^a-z0-9]/g, "").includes("vconvention"));
+
+  for (const invRoom of inventoryRooms) {
+    if (invRoom.status !== "Available") continue;
+
+    // Scope inventory room cleanly to selected hotel
+    if (invRoom.hotelId && selectedHotel && invRoom.hotelId !== selectedHotel.id) continue;
+    if (!invRoom.hotelId && invRoom.hotelCode && selectedHotel && invRoom.hotelCode !== selectedHotel.code) {
+      if (!isDefaultVConvention) continue;
+    }
+    if (!invRoom.hotelId && !invRoom.hotelCode && !isDefaultVConvention) continue;
+
+    // Exclude if Room Inventory has an active block overlapping the selected stay
+    const hasActiveBlock =
+      checkInDate &&
+      checkOutDate &&
+      checkOutDate > checkInDate &&
+      invRoom.blocks.some(
+        (b) =>
+          b.status === "Active" &&
+          b.startDate < checkOutDate &&
+          checkInDate <= b.endDate,
+      );
+    if (hasActiveBlock) continue;
+
+    const normalizedNum = invRoom.roomNumber.trim().toLowerCase();
+    if (unavailableSet.has(normalizedNum)) continue;
+    if (byRoomNumber.has(normalizedNum)) continue;
+
+    const matchedCategory = categories.find(
+      (c) => c.name.trim().toLowerCase() === invRoom.category.trim().toLowerCase(),
+    );
+    if (!matchedCategory) continue;
+
+    byRoomNumber.set(normalizedNum, {
+      id: invRoom.id,
+      hotelId: selectedHotel?.id ?? matchedCategory.hotelId,
+      categoryId: matchedCategory.id,
+      categoryName: matchedCategory.name,
+      roomNumber: invRoom.roomNumber,
+      floor: invRoom.floor,
+      location: invRoom.location,
+      description: invRoom.description,
+      status: "available",
+      fromInventory: true,
+    });
+  }
+
+  return Array.from(byRoomNumber.values()).sort((a, b) =>
+    a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }),
+  );
+}
+
+const INPUT_BASE_CLASS =
+  "h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border font-body text-body-md focus:outline-none";
+const SELECT_BASE_CLASS =
+  "appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none cursor-pointer";
+
 export function WalkInBookingContent() {
+  const router = useRouter();
+
+  const [hotels, setHotels] = useState<HotelOptionDto[]>([]);
+  const [categories, setCategories] = useState<CategoryOptionDto[]>([]);
+  const [availableRooms, setAvailableRooms] = useState<AvailableRoomDto[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  const [defaultHotelId, setDefaultHotelId] = useState("");
+
+  const [hotelId, setHotelId] = useState("");
+  const [checkInDate, setCheckInDate] = useState("");
+  const [checkOutDate, setCheckOutDate] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [roomId, setRoomId] = useState("");
+  const [adults, setAdults] = useState("");
+  const [children, setChildren] = useState("");
+
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [idProofType, setIdProofType] = useState<"" | WalkInIdProofType>("");
+  const [specialRequests, setSpecialRequests] = useState("");
+
+  const [paymentMode, setPaymentMode] = useState<"" | WalkInPaymentMode>("");
+  const [advanceAmount, setAdvanceAmount] = useState("0");
+  const [advanceEdited, setAdvanceEdited] = useState(false);
+
+  const [openDropdown, setOpenDropdown] = useState<DropdownKey | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<WalkInFieldName, string>>>({});
+  const [submittingAction, setSubmittingAction] = useState<WalkInActionMode | null>(null);
+  const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hotelRef = useRef<HTMLSelectElement>(null);
+  const checkInRef = useRef<HTMLInputElement>(null);
+  const checkOutRef = useRef<HTMLInputElement>(null);
+  const categoryRef = useRef<HTMLSelectElement>(null);
+  const roomRef = useRef<HTMLSelectElement>(null);
+  const adultsRef = useRef<HTMLSelectElement>(null);
+  const childrenRef = useRef<HTMLSelectElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const idTypeRef = useRef<HTMLSelectElement>(null);
+  const paymentModeRef = useRef<HTMLSelectElement>(null);
+  const advanceRef = useRef<HTMLInputElement>(null);
+
+  const showToast = useCallback((message: string, isError = false) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, isError });
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const clearFieldError = useCallback((field: WalkInFieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
+  const applyWorkspaceSelections = useCallback(
+    (
+      data: WalkInWorkspaceResponse,
+      preferredCategoryId?: string,
+      preferredRoomId?: string,
+      isInitialLoad = false,
+      preserveDates = false,
+    ) => {
+      const nextHotels = data.hotels ?? [];
+      const nextCategories = data.categories ?? [];
+      const resolvedHotelId = data.selectedHotelId ?? nextHotels[0]?.id ?? "";
+      const activeHotel = nextHotels.find((h) => h.id === resolvedHotelId) ?? null;
+
+      const mergedRooms = mergeInventoryAvailableRooms(
+        data.availableRooms ?? [],
+        data.unavailableRoomNumbers ?? [],
+        loadRoomInventory(),
+        nextCategories,
+        activeHotel,
+        preserveDates ? data.startDate : "",
+        preserveDates ? data.endDate : "",
+      );
+
+      setHotels(nextHotels);
+      setCategories(nextCategories);
+      setAvailableRooms(mergedRooms);
+      setHotelId(resolvedHotelId);
+
+      if (isInitialLoad) {
+        setDefaultHotelId(resolvedHotelId);
+      }
+
+      if (preferredCategoryId) {
+        const matchedCat = nextCategories.find((c) => c.id === preferredCategoryId) ?? null;
+        setCategoryId(matchedCat?.id ?? "");
+        const roomsInCat = matchedCat
+          ? mergedRooms.filter((r) => r.categoryId === matchedCat.id)
+          : [];
+        const matchedRoom =
+          (preferredRoomId && roomsInCat.find((r) => r.id === preferredRoomId)) || null;
+        setRoomId(matchedRoom?.id ?? "");
+      } else {
+        setCategoryId("");
+        setRoomId("");
+      }
+
+      setLoaded(true);
+    },
+    [],
+  );
+
+  const loadWorkspace = useCallback(
+    async (
+      params?: { hotelId?: string; startDate?: string; endDate?: string },
+      preferredCategoryId?: string,
+      preferredRoomId?: string,
+      isInitialLoad = false,
+    ) => {
+      const qs = new URLSearchParams();
+      if (params?.hotelId) qs.set("hotelId", params.hotelId);
+      if (params?.startDate) qs.set("startDate", params.startDate);
+      if (params?.endDate) qs.set("endDate", params.endDate);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const data = await apiJson<WalkInWorkspaceResponse>(`/api/walk-in-bookings${suffix}`);
+      applyWorkspaceSelections(
+        data,
+        preferredCategoryId,
+        preferredRoomId,
+        isInitialLoad,
+        Boolean(params?.startDate && params?.endDate),
+      );
+    },
+    [applyWorkspaceSelections],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve()
+      .then(() => (active ? loadWorkspace(undefined, undefined, undefined, true) : undefined))
+      .catch((err: unknown) => {
+        if (!active) return;
+        if (err instanceof ApiRequestError && err.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        const message = err instanceof Error ? err.message : "Failed to load walk-in booking workspace.";
+        showToast(message, true);
+        setLoaded(true);
+      });
+
+    return () => {
+      active = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [loadWorkspace, router, showToast]);
+
+  const selectedHotel = useMemo(
+    () => hotels.find((h) => h.id === hotelId) ?? null,
+    [hotels, hotelId],
+  );
+
+  const selectedCategory = useMemo(
+    () => categories.find((c) => c.id === categoryId) ?? null,
+    [categories, categoryId],
+  );
+
+  const roomsForSelectedCategory = useMemo(
+    () => availableRooms.filter((r) => r.categoryId === categoryId),
+    [availableRooms, categoryId],
+  );
+
+  const selectedRoom = useMemo(
+    () => roomsForSelectedCategory.find((r) => r.id === roomId) ?? null,
+    [roomsForSelectedCategory, roomId],
+  );
+
+  const adultOptions = useMemo(() => {
+    const max = Math.max(1, selectedCategory?.maxAdults ?? 3);
+    return Array.from({ length: max }, (_, idx) => idx + 1);
+  }, [selectedCategory]);
+
+  const childOptions = useMemo(() => {
+    const max = Math.max(0, selectedCategory?.maxChildren ?? 2);
+    return Array.from({ length: max + 1 }, (_, idx) => idx);
+  }, [selectedCategory]);
+
+  const nights = useMemo(
+    () => calculateNights(checkInDate, checkOutDate),
+    [checkInDate, checkOutDate],
+  );
+  const baseNightlyRate = selectedCategory ? Number(selectedCategory.nightlyRate) : 0;
+  const extraAdultCharge = selectedCategory ? Number(selectedCategory.extraAdultCharge ?? 0) : 0;
+  const parsedAdults = Number.parseInt(adults, 10);
+  const adultCountNum = Number.isFinite(parsedAdults) && parsedAdults >= 1 ? parsedAdults : 1;
+  const extraAdultsCount = Math.max(0, adultCountNum - 2);
+  const nightlyRate = selectedCategory
+    ? Math.round((baseNightlyRate + extraAdultsCount * extraAdultCharge) * 100) / 100
+    : 0;
+
+  const billableNights = nights > 0 ? nights : selectedCategory ? 1 : 0;
+
+  const roomTariff = useMemo(
+    () => Math.round(nightlyRate * billableNights * 100) / 100,
+    [nightlyRate, billableNights],
+  );
+  const gstAmount = useMemo(
+    () => Math.round(roomTariff * 0.12 * 100) / 100,
+    [roomTariff],
+  );
+  const totalPayable = useMemo(
+    () => Math.round((roomTariff + gstAmount) * 100) / 100,
+    [roomTariff, gstAmount],
+  );
+
+  const displayAdvanceValue = useMemo(() => {
+    if (advanceEdited) return advanceAmount;
+    if (paymentMode === "later" || totalPayable <= 0) return "0";
+    return formatInr(totalPayable);
+  }, [advanceEdited, advanceAmount, paymentMode, totalPayable]);
+
+  function selectHandlers(key: DropdownKey) {
+    return {
+      "aria-expanded": openDropdown === key,
+      onMouseDown: () => setOpenDropdown((prev) => (prev === key ? null : key)),
+      onKeyDown: (e: React.KeyboardEvent<HTMLSelectElement>) => {
+        if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown(key);
+        else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
+      },
+      onBlur: () => setOpenDropdown(null),
+    };
+  }
+
+  async function handleHotelChange(nextHotelId: string) {
+    setOpenDropdown(null);
+    clearFieldError("hotelId");
+    clearFieldError("categoryId");
+    clearFieldError("roomId");
+    setHotelId(nextHotelId);
+    if (paymentMode !== "later") setAdvanceEdited(false);
+    try {
+      await loadWorkspace({
+        hotelId: nextHotelId,
+        startDate: checkInDate || undefined,
+        endDate: checkOutDate || undefined,
+      });
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      showToast(err instanceof Error ? err.message : "Failed to load property details.", true);
+    }
+  }
+
+  async function handleDateChange(field: "checkInDate" | "checkOutDate", nextValue: string) {
+    clearFieldError("checkInDate");
+    clearFieldError("checkOutDate");
+    clearFieldError("roomId");
+
+    const nextStart = field === "checkInDate" ? nextValue : checkInDate;
+    let nextEnd = field === "checkOutDate" ? nextValue : checkOutDate;
+
+    if (field === "checkInDate" && nextValue && (!nextEnd || nextEnd <= nextValue)) {
+      nextEnd = addDaysToIso(nextValue, 1);
+    }
+    if (field === "checkOutDate" && nextStart && nextValue && nextValue <= nextStart) {
+      setCheckOutDate(nextValue);
+      setFieldErrors((prev) => ({
+        ...prev,
+        checkOutDate: "Check-out date must be after check-in date.",
+      }));
+      return;
+    }
+
+    setCheckInDate(nextStart);
+    setCheckOutDate(nextEnd);
+    if (paymentMode !== "later") setAdvanceEdited(false);
+
+    if (nextStart && nextEnd && nextEnd > nextStart && hotelId) {
+      try {
+        await loadWorkspace(
+          { hotelId, startDate: nextStart, endDate: nextEnd },
+          categoryId,
+          roomId,
+        );
+      } catch (err: unknown) {
+        if (err instanceof ApiRequestError && err.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        showToast(err instanceof Error ? err.message : "Failed to refresh room availability.", true);
+      }
+    }
+  }
+
+  function handleCategoryChange(nextCategoryId: string) {
+    setOpenDropdown(null);
+    clearFieldError("categoryId");
+    clearFieldError("roomId");
+    setCategoryId(nextCategoryId);
+    setRoomId("");
+    if (paymentMode !== "later") setAdvanceEdited(false);
+
+    const nextCat = categories.find((c) => c.id === nextCategoryId) ?? null;
+    if (nextCat) {
+      const currAdults = Number.parseInt(adults, 10);
+      if (Number.isFinite(currAdults) && currAdults > nextCat.maxAdults) {
+        setAdults(String(nextCat.maxAdults));
+      }
+      const currChildren = Number.parseInt(children, 10);
+      if (Number.isFinite(currChildren) && currChildren > nextCat.maxChildren) {
+        setChildren(String(nextCat.maxChildren));
+      }
+    }
+  }
+
+  async function handleResetForm() {
+    setOpenDropdown(null);
+    setFieldErrors({});
+    setToast(null);
+    setCheckInDate("");
+    setCheckOutDate("");
+    setCategoryId("");
+    setRoomId("");
+    setAdults("");
+    setChildren("");
+    setGuestName("");
+    setGuestPhone("");
+    setGuestEmail("");
+    setIdProofType("");
+    setSpecialRequests("");
+    setPaymentMode("");
+    setAdvanceAmount("0");
+    setAdvanceEdited(false);
+
+    const resetHotel = defaultHotelId || hotels[0]?.id || "";
+    try {
+      await loadWorkspace({
+        hotelId: resetHotel || undefined,
+      });
+    } catch {
+      // Quietly reset local fields even if refresh fails
+    }
+  }
+
+  function validateForm(): { valid: boolean; parsedAdvance: number } {
+    const nextErrors: Partial<Record<WalkInFieldName, string>> = {};
+    let firstFocus: HTMLElement | null = null;
+    const addErr = (field: WalkInFieldName, msg: string, el: HTMLElement | null) => {
+      nextErrors[field] = msg;
+      if (!firstFocus && el) firstFocus = el;
+    };
+
+    if (!hotelId) {
+      addErr("hotelId", "Please select a hotel / organisation.", hotelRef.current);
+    }
+    if (!checkInDate) {
+      addErr("checkInDate", "Check-in date is required.", checkInRef.current);
+    }
+    if (!checkOutDate) {
+      addErr("checkOutDate", "Check-out date is required.", checkOutRef.current);
+    } else if (checkInDate && checkOutDate <= checkInDate) {
+      addErr("checkOutDate", "Check-out date must be after check-in date.", checkOutRef.current);
+    }
+    if (!categoryId) {
+      addErr("categoryId", "Please select an active room category.", categoryRef.current);
+    }
+    if (!roomId) {
+      addErr("roomId", "Please assign an available room for the selected dates.", roomRef.current);
+    }
+    if (!adults) {
+      addErr("adults", "Please select number of adults.", adultsRef.current);
+    }
+    if (children === "") {
+      addErr("children", "Please select number of children.", childrenRef.current);
+    }
+
+    const trimmedName = guestName.trim();
+    if (!trimmedName) {
+      addErr("guestName", "Guest full name is required.", nameRef.current);
+    } else if (!isValidGuestName(trimmedName)) {
+      addErr(
+        "guestName",
+        "Enter a valid full name (at least 2 letters, no numbers).",
+        nameRef.current,
+      );
+    }
+
+    const trimmedPhone = guestPhone.trim();
+    if (!trimmedPhone) {
+      addErr("guestPhone", "Mobile number is required.", phoneRef.current);
+    } else if (!/^\d{10}$/.test(trimmedPhone)) {
+      addErr("guestPhone", "Mobile number must be exactly 10 digits.", phoneRef.current);
+    } else if (!isValidGuestPhone(trimmedPhone)) {
+      addErr(
+        "guestPhone",
+        "Mobile number must start with 6, 7, 8, or 9.",
+        phoneRef.current,
+      );
+    }
+
+    const trimmedEmail = guestEmail.trim();
+    if (!trimmedEmail) {
+      addErr("guestEmail", "Email address is required.", emailRef.current);
+    } else if (!isValidGuestEmail(trimmedEmail)) {
+      addErr(
+        "guestEmail",
+        "Enter a valid email address (e.g., guest@domain.com).",
+        emailRef.current,
+      );
+    }
+
+    if (!idProofType) {
+      addErr("idProofType", "Please select an ID proof type.", idTypeRef.current);
+    }
+    if (!paymentMode) {
+      addErr("paymentMode", "Please select a payment mode.", paymentModeRef.current);
+    }
+
+    const parsedAdvance =
+      displayAdvanceValue.trim() === "" ? 0 : parseCurrencyAmount(displayAdvanceValue);
+    if (!Number.isFinite(parsedAdvance) || parsedAdvance < 0) {
+      addErr(
+        "advanceAmount",
+        "Enter a valid advance amount (0 or greater).",
+        advanceRef.current,
+      );
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      const focusTarget = firstFocus as HTMLElement | null;
+      if (focusTarget && typeof focusTarget.focus === "function") {
+        focusTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusTarget.focus({ preventScroll: true });
+      }
+      return { valid: false, parsedAdvance: 0 };
+    }
+
+    setFieldErrors({});
+    return { valid: true, parsedAdvance };
+  }
+
+  async function submitBooking(action: WalkInActionMode) {
+    if (submittingAction) return;
+    const { valid, parsedAdvance } = validateForm();
+    if (!valid) return;
+
+    setSubmittingAction(action);
+    try {
+      const result = await apiJson<WalkInCreatedResponse>("/api/walk-in-bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hotelId,
+          categoryId,
+          roomId,
+          inventoryRoom: selectedRoom?.fromInventory
+            ? {
+                roomNumber: selectedRoom.roomNumber,
+                floor: selectedRoom.floor,
+                location: selectedRoom.location ?? null,
+                description: selectedRoom.description ?? null,
+              }
+            : null,
+          checkInDate,
+          checkOutDate,
+          adults: Number.parseInt(adults, 10) || 1,
+          children: Number.parseInt(children, 10) || 0,
+          guestName: guestName.trim(),
+          guestPhone: guestPhone.trim(),
+          guestEmail: guestEmail.trim(),
+          idProofType,
+          specialRequests: specialRequests.trim() || null,
+          paymentMode,
+          advanceAmount: parsedAdvance,
+          action,
+        }),
+      });
+
+      // Sync Room Inventory session storage if this room is tracked in Room Inventory
+      try {
+        const invRooms = loadRoomInventory();
+        const nextStatus = action === "check_in" ? "Occupied" : "Reserved";
+        let changed = false;
+        const updatedInv = invRooms.map((r) => {
+          if (r.roomNumber.trim().toLowerCase() !== result.roomNumber.trim().toLowerCase()) {
+            return r;
+          }
+          changed = true;
+          return {
+            ...r,
+            status: nextStatus as RoomRecord["status"],
+            statusHistory: [
+              {
+                id: `hist-${Date.now()}`,
+                previousStatus: r.status,
+                newStatus: nextStatus as RoomRecord["status"],
+                reason: `Walk-in booking ${result.booking.bookingCode}`,
+                changedBy: "Front Desk Walk-In",
+                changedAt: checkInDate,
+              },
+              ...r.statusHistory,
+            ],
+          };
+        });
+        if (changed) saveRoomInventory(updatedInv);
+      } catch {
+        // Ignore session storage errors
+      }
+
+      const msg =
+        action === "check_in"
+          ? `Walk-in checked in (${result.booking.bookingCode}) — Room ${result.roomNumber}.`
+          : `Reservation confirmed (${result.booking.bookingCode}) — Room ${result.roomNumber}.`;
+
+      setCheckInDate("");
+      setCheckOutDate("");
+      setCategoryId("");
+      setRoomId("");
+      setAdults("");
+      setChildren("");
+      setGuestName("");
+      setGuestPhone("");
+      setGuestEmail("");
+      setIdProofType("");
+      setSpecialRequests("");
+      setPaymentMode("");
+      setAdvanceAmount("0");
+      setAdvanceEdited(false);
+      setFieldErrors({});
+      setSubmittingAction(null);
+      showToast(msg);
+
+      void loadWorkspace({
+        hotelId: hotelId || undefined,
+      }).catch(() => undefined);
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      const message = err instanceof Error ? err.message : "Failed to save walk-in booking.";
+      if (
+        err instanceof ApiRequestError &&
+        (err.code === "OVERLAPPING_ALLOCATION" ||
+          err.code === "ROOM_BLOCKED" ||
+          err.code === "ROOM_INACTIVE")
+      ) {
+        setFieldErrors({ roomId: message });
+        if (roomRef.current) {
+          roomRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+          roomRef.current.focus({ preventScroll: true });
+        }
+        return;
+      }
+      showToast(message, true);
+    } finally {
+      setSubmittingAction(null);
+    }
+  }
+
   return (
     <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
@@ -7,35 +869,45 @@ export function WalkInBookingContent() {
             data-design-text-token="page-title"
             className="font-title text-page-title text-on-surface"
           >
-            {"Walk-In Booking"}
+            Walk-In Booking
           </h1>
           <p
             data-design-text-token="body-md"
             className="font-body text-body-md text-on-surface-muted"
           >
-            {"Create an instant front-desk reservation and assign an available room."}
+            Create an instant front-desk reservation and assign an available room.
           </p>
         </div>
         <button
+          id="reset-walkin-form-btn"
           data-component-id="button-secondary"
           data-component-type="button"
           data-component-variant="secondary"
-          type="reset"
-          form="walkin-form"
-          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change"
+          type="button"
+          onClick={() => void handleResetForm()}
+          disabled={Boolean(submittingAction)}
+          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change disabled:opacity-50"
         >
-          {" "}
           <i
             data-lucide="rotate-ccw"
             className="w-4 h-4 text-on-surface-muted"
             aria-hidden="true"
-          ></i>{" "}
+          ></i>
           <span data-design-text-token="label-md" className="font-label text-label-md">
-            {"Reset Form"}
-          </span>{" "}
+            Reset Form
+          </span>
         </button>
       </div>
-      <form id="walkin-form" className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <form
+        id="walkin-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submitBooking("check_in");
+        }}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start"
+      >
         <div className="lg:col-span-8 flex flex-col gap-gutter-lg">
           <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
             <header className="border-b border-border pb-gutter-md">
@@ -43,7 +915,7 @@ export function WalkInBookingContent() {
                 data-design-text-token="section-heading"
                 className="font-section text-section-heading text-on-surface"
               >
-                {"Stay & Room Selection"}
+                Stay &amp; Room Selection
               </h2>
             </header>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
@@ -53,125 +925,241 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Hotel / Organisation"}
+                  Hotel / Organisation
                 </label>
-                <select
-                  id="hotel-select"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="v-convention">{"V Convention"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={hotelRef}
+                    id="hotel-select"
+                    aria-invalid={Boolean(fieldErrors.hotelId)}
+                    value={hotelId}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => void handleHotelChange(e.target.value)}
+                    {...selectHandlers("hotel")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.hotelId))}
+                  >
+                    {!loaded ? (
+                      <option value="">Loading properties...</option>
+                    ) : hotels.length === 0 ? (
+                      <option value="">No active hotel / organisation found</option>
+                    ) : (
+                      hotels.map((hotel) => (
+                        <option key={hotel.id} value={hotel.id}>
+                          {hotel.name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "hotel"} />
+                </div>
+                {renderFieldError(fieldErrors.hotelId, "err-walkin-hotel")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="checkin-date"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Check-In Date"}
+                  Check-In Date
                 </label>
                 <input
+                  ref={checkInRef}
                   id="checkin-date"
                   type="date"
-                  defaultValue="2026-12-02"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  aria-invalid={Boolean(fieldErrors.checkInDate)}
+                  value={checkInDate}
+                  onChange={(e) => void handleDateChange("checkInDate", e.target.value)}
+                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.checkInDate))}
                 />
+                {renderFieldError(fieldErrors.checkInDate, "err-walkin-checkin")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="checkout-date"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Check-Out Date"}
+                  Check-Out Date
                 </label>
                 <input
+                  ref={checkOutRef}
                   id="checkout-date"
                   type="date"
-                  defaultValue="2026-12-04"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  min={checkInDate ? addDaysToIso(checkInDate, 1) : undefined}
+                  aria-invalid={Boolean(fieldErrors.checkOutDate)}
+                  value={checkOutDate}
+                  onChange={(e) => void handleDateChange("checkOutDate", e.target.value)}
+                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.checkOutDate))}
                 />
+                {renderFieldError(fieldErrors.checkOutDate, "err-walkin-checkout")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="room-category"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Room Category"}
+                  Room Category
                 </label>
-                <select
-                  id="room-category"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="suite">{"Suite (₹9,500 / night)"}</option>
-                  <option value="deluxe">{"Deluxe (₹6,000 / night)"}</option>
-                  <option value="standard">{"Standard (₹3,800 / night)"}</option>
-                  <option value="vididhillu">{"Vididhillu (₹7,900 / night)"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={categoryRef}
+                    id="room-category"
+                    aria-invalid={Boolean(fieldErrors.categoryId)}
+                    value={categoryId}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    {...selectHandlers("category")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.categoryId))}
+                  >
+                    {!loaded ? (
+                      <option value="">Loading categories...</option>
+                    ) : categories.length === 0 ? (
+                      <option value="">No active categories for selected hotel</option>
+                    ) : (
+                      <>
+                        <option value="">Select room category</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {`${cat.name} (₹${formatInr(cat.nightlyRate)} / night)`}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "category"} />
+                </div>
+                {renderFieldError(fieldErrors.categoryId, "err-walkin-category")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="room-number"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Assign Available Room"}
+                  Assign Available Room
                 </label>
-                <select
-                  id="room-number"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="404">{"Room 404 — Suite (Ready)"}</option>
-                  <option value="405">{"Room 405 — Suite (Ready)"}</option>
-                  <option value="408">{"Room 408 — Suite (Ready)"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={roomRef}
+                    id="room-number"
+                    aria-invalid={Boolean(fieldErrors.roomId)}
+                    value={roomId}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      clearFieldError("roomId");
+                      setRoomId(e.target.value);
+                    }}
+                    {...selectHandlers("room")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.roomId))}
+                  >
+                    {!loaded ? (
+                      <option value="">Loading available rooms...</option>
+                    ) : !categoryId ? (
+                      <option value="">Select room category first</option>
+                    ) : roomsForSelectedCategory.length === 0 ? (
+                      <option value="">No available rooms for selected category &amp; dates</option>
+                    ) : (
+                      <>
+                        <option value="">Select available room</option>
+                        {roomsForSelectedCategory.map((room) => (
+                          <option key={room.id} value={room.id}>
+                            {`Room ${room.roomNumber} — ${room.categoryName} (Ready)`}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "room"} />
+                </div>
+                {renderFieldError(fieldErrors.roomId, "err-walkin-room")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="adults-count"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Adults"}
+                  Adults
                 </label>
-                <select
-                  id="adults-count"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  defaultValue="2"
-                >
-                  <option value="1">{"1 Adult"}</option>
-                  <option value="2">{"2 Adults"}</option>
-                  <option value="3">{"3 Adults"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={adultsRef}
+                    id="adults-count"
+                    aria-invalid={Boolean(fieldErrors.adults)}
+                    value={adults}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      clearFieldError("adults");
+                      setAdults(e.target.value);
+                      if (paymentMode !== "later") setAdvanceEdited(false);
+                    }}
+                    {...selectHandlers("adults")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.adults))}
+                  >
+                    <option value="">Select adults</option>
+                    {adultOptions.map((count) => (
+                      <option key={count} value={String(count)}>
+                        {count === 1 ? "1 Adult" : `${count} Adults`}
+                      </option>
+                    ))}
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "adults"} />
+                </div>
+                {renderFieldError(fieldErrors.adults, "err-walkin-adults")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="children-count"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Children"}
+                  Children
                 </label>
-                <select
-                  id="children-count"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  defaultValue="0"
-                >
-                  <option value="0">{"0 Children"}</option>
-                  <option value="1">{"1 Child"}</option>
-                  <option value="2">{"2 Children"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={childrenRef}
+                    id="children-count"
+                    aria-invalid={Boolean(fieldErrors.children)}
+                    value={children}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      clearFieldError("children");
+                      setChildren(e.target.value);
+                    }}
+                    {...selectHandlers("children")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.children))}
+                  >
+                    <option value="">Select children</option>
+                    {childOptions.map((count) => (
+                      <option key={count} value={String(count)}>
+                        {count === 1 ? "1 Child" : `${count} Children`}
+                      </option>
+                    ))}
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "children"} />
+                </div>
+                {renderFieldError(fieldErrors.children, "err-walkin-children")}
               </div>
             </div>
           </section>
+
           <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
             <header className="border-b border-border pb-gutter-md">
               <h2
                 data-design-text-token="section-heading"
                 className="font-section text-section-heading text-on-surface"
               >
-                {"Guest Information"}
+                Guest Information
               </h2>
             </header>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
@@ -181,86 +1169,172 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Full Name"}
+                  Full Name
                 </label>
                 <input
+                  ref={nameRef}
                   id="guest-name"
                   type="text"
                   placeholder="Enter guest full name"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  aria-invalid={Boolean(fieldErrors.guestName)}
+                  value={guestName}
+                  onChange={(e) => {
+                    clearFieldError("guestName");
+                    setGuestName(e.target.value);
+                  }}
+                  onBlur={() => {
+                    const trimmed = guestName.trim();
+                    if (trimmed && !isValidGuestName(trimmed)) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        guestName: "Enter a valid full name (at least 2 letters, no numbers).",
+                      }));
+                    } else {
+                      clearFieldError("guestName");
+                    }
+                  }}
+                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.guestName))}
                 />
+                {renderFieldError(fieldErrors.guestName, "err-walkin-name")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="guest-phone"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Mobile Number"}
+                  Mobile Number
                 </label>
                 <input
+                  ref={phoneRef}
                   id="guest-phone"
                   type="tel"
-                  placeholder="+91 98765 43210"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="Enter 10-digit mobile number (starts with 6-9)"
+                  aria-invalid={Boolean(fieldErrors.guestPhone)}
+                  value={guestPhone}
+                  onChange={(e) => {
+                    clearFieldError("guestPhone");
+                    setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                  }}
+                  onBlur={() => {
+                    const digits = guestPhone.trim();
+                    if (digits && !/^[6-9]/.test(digits)) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        guestPhone: "Mobile number must start with 6, 7, 8, or 9.",
+                      }));
+                    } else if (digits && digits.length !== 10) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        guestPhone: "Mobile number must be exactly 10 digits.",
+                      }));
+                    } else {
+                      clearFieldError("guestPhone");
+                    }
+                  }}
+                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.guestPhone))}
                 />
+                {renderFieldError(fieldErrors.guestPhone, "err-walkin-phone")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="guest-email"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Email Address"}
+                  Email Address
                 </label>
                 <input
+                  ref={emailRef}
                   id="guest-email"
                   type="email"
-                  placeholder="guest@domain.com"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  placeholder="Enter email address (guest@domain.com)"
+                  aria-invalid={Boolean(fieldErrors.guestEmail)}
+                  value={guestEmail}
+                  onChange={(e) => {
+                    clearFieldError("guestEmail");
+                    setGuestEmail(e.target.value);
+                  }}
+                  onBlur={() => {
+                    const trimmed = guestEmail.trim();
+                    if (trimmed && !isValidGuestEmail(trimmed)) {
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        guestEmail: "Enter a valid email address (e.g., guest@domain.com).",
+                      }));
+                    } else {
+                      clearFieldError("guestEmail");
+                    }
+                  }}
+                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.guestEmail))}
                 />
+                {renderFieldError(fieldErrors.guestEmail, "err-walkin-email")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="id-type"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"ID Proof Type"}
+                  ID Proof Type
                 </label>
-                <select
-                  id="id-type"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="aadhaar">{"Aadhaar Card"}</option>
-                  <option value="passport">{"Passport"}</option>
-                  <option value="dl">{"Driving License"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={idTypeRef}
+                    id="id-type"
+                    aria-invalid={Boolean(fieldErrors.idProofType)}
+                    value={idProofType}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      clearFieldError("idProofType");
+                      setIdProofType(e.target.value as "" | WalkInIdProofType);
+                    }}
+                    {...selectHandlers("idType")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.idProofType))}
+                  >
+                    <option value="">Select ID proof type</option>
+                    <option value="aadhaar">Aadhaar Card</option>
+                    <option value="passport">Passport</option>
+                    <option value="dl">Driving License</option>
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "idType"} />
+                </div>
+                {renderFieldError(fieldErrors.idProofType, "err-walkin-idtype")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs sm:col-span-2">
                 <label
                   htmlFor="special-requests"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Special Requests / Notes"}
+                  Special Requests / Notes
                 </label>
                 <textarea
                   id="special-requests"
                   rows={2}
-                  placeholder="Early check-in, extra pillow, airport pickup..."
+                  placeholder="Enter special requests or notes (early check-in, extra pillow...)"
+                  value={specialRequests}
+                  onChange={(e) => setSpecialRequests(e.target.value)}
                   className="p-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                ></textarea>
+                />
               </div>
             </div>
           </section>
+
           <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
             <header className="border-b border-border pb-gutter-md">
               <h2
                 data-design-text-token="section-heading"
                 className="font-section text-section-heading text-on-surface"
               >
-                {"Payment & Billing"}
+                Payment &amp; Billing
               </h2>
             </header>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
@@ -270,167 +1344,260 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Payment Mode"}
+                  Payment Mode
                 </label>
-                <select
-                  id="payment-mode"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="upi">{"UPI"}</option>
-                  <option value="edc">{"Card (EDC Terminal)"}</option>
-                  <option value="cash">{"Cash"}</option>
-                  <option value="later">{"Pay at Checkout"}</option>
-                </select>
+                <div className="relative">
+                  <select
+                    ref={paymentModeRef}
+                    id="payment-mode"
+                    aria-invalid={Boolean(fieldErrors.paymentMode)}
+                    value={paymentMode}
+                    style={{ backgroundImage: "none" }}
+                    onChange={(e) => {
+                      setOpenDropdown(null);
+                      clearFieldError("paymentMode");
+                      const nextMode = e.target.value as "" | WalkInPaymentMode;
+                      setPaymentMode(nextMode);
+                      clearFieldError("advanceAmount");
+                      if (nextMode === "later") {
+                        setAdvanceEdited(true);
+                        setAdvanceAmount("0");
+                      } else {
+                        setAdvanceEdited(false);
+                      }
+                    }}
+                    {...selectHandlers("paymentMode")}
+                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.paymentMode))}
+                  >
+                    <option value="">Select payment mode</option>
+                    <option value="upi">UPI</option>
+                    <option value="edc">Card (EDC Terminal)</option>
+                    <option value="cash">Cash</option>
+                    <option value="later">Pay at Checkout</option>
+                  </select>
+                  <SelectChevron isOpen={openDropdown === "paymentMode"} />
+                </div>
+                {renderFieldError(fieldErrors.paymentMode, "err-walkin-payment-mode")}
               </div>
+
               <div className="flex flex-col gap-gutter-xs">
                 <label
                   htmlFor="advance-amount"
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  {"Advance Collected (₹)"}
+                  Advance Collected (₹)
                 </label>
                 <input
+                  ref={advanceRef}
                   id="advance-amount"
                   type="text"
-                  defaultValue="21,280"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  placeholder="Enter advance amount"
+                  aria-invalid={Boolean(fieldErrors.advanceAmount)}
+                  value={displayAdvanceValue}
+                  onChange={(e) => {
+                    clearFieldError("advanceAmount");
+                    setAdvanceEdited(true);
+                    setAdvanceAmount(e.target.value);
+                  }}
+                  className={fieldClass(
+                    `${INPUT_BASE_CLASS} tabular-nums`,
+                    Boolean(fieldErrors.advanceAmount),
+                  )}
                 />
+                {renderFieldError(fieldErrors.advanceAmount, "err-walkin-advance")}
               </div>
             </div>
           </section>
         </div>
+
         <aside className="lg:col-span-4 bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg sticky top-24">
           <header className="border-b border-border pb-gutter-md">
             <h2
               data-design-text-token="section-heading"
               className="font-section text-section-heading text-on-surface"
             >
-              {"Booking Summary"}
+              Booking Summary
             </h2>
             <p
               data-design-text-token="supporting-sm"
               className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5"
             >
-              {"V Convention"}
+              {selectedHotel?.name ?? "V Convention"}
             </p>
           </header>
+
           <div className="flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between">
               <span
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface-muted"
               >
-                {"Room"}
+                Room
               </span>
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface"
               >
-                {"404 • Suite"}
+                {selectedRoom && selectedCategory
+                  ? `${selectedRoom.roomNumber} • ${selectedCategory.name}`
+                  : selectedCategory
+                    ? `— • ${selectedCategory.name}`
+                    : "—"}
               </span>
             </div>
+
             <div className="flex items-center justify-between">
               <span
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface-muted"
               >
-                {"Stay Duration"}
+                Stay Duration
               </span>
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface tabular-nums"
               >
-                {"2 Nights (02–04 Dec)"}
+                {nights > 0 ? formatStayRangeLabel(checkInDate, checkOutDate) : "—"}
               </span>
             </div>
+
             <div className="flex items-center justify-between">
               <span
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface-muted"
               >
-                {"Guests"}
+                Guest Name
+              </span>
+              <span
+                data-design-text-token="body-md"
+                className="font-body text-body-md text-on-surface truncate max-w-[180px] text-right"
+              >
+                {guestName.trim() || "—"}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <span
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface-muted"
+              >
+                Guests
               </span>
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface"
               >
-                {"2 Adults, 0 Children"}
+                {adults !== "" || children !== ""
+                  ? `${adults || "0"} ${adults === "1" ? "Adult" : "Adults"}, ${children || "0"} ${children === "1" ? "Child" : "Children"}`
+                  : "—"}
               </span>
             </div>
           </div>
+
           <div className="border-t border-border pt-gutter-md flex flex-col gap-gutter-sm">
             <div className="flex items-center justify-between">
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface-muted"
               >
-                {"Room Tariff (2 × ₹9,500)"}
+                {`Room Tariff (${billableNights} × ₹${formatInr(nightlyRate)})`}
               </span>
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface tabular-nums"
               >
-                {"₹19,000"}
+                {`₹${formatInr(roomTariff)}`}
               </span>
             </div>
+
             <div className="flex items-center justify-between">
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface-muted"
               >
-                {"GST (12%)"}
+                GST (12%)
               </span>
               <span
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface tabular-nums"
               >
-                {"₹2,280"}
+                {`₹${formatInr(gstAmount)}`}
               </span>
             </div>
+
             <div className="border-t border-border pt-gutter-sm mt-gutter-xs flex items-center justify-between">
               <span
                 data-design-text-token="card-title"
                 className="font-body text-card-title text-on-surface"
               >
-                {"Total Payable"}
+                Total Payable
               </span>
               <span
                 data-design-text-token="section-heading"
                 className="font-section text-section-heading text-primary tabular-nums"
               >
-                {"₹21,280"}
+                {`₹${formatInr(totalPayable)}`}
               </span>
             </div>
           </div>
+
           <div className="flex flex-col gap-gutter-sm pt-gutter-xs">
             <button
+              id="confirm-walkin-checkin-btn"
               data-component-id="button-primary"
               data-component-type="button"
               data-component-variant="primary"
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
+              disabled={Boolean(submittingAction)}
+              className={`w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ${
+                submittingAction === "check_in" ? "opacity-60 cursor-wait" : ""
+              }`}
             >
-              {" "}
               <span data-design-text-token="label-md" className="font-label text-label-md">
-                {"Confirm Walk-In & Check In"}
-              </span>{" "}
+                {submittingAction === "check_in" ? "Saving..." : "Confirm Walk-In & Check In"}
+              </span>
             </button>
+
             <button
+              id="reserve-without-checkin-btn"
               data-component-id="button-secondary"
               data-component-type="button"
               data-component-variant="secondary"
               type="button"
-              className="w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change"
+              disabled={Boolean(submittingAction)}
+              onClick={() => void submitBooking("reserve")}
+              className={`w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change ${
+                submittingAction === "reserve" ? "opacity-60 cursor-wait" : ""
+              }`}
             >
-              {" "}
               <span data-design-text-token="label-md" className="font-label text-label-md">
-                {"Reserve Without Check-In"}
-              </span>{" "}
+                {submittingAction === "reserve" ? "Saving..." : "Reserve Without Check-In"}
+              </span>
             </button>
           </div>
         </aside>
       </form>
+
+      {toast ? (
+        <div
+          id="walkin-toast"
+          role="status"
+          aria-live="polite"
+          style={
+            toast.isError
+              ? undefined
+              : { backgroundColor: "#16a34a", color: "#ffffff", borderColor: "#15803d" }
+          }
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${
+            toast.isError
+              ? "bg-error-container text-on-error-container border-error/30"
+              : "bg-green-600 text-white border-green-700"
+          }`}
+        >
+          {toast.message}
+        </div>
+      ) : null}
     </main>
   );
 }
