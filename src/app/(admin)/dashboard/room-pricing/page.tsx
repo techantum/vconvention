@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Pagination } from "@/components/ui/pagination";
 
 type HotelOptionDto = {
@@ -118,6 +117,12 @@ export default function RoomPricingPage() {
   const [isToggling, setIsToggling] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    dashboard: false,
+    "hotel-management": true,
+    reservations: false,
+    ota: false,
+  });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -268,7 +273,7 @@ export default function RoomPricingPage() {
     (defaultPropertyId !== "" && activePropertyId !== defaultPropertyId) ||
     filterCategory !== "all" ||
     filterStatus !== "all";
-  // || dayFilter !== "1";
+    // || dayFilter !== "1";
 
   function resetFilters() {
     setFilterProperty(defaultPropertyId);
@@ -338,8 +343,9 @@ export default function RoomPricingPage() {
       {/* Fixed Left Sidebar (260px on desktop, drawer on mobile) */}
       <aside
         id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col transform transition-transform duration-200 lg:static lg:translate-x-0 ${mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-          }`}
+        className={`fixed inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col transform transition-transform duration-200 lg:static lg:translate-x-0 ${
+          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
       >
         <div className="h-16 px-gutter-xl flex items-center justify-between border-b border-border shrink-0">
           <Link
@@ -786,10 +792,11 @@ export default function RoomPricingPage() {
                     }}
                     onBlur={() => setOpenDropdown(null)}
                     style={{ backgroundImage: "none" }}
-                    className={`appearance-none w-full sm:w-auto ${filter.key === "property"
+                    className={`appearance-none w-full sm:w-auto ${
+                      filter.key === "property"
                         ? ""
                         : "sm:max-w-[145px] xl:max-w-[175px] truncate "
-                      }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
+                    }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
                   >
                     {filter.options.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -945,10 +952,11 @@ export default function RoomPricingPage() {
                           </td>
                           <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${isActive
+                              className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
+                                isActive
                                   ? "bg-success-container text-on-success-container"
                                   : "bg-surface-muted text-on-surface-muted"
-                                }`}
+                              }`}
                             >
                               <span data-design-text-token="supporting-sm">
                                 {isActive ? "Synced" : "Disabled"}
@@ -967,10 +975,11 @@ export default function RoomPricingPage() {
                               <button
                                 type="button"
                                 onClick={() => setConfirmTarget(plan)}
-                                className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${isActive
+                                className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
+                                  isActive
                                     ? "text-on-error-container hover:bg-error-container"
                                     : "text-on-success-container hover:bg-success-container"
-                                  }`}
+                                }`}
                               >
                                 {isActive ? "Disable" : "Enable"}
                               </button>
@@ -1036,10 +1045,11 @@ export default function RoomPricingPage() {
                 type="button"
                 disabled={isToggling}
                 onClick={handleConfirmToggle}
-                className={`h-9 px-gutter-md rounded-control font-label text-label-md ${disablingTarget
+                className={`h-9 px-gutter-md rounded-control font-label text-label-md ${
+                  disablingTarget
                     ? "bg-error text-on-primary hover:opacity-90"
                     : "bg-primary text-on-primary hover:bg-primary-hover"
-                  }`}
+                }`}
               >
                 {isToggling ? "Updating..." : disablingTarget ? "Disable" : "Enable"}
               </button>
@@ -1054,10 +1064,11 @@ export default function RoomPricingPage() {
           id="rp-toast"
           role="status"
           aria-live="polite"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${
+            toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : "bg-success-container text-on-success-container border-success/30"
-            }`}
+          }`}
         >
           {toast.message}
         </div>
