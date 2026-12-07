@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { getErrorMessage, readApiData } from "../user-management-api";
+import { isValidMobileNumber, isValidPassword } from "@/lib/validations/management";
 
 type RoleOption = {
   id: string;
@@ -28,11 +29,6 @@ type UserDetails = {
   } | null;
 };
 
-type Invitation = {
-  email: string;
-  url: string;
-};
-
 type UserFormClientProps = {
   userId: string | null;
 };
@@ -50,18 +46,27 @@ export function UserFormClient({ userId }: UserFormClientProps) {
   const [phone, setPhone] = useState("");
   const [roleId, setRoleId] = useState("");
   const [hotelId, setHotelId] = useState("");
-  const [status, setStatus] = useState("invited");
+  const [status, setStatus] = useState("active");
+  const [password, setPassword] = useState("");
+  const [confirmCreatePassword, setConfirmCreatePassword] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [invitation, setInvitation] = useState<Invitation | null>(null);
-  const [invitationCopied, setInvitationCopied] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordNotice, setPasswordNotice] = useState("");
   const [passwordChanged, setPasswordChanged] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+  const [roleError, setRoleError] = useState("");
+  const [organisationError, setOrganisationError] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [confirmPasswordError, setConfirmPasswordError] = useState("");
+  const [newPasswordError, setNewPasswordError] = useState("");
+  const [confirmNewPasswordError, setConfirmNewPasswordError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -104,7 +109,9 @@ export function UserFormClient({ userId }: UserFormClientProps) {
           setName("");
           setEmail("");
           setPhone("");
-          setStatus("invited");
+          setStatus("active");
+          setPassword("");
+          setConfirmCreatePassword("");
           setHotelId("");
         }
 
@@ -127,40 +134,66 @@ export function UserFormClient({ userId }: UserFormClientProps) {
   }, [userId]);
 
   const selectedRole = useMemo(() => roles.find((role) => role.id === roleId), [roleId, roles]);
-  const isPendingInvitation = status === "invited";
   const isEnabled = status === "active";
   const statusBadgeClass =
     status === "active"
       ? "bg-success-container text-on-success-container"
-      : status === "invited"
-        ? "bg-warning-container text-on-warning-container"
-        : "bg-error-container text-on-error-container";
+      : "bg-error-container text-on-error-container";
   const statusBadgeLabel = userId
     ? status === "active"
       ? "Active"
-      : status === "suspended"
-        ? "Suspended"
-        : "Invitation pending"
-    : "Invitation pending";
-  const statusHelp = !userId
-    ? "The user will activate their account from the invitation link."
-    : isPendingInvitation
-      ? "Invitation pending"
-      : isEnabled
-        ? "Enabled (Active)"
-        : "Disabled (Suspended)";
+      : "Suspended"
+    : "Active";
+  const statusHelp = isEnabled ? "Enabled (Active)" : "Disabled (Suspended)";
 
   async function submitUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setNameError("");
+    setEmailError("");
+    setPhoneError("");
+    setRoleError("");
+    setOrganisationError("");
+    setPasswordError("");
+    setConfirmPasswordError("");
+
+    let hasFieldError = false;
+    if (!name.trim()) {
+      setNameError("Please enter a valid name.");
+      hasFieldError = true;
+    }
+    if (!userId && !email.trim()) {
+      setEmailError("Please enter a valid email.");
+      hasFieldError = true;
+    } else if (!userId && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setEmailError("Please enter a valid email.");
+      hasFieldError = true;
+    }
     if (!selectedRole) {
-      setError("Choose an active role.");
-      return;
+      setRoleError("Please select a role.");
+      hasFieldError = true;
     }
-    if (!selectedRole.isGlobal && !hotelId) {
-      setError("Choose an organisation for this role.");
-      return;
+    if (selectedRole && !selectedRole.isGlobal && !hotelId) {
+      setOrganisationError("Please select an organisation.");
+      hasFieldError = true;
     }
+    if (phone.trim() && !isValidMobileNumber(phone.trim())) {
+      setPhoneError("Please enter a valid mobile number.");
+      hasFieldError = true;
+    }
+    if (!userId) {
+      if (!isValidPassword(password)) {
+        setPasswordError(
+          "Password must be at least 8 characters and include one uppercase letter, one number, one symbol, and no spaces.",
+        );
+        hasFieldError = true;
+      }
+      if (password !== confirmCreatePassword) {
+        setConfirmPasswordError("The passwords do not match.");
+        hasFieldError = true;
+      }
+    }
+    if (hasFieldError) return;
 
     const payload: {
       name: string;
@@ -168,6 +201,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
       roleId: string;
       hotelId: string | null;
       email?: string;
+      password?: string;
       status?: string;
     } = {
       name: name.trim(),
@@ -175,8 +209,12 @@ export function UserFormClient({ userId }: UserFormClientProps) {
       roleId: selectedRole.id,
       hotelId: selectedRole.isGlobal ? null : hotelId,
     };
-    if (!userId) payload.email = email.trim();
-    else if (!isPendingInvitation) payload.status = status;
+    if (!userId) {
+      payload.email = email.trim();
+      payload.password = password;
+    } else {
+      payload.status = status;
+    }
 
     setIsSaving(true);
     try {
@@ -192,12 +230,8 @@ export function UserFormClient({ userId }: UserFormClientProps) {
         await readApiData<{ user: UserDetails }>(response, "Unable to save user.");
         router.push("/dashboard/all-users");
       } else {
-        const result = await readApiData<{
-          invitationUrl: string;
-          user: { email: string };
-        }>(response, "Unable to create invitation.");
-        setInvitation({ email: result.user.email, url: result.invitationUrl });
-        setInvitationCopied(false);
+        await readApiData<{ user: UserDetails }>(response, "Unable to create user.");
+        router.push("/dashboard/all-users");
       }
     } catch (saveFailure) {
       setError(getErrorMessage(saveFailure, "Unable to save user."));
@@ -209,12 +243,16 @@ export function UserFormClient({ userId }: UserFormClientProps) {
   async function changePassword() {
     setPasswordNotice("");
     setPasswordChanged(false);
-    if (newPassword.length < 12 || newPassword.length > 128) {
-      setPasswordNotice("Password must be between 12 and 128 characters.");
+    setNewPasswordError("");
+    setConfirmNewPasswordError("");
+    if (!isValidPassword(newPassword)) {
+      setNewPasswordError(
+        "Password must be at least 8 characters and include one uppercase letter, one number, one symbol, and no spaces.",
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordNotice("The passwords do not match.");
+      setConfirmNewPasswordError("The passwords do not match.");
       return;
     }
     if (!userId) return;
@@ -240,18 +278,8 @@ export function UserFormClient({ userId }: UserFormClientProps) {
     }
   }
 
-  async function copyInvitation() {
-    if (!invitation) return;
-    try {
-      await navigator.clipboard.writeText(invitation.url);
-      setInvitationCopied(true);
-    } catch (copyFailure) {
-      setError(getErrorMessage(copyFailure, "Unable to copy the invitation link."));
-    }
-  }
-
   return (
-    <main className="flex max-w-5xl flex-1 flex-col gap-6 p-4 sm:p-6">
+    <main className="flex w-full flex-1 flex-col gap-6 p-4 sm:p-6">
       <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-3 border-b border-border bg-surface/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:-mt-6 sm:px-6">
         <Link
           href="/dashboard/all-users"
@@ -272,34 +300,30 @@ export function UserFormClient({ userId }: UserFormClientProps) {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-[26px] leading-8 font-semibold tracking-tight text-on-surface">
-              {userId ? "Edit User" : "Invite User"}
+              {userId ? "Edit User" : "Create User"}
             </h1>
             <p className="text-sm text-on-surface-muted">
-              Invite staff members, assign their role at V Convention, and manage account access.
+              Create staff accounts, assign roles at V Convention, and manage account access.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <span className="inline-flex items-center rounded-full bg-surface-muted px-3 py-1.5 text-xs text-on-surface-muted">
-              {userId ? `Edit: ${name || "User"}` : "Invite User"}
+              {userId ? `Edit: ${name || "User"}` : "Create User"}
             </span>
-            {!invitation ? (
-              <>
-                <Link
-                  href="/dashboard/all-users"
-                  className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-sm text-on-surface hover:bg-surface-muted"
-                >
-                  Cancel
-                </Link>
-                <button
-                  type="submit"
-                  form="user-form"
-                  disabled={isLoading || Boolean(loadError) || isSaving}
-                  className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
-                >
-                  {isSaving ? "Saving..." : userId ? "Save User" : "Create Invitation"}
-                </button>
-              </>
-            ) : null}
+            <Link
+              href="/dashboard/all-users"
+              className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-sm text-on-surface hover:bg-surface-muted"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              form="user-form"
+              disabled={isLoading || Boolean(loadError) || isSaving}
+              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+            >
+              {isSaving ? "Saving..." : userId ? "Save User" : "Create User"}
+            </button>
           </div>
         </div>
       </div>
@@ -326,32 +350,12 @@ export function UserFormClient({ userId }: UserFormClientProps) {
         </p>
       ) : null}
 
-      {invitation ? (
-        <div className="rounded-control border border-success bg-success-container p-4 text-on-success-container">
-          <p className="font-medium">
-            Invitation created. Copy this one-time setup link and share it with {invitation.email}.
-          </p>
-          <input
-            readOnly
-            value={invitation.url}
-            aria-label="Invitation link"
-            className="mt-3 h-10 w-full rounded-control border border-border bg-white px-3 text-sm text-on-surface"
-          />
-          <button
-            type="button"
-            onClick={() => void copyInvitation()}
-            className="mt-3 rounded-control bg-primary px-4 py-2 text-sm font-medium text-on-primary"
-          >
-            {invitationCopied ? "Copied" : "Copy invitation link"}
-          </button>
-          <p className="mt-2 text-xs">This link expires in 7 days and can only be used once.</p>
-        </div>
-      ) : (
-        <form
-          id="user-form"
-          onSubmit={(event) => void submitUser(event)}
-          className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-4 sm:p-6"
-        >
+      <form
+        id="user-form"
+        noValidate
+        onSubmit={(event) => void submitUser(event)}
+        className="flex w-full flex-col gap-6 rounded-card border border-border bg-surface-card p-4 sm:p-6"
+      >
           <section className="flex flex-col gap-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div>
@@ -377,11 +381,17 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                 <input
                   id="user-name"
                   type="text"
-                  required
+                  aria-invalid={Boolean(nameError)}
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setNameError("");
+                  }}
                   className={fieldClassName}
                 />
+                {nameError ? (
+                  <p className="text-xs text-red-600">{nameError}</p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="user-email" className={labelClassName}>
@@ -389,13 +399,19 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                 </label>
                 <input
                   id="user-email"
-                  type="email"
-                  required
+                  type="text"
+                  aria-invalid={Boolean(emailError)}
                   readOnly={Boolean(userId)}
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setEmailError("");
+                  }}
                   className={`${fieldClassName} ${userId ? "bg-surface-muted" : ""}`}
                 />
+                {emailError ? (
+                  <p className="text-xs text-red-600">{emailError}</p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="user-role" className={labelClassName}>
@@ -403,11 +419,12 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                 </label>
                 <select
                   id="user-role"
-                  required
+                  aria-invalid={Boolean(roleError)}
                   value={roleId}
                   onChange={(event) => {
                     setRoleId(event.target.value);
                     setHotelId("");
+                    setRoleError("");
                   }}
                   className={fieldClassName}
                 >
@@ -417,6 +434,9 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                     </option>
                   ))}
                 </select>
+                {roleError ? (
+                  <p className="text-xs text-red-600">{roleError}</p>
+                ) : null}
               </div>
               {selectedRole && !selectedRole.isGlobal ? (
                 <div className="flex flex-col gap-1.5">
@@ -425,9 +445,12 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                   </label>
                   <select
                     id="user-organisation"
-                    required
+                    aria-invalid={Boolean(organisationError)}
                     value={hotelId}
-                    onChange={(event) => setHotelId(event.target.value)}
+                    onChange={(event) => {
+                      setHotelId(event.target.value);
+                      setOrganisationError("");
+                    }}
                     className={fieldClassName}
                   >
                     <option value="">Select an organisation</option>
@@ -437,6 +460,9 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                       </option>
                     ))}
                   </select>
+                  {organisationError ? (
+                    <p className="text-xs text-red-600">{organisationError}</p>
+                  ) : null}
                 </div>
               ) : null}
               <div className="flex flex-col gap-1.5">
@@ -446,11 +472,68 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                 <input
                   id="user-phone"
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  aria-invalid={Boolean(phoneError)}
                   value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
+                  onChange={(event) => {
+                    setPhone(event.target.value.replace(/\D/g, "").slice(0, 10));
+                    setPhoneError("");
+                  }}
                   className={fieldClassName}
                 />
+                {phoneError ? (
+                  <p className="text-xs text-red-600">{phoneError}</p>
+                ) : null}
               </div>
+              {!userId ? (
+                <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="user-password" className={labelClassName}>
+                      Password
+                    </label>
+                    <input
+                      id="user-password"
+                      type="password"
+                      minLength={8}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      aria-invalid={Boolean(passwordError)}
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value.replace(/\s/g, ""));
+                        setPasswordError("");
+                      }}
+                      className={fieldClassName}
+                    />
+                    {passwordError ? (
+                      <p className="text-xs text-red-600">{passwordError}</p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="confirm-user-password" className={labelClassName}>
+                      Confirm Password
+                    </label>
+                    <input
+                      id="confirm-user-password"
+                      type="password"
+                      minLength={8}
+                      maxLength={128}
+                      autoComplete="new-password"
+                      aria-invalid={Boolean(confirmPasswordError)}
+                      value={confirmCreatePassword}
+                      onChange={(event) => {
+                        setConfirmCreatePassword(event.target.value.replace(/\s/g, ""));
+                        setConfirmPasswordError("");
+                      }}
+                      className={fieldClassName}
+                    />
+                    {confirmPasswordError ? (
+                      <p className="text-xs text-red-600">{confirmPasswordError}</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </section>
 
@@ -459,16 +542,14 @@ export function UserFormClient({ userId }: UserFormClientProps) {
               <div>
                 <p className={labelClassName}>Account Access Status</p>
                 <p className="mt-1 text-xs text-on-surface-muted">
-                  {isPendingInvitation
-                    ? statusHelp
-                    : "Disable to immediately revoke dashboard login without deleting audit history."}
+                  Disable to immediately revoke dashboard login without deleting audit history.
                 </p>
               </div>
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={isEnabled}
-                  disabled={!userId || isPendingInvitation}
+                  disabled={!userId}
                   onChange={(event) => setStatus(event.target.checked ? "active" : "suspended")}
                   className="h-4 w-4 rounded border-border text-primary focus:ring-primary/30"
                 />
@@ -479,12 +560,13 @@ export function UserFormClient({ userId }: UserFormClientProps) {
             </div>
           </section>
 
-          {userId && !isPendingInvitation ? (
+          {userId ? (
             <section className="flex flex-col gap-4 border-t border-border pt-4">
               <div>
                 <h2 className="text-lg leading-6 font-semibold text-on-surface">Change Password</h2>
                 <p className="mt-1 text-sm text-on-surface-muted">
-                  Set a new password for this user. They will need it the next time they sign in.
+                  Set an initial password or replace the current one. Setting a password activates
+                  legacy pending invitations.
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -495,13 +577,20 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                   <input
                     id="new-password"
                     type="password"
-                    minLength={12}
+                    minLength={8}
                     maxLength={128}
                     autoComplete="new-password"
+                    aria-invalid={Boolean(newPasswordError)}
                     value={newPassword}
-                    onChange={(event) => setNewPassword(event.target.value)}
+                    onChange={(event) => {
+                      setNewPassword(event.target.value.replace(/\s/g, ""));
+                      setNewPasswordError("");
+                    }}
                     className={fieldClassName}
                   />
+                  {newPasswordError ? (
+                    <p className="text-xs text-red-600">{newPasswordError}</p>
+                  ) : null}
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="confirm-password" className={labelClassName}>
@@ -510,13 +599,22 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                   <input
                     id="confirm-password"
                     type="password"
-                    minLength={12}
+                    minLength={8}
                     maxLength={128}
                     autoComplete="new-password"
+                    aria-invalid={Boolean(confirmNewPasswordError)}
                     value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    onChange={(event) =>
+                      {
+                        setConfirmPassword(event.target.value.replace(/\s/g, ""));
+                        setConfirmNewPasswordError("");
+                      }
+                    }
                     className={fieldClassName}
                   />
+                  {confirmNewPasswordError ? (
+                    <p className="text-xs text-red-600">{confirmNewPasswordError}</p>
+                  ) : null}
                 </div>
               </div>
               {passwordNotice ? (
@@ -538,29 +636,13 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                   onClick={() => void changePassword()}
                   className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
                 >
-                  {isChangingPassword ? "Changing Password..." : "Change Password"}
+                  {isChangingPassword ? "Saving Password..." : "Set / Change Password"}
                 </button>
               </div>
             </section>
           ) : null}
 
-          <footer className="flex justify-end gap-3 border-t border-border pt-4">
-            <Link
-              href="/dashboard/all-users"
-              className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-sm text-on-surface hover:bg-surface-muted"
-            >
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              disabled={isLoading || Boolean(loadError) || isSaving}
-              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
-            >
-              {isSaving ? "Saving..." : userId ? "Save User" : "Create Invitation"}
-            </button>
-          </footer>
         </form>
-      )}
     </main>
   );
 }

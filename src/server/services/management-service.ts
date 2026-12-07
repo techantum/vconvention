@@ -1,8 +1,7 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNull, like } from "drizzle-orm";
-import { getServerEnv } from "@/config/env";
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth/auth";
-import { account, session, user, verification } from "@/lib/db/auth-schema";
+import { account, session, user } from "@/lib/db/auth-schema";
 import { db } from "@/lib/db/client";
 import {
   hotels,
@@ -27,13 +26,7 @@ import {
   lockSuperAdminAssignmentChanges,
 } from "@/server/services/super-admin-guard";
 
-const invitationLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 type ManagementTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-function invitationUrl(token: string) {
-  const { BETTER_AUTH_URL } = getServerEnv();
-  return `${new URL("/accept-invitation", BETTER_AUTH_URL).toString()}#token=${encodeURIComponent(token)}`;
-}
 
 export async function requireGlobalManagementPermission(userId: string, permission: string) {
   const access = await loadAccessContext(userId);
@@ -252,7 +245,7 @@ export async function getManagedUser(userId: string) {
   };
 }
 
-export async function inviteManagedUser(actorId: string, input: unknown) {
+export async function createManagedUser(actorId: string, input: unknown) {
   const access = await requireGlobalManagementPermission(actorId, "users.create");
   const data = createUserSchema.parse(input);
   const role = await validateAssignment(data.roleId, data.hotelId, access);
@@ -266,9 +259,8 @@ export async function inviteManagedUser(actorId: string, input: unknown) {
     throw new AppError(409, "EMAIL_IN_USE", "An account with this email already exists.");
 
   const userId = randomUUID();
-  const token = randomBytes(32).toString("base64url");
-  const digest = createHash("sha256").update(token).digest("hex");
-  const expiresAt = new Date(Date.now() + invitationLifetimeMs);
+  const context = await auth.$context;
+  const passwordHash = await context.password.hash(data.password);
 
   await db.transaction(async (tx) => {
     await lockAssignableRole(tx, role.id, data.hotelId, access);
@@ -281,25 +273,28 @@ export async function inviteManagedUser(actorId: string, input: unknown) {
       name: data.name,
       email,
       phone: data.phone || null,
-      emailVerified: false,
-      status: "invited",
+      emailVerified: true,
+      status: "active",
     });
     await tx.insert(userHotelRoles).values({
       userId,
       roleId: role.id,
       hotelId: data.hotelId,
     });
-    await tx.insert(verification).values({
+    await tx.insert(account).values({
       id: randomUUID(),
-      identifier: `user-invitation:${digest}`,
-      value: userId,
-      expiresAt,
+      accountId: userId,
+      providerId: "credential",
+      userId,
+      password: passwordHash,
+      createdAt: new Date(),
+      updatedAt: new Date(),
     });
   });
 
   await writeAuditLog({
     userId: actorId,
-    action: "users.invited",
+    action: "users.created",
     entityType: "user",
     entityId: userId,
     metadata: { email, role: role.key, hotelId: data.hotelId },
@@ -307,51 +302,6 @@ export async function inviteManagedUser(actorId: string, input: unknown) {
 
   return {
     user: await getManagedUser(userId),
-    invitationUrl: invitationUrl(token),
-    expiresAt,
-  };
-}
-
-export async function resendManagedInvitation(actorId: string, targetUserId: string) {
-  await requireGlobalManagementPermission(actorId, "users.update");
-  const token = randomBytes(32).toString("base64url");
-  const digest = createHash("sha256").update(token).digest("hex");
-  const expiresAt = new Date(Date.now() + invitationLifetimeMs);
-  await db.transaction(async (tx) => {
-    const [target] = await tx
-      .select()
-      .from(user)
-      .where(eq(user.id, targetUserId))
-      .limit(1)
-      .for("update");
-    if (!target) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
-    if (target.status !== "invited") {
-      throw new AppError(409, "USER_NOT_INVITED", "Only pending invitations can be resent.");
-    }
-    await tx
-      .delete(verification)
-      .where(
-        and(
-          eq(verification.value, targetUserId),
-          like(verification.identifier, "user-invitation:%"),
-        ),
-      );
-    await tx.insert(verification).values({
-      id: randomUUID(),
-      identifier: `user-invitation:${digest}`,
-      value: targetUserId,
-      expiresAt,
-    });
-  });
-  await writeAuditLog({
-    userId: actorId,
-    action: "users.invitation_resent",
-    entityType: "user",
-    entityId: targetUserId,
-  });
-  return {
-    invitationUrl: invitationUrl(token),
-    expiresAt,
   };
 }
 
@@ -433,28 +383,6 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
       .limit(1)
       .for("update");
     if (!lockedTarget) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
-    if (lockedTarget.status === "invited" && data.status !== undefined) {
-      throw new AppError(
-        409,
-        "INVITATION_PENDING",
-        "Pending invitations can only be activated by the invitee.",
-      );
-    }
-    if (data.status === "active") {
-      const [credential] = await tx
-        .select({ id: account.id })
-        .from(account)
-        .where(and(eq(account.userId, targetUserId), eq(account.providerId, "credential")))
-        .limit(1);
-      if (!credential) {
-        throw new AppError(
-          409,
-          "INVITATION_REQUIRED",
-          "The user must accept an invitation before activation.",
-        );
-      }
-    }
-
     if (role) {
       await lockAssignableRole(tx, role.id, data.hotelId!, access);
     }
@@ -507,14 +435,6 @@ export async function resetManagedUserPassword(
     .where(eq(user.id, targetUserId))
     .limit(1);
   if (!target) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
-  if (target.status === "invited") {
-    throw new AppError(
-      409,
-      "INVITATION_PENDING",
-      "The user must accept their invitation before a password can be changed.",
-    );
-  }
-
   const context = await auth.$context;
   const passwordHash = await context.password.hash(password);
   await db.transaction(async (tx) => {
@@ -525,32 +445,56 @@ export async function resetManagedUserPassword(
       .limit(1)
       .for("update");
     if (!lockedTarget) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
-    if (lockedTarget.status === "invited") {
-      throw new AppError(
-        409,
-        "INVITATION_PENDING",
-        "The user must accept their invitation before a password can be changed.",
-      );
-    }
-
     const [credential] = await tx
       .select({ id: account.id })
       .from(account)
       .where(and(eq(account.userId, targetUserId), eq(account.providerId, "credential")))
       .limit(1)
       .for("update");
-    if (!credential) {
-      throw new AppError(
-        409,
-        "PASSWORD_NOT_SET",
-        "This user does not have a password-based account.",
-      );
+    const now = new Date();
+    if (credential) {
+      await tx
+        .update(account)
+        .set({ password: passwordHash, updatedAt: now })
+        .where(eq(account.id, credential.id));
+    } else {
+      await tx.insert(account).values({
+        id: randomUUID(),
+        accountId: targetUserId,
+        providerId: "credential",
+        userId: targetUserId,
+        password: passwordHash,
+        createdAt: now,
+        updatedAt: now,
+      });
     }
 
-    await tx
-      .update(account)
-      .set({ password: passwordHash, updatedAt: new Date() })
-      .where(eq(account.id, credential.id));
+    if (lockedTarget.status === "invited") {
+      const [globalSuperAdmin] = await tx
+        .select({ id: userHotelRoles.id })
+        .from(userHotelRoles)
+        .innerJoin(roles, eq(roles.id, userHotelRoles.roleId))
+        .where(
+          and(
+            eq(userHotelRoles.userId, targetUserId),
+            eq(roles.key, "super_admin"),
+            eq(roles.isActive, true),
+            isNull(userHotelRoles.hotelId),
+          ),
+        )
+        .limit(1);
+      await ensureActiveSuperAdminRemains(
+        tx,
+        targetUserId,
+        Boolean(globalSuperAdmin),
+        Boolean(globalSuperAdmin),
+      );
+      await tx
+        .update(user)
+        .set({ status: "active", emailVerified: true })
+        .where(eq(user.id, targetUserId));
+    }
+
     await tx.delete(session).where(eq(session.userId, targetUserId));
   });
 
@@ -762,79 +706,3 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
   return (await listManagedRoles()).find((item) => item.id === roleId)!;
 }
 
-export async function acceptUserInvitation(input: { token: string; password: string }) {
-  const tokenDigest = createHash("sha256").update(input.token).digest("hex");
-  const now = new Date();
-  const [validInvitation] = await db
-    .select({ userId: verification.value })
-    .from(verification)
-    .where(
-      and(
-        eq(verification.identifier, `user-invitation:${tokenDigest}`),
-        gt(verification.expiresAt, now),
-      ),
-    )
-    .limit(1);
-  if (!validInvitation) {
-    throw new AppError(400, "INVALID_INVITATION", "This invitation is invalid or has expired.");
-  }
-
-  const context = await auth.$context;
-  const passwordHash = await context.password.hash(input.password);
-  const acceptedAt = new Date();
-  const invitation = await db.transaction(async (tx) => {
-    const [invitedUser] = await tx
-      .select()
-      .from(user)
-      .where(and(eq(user.id, validInvitation.userId), eq(user.status, "invited")))
-      .limit(1)
-      .for("update");
-    if (!invitedUser) {
-      throw new AppError(400, "INVALID_INVITATION", "This invitation is invalid or has expired.");
-    }
-    const [row] = await tx
-      .select()
-      .from(verification)
-      .where(
-        and(
-          eq(verification.identifier, `user-invitation:${tokenDigest}`),
-          eq(verification.value, invitedUser.id),
-          gt(verification.expiresAt, acceptedAt),
-        ),
-      )
-      .limit(1)
-      .for("update");
-    if (!row) {
-      throw new AppError(400, "INVALID_INVITATION", "This invitation is invalid or has expired.");
-    }
-    const [consumed] = await tx
-      .delete(verification)
-      .where(eq(verification.id, row.id))
-      .returning({ id: verification.id });
-    if (!consumed) {
-      throw new AppError(400, "INVALID_INVITATION", "This invitation is invalid or has expired.");
-    }
-    await tx
-      .update(user)
-      .set({ status: "active", emailVerified: true })
-      .where(eq(user.id, invitedUser.id));
-    await tx.insert(account).values({
-      id: randomUUID(),
-      accountId: invitedUser.id,
-      providerId: "credential",
-      userId: invitedUser.id,
-      password: passwordHash,
-      createdAt: acceptedAt,
-      updatedAt: acceptedAt,
-    });
-    return invitedUser;
-  });
-
-  await writeAuditLog({
-    userId: invitation.id,
-    action: "users.invitation_accepted",
-    entityType: "user",
-    entityId: invitation.id,
-  });
-  return { email: invitation.email };
-}

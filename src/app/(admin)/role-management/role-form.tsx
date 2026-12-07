@@ -213,7 +213,7 @@ export function RoleForm({
       <form
         id="role-form"
         onSubmit={onSubmit}
-        className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
+        className="flex w-full flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
       >
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
@@ -404,21 +404,6 @@ export function RoleForm({
           </div>
         </section>
 
-        <footer className="flex flex-wrap justify-end gap-3 border-t border-border pt-4">
-          <Link
-            href={backHref}
-            className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] leading-[18px] text-on-surface transition-colors hover:bg-surface-muted"
-          >
-            Cancel
-          </Link>
-          <button
-            type="submit"
-            disabled={disabled}
-            className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {pending ? "Saving..." : initialRole ? "Save Role" : "Create Role"}
-          </button>
-        </footer>
       </form>
     </main>
   );

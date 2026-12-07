@@ -179,6 +179,11 @@ export function WalkInBookingContent() {
                 </select>
               </div>
             </div>
+            <p className="font-supporting text-supporting-sm text-on-surface-muted">
+              EDC card, UPI QR, and remote online options are unavailable until a provider is
+              configured and confirms support. Selecting an option does not initiate or confirm a
+              payment.
+            </p>
           </section>
           <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
             <header className="border-b border-border pb-gutter-md">
@@ -289,11 +294,18 @@ export function WalkInBookingContent() {
                 </label>
                 <select
                   id="payment-mode"
+                  defaultValue="unconfigured"
                   className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 >
-                  <option value="upi">{"UPI"}</option>
-                  <option value="edc">{"Card (EDC Terminal)"}</option>
-                  <option value="cash">{"Cash"}</option>
+                  <option value="unconfigured" disabled>
+                    {"Select payment mode"}
+                  </option>
+                  <option value="edc_upi">{"UPI QR via EDC (when configured)"}</option>
+                  <option value="edc_card">{"Card via EDC terminal (when configured)"}</option>
+                  <option value="edc_remote">
+                    {"Remote online via EDC (provider support required)"}
+                  </option>
+                  <option value="cash">{"Cash (manual receipt)"}</option>
                   <option value="later">{"Pay at Checkout"}</option>
                 </select>
               </div>

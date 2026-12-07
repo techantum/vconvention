@@ -21,11 +21,6 @@ type ManagedRole = {
   name: string;
 };
 
-type Invitation = {
-  email: string;
-  url: string;
-};
-
 async function fetchUsersAndRoles() {
   const responses = await Promise.all([fetch("/api/users"), fetch("/api/roles")]);
   const [userData, roleData] = await Promise.all([
@@ -42,8 +37,6 @@ export function AllUsersClient() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [notice, setNotice] = useState("");
-  const [invitation, setInvitation] = useState<Invitation | null>(null);
-  const [invitationCopied, setInvitationCopied] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
@@ -125,34 +118,6 @@ export function AllUsersClient() {
     }
   }
 
-  async function resendInvitation(user: ManagedUser) {
-    setPendingUserId(user.id);
-    setNotice("");
-    setInvitation(null);
-    try {
-      const result = await readApiData<{ invitationUrl: string }>(
-        await fetch(`/api/users/${encodeURIComponent(user.id)}/invitation`, { method: "POST" }),
-        "Unable to resend invitation.",
-      );
-      setInvitation({ email: user.email, url: result.invitationUrl });
-      setInvitationCopied(false);
-    } catch (error) {
-      setNotice(getErrorMessage(error, "Unable to resend invitation."));
-    } finally {
-      setPendingUserId(null);
-    }
-  }
-
-  async function copyInvitation() {
-    if (!invitation) return;
-    try {
-      await navigator.clipboard.writeText(invitation.url);
-      setInvitationCopied(true);
-    } catch (error) {
-      setNotice(getErrorMessage(error, "Unable to copy the invitation link."));
-    }
-  }
-
   return (
     <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -165,10 +130,10 @@ export function AllUsersClient() {
           </p>
         </div>
         <Link
-          href="/dashboard/add-edit-user?mode=invite"
+          href="/dashboard/add-edit-user"
           className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         >
-          Invite User
+          Create User
         </Link>
       </div>
 
@@ -179,27 +144,6 @@ export function AllUsersClient() {
         >
           {notice}
         </p>
-      ) : null}
-
-      {invitation ? (
-        <div className="rounded-control border border-success bg-success-container p-4 text-on-success-container">
-          <p className="font-medium">
-            New invitation link for {invitation.email}. The previous link is no longer valid.
-          </p>
-          <input
-            readOnly
-            value={invitation.url}
-            aria-label="Invitation link"
-            className="mt-3 h-10 w-full rounded-control border border-border bg-white px-3 text-sm text-on-surface"
-          />
-          <button
-            type="button"
-            onClick={() => void copyInvitation()}
-            className="mt-3 rounded-control bg-primary px-4 py-2 text-sm font-medium text-on-primary"
-          >
-            {invitationCopied ? "Copied" : "Copy invitation link"}
-          </button>
-        </div>
       ) : null}
 
       <section
@@ -237,7 +181,6 @@ export function AllUsersClient() {
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
-              <option value="invited">Invited</option>
               <option value="suspended">Suspended</option>
             </select>
           </div>
@@ -314,12 +257,7 @@ export function AllUsersClient() {
                         —
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
-                        {user.status === "invited" ? (
-                          <span className="inline-flex items-center rounded-full bg-warning-container px-2.5 py-1 text-xs text-on-warning-container">
-                            Invited
-                          </span>
-                        ) : (
-                          <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
                               role="switch"
@@ -341,11 +279,10 @@ export function AllUsersClient() {
                                 }`}
                               />
                             </button>
-                            <span className="text-xs text-on-surface-muted">
-                              {isEnabled ? "Enabled" : "Disabled"}
-                            </span>
-                          </div>
-                        )}
+                          <span className="text-xs text-on-surface-muted">
+                            {isEnabled ? "Enabled" : "Disabled"}
+                          </span>
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
@@ -355,16 +292,6 @@ export function AllUsersClient() {
                           >
                             Edit
                           </Link>
-                          {user.status === "invited" ? (
-                            <button
-                              type="button"
-                              disabled={pendingUserId === user.id}
-                              onClick={() => void resendInvitation(user)}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
-                            >
-                              {pendingUserId === user.id ? "Sending..." : "Resend invite"}
-                            </button>
-                          ) : null}
                         </div>
                       </td>
                     </tr>
