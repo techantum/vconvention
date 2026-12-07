@@ -113,6 +113,13 @@
       "when": 1796386645176,
       "tag": "0015_service_assignments",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796637400000,
+      "tag": "0017_ota_channex_channels",
+      "breakpoints": true
     }
   ]
 }

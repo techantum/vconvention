@@ -602,3 +602,168 @@ export const roomAssetsAmenities = pgTable(
     index("room_assets_amenities_kind_active_idx").on(table.kind, table.isActive),
   ],
 );
+
+// ============================================================================
+// MODULE M13 – Channel Partners / OTA Connections, Room & Rate Mapping,
+// and Inbound OTA Reservations (Channex-first, provider-agnostic)
+// ============================================================================
+
+export const otaProvider = pgEnum("ota_provider", ["channex"]);
+
+export const otaChannelStatus = pgEnum("ota_connection_status", [
+  "active",
+  "inactive",
+  "error",
+  "connected",
+  "sync_warning",
+  "disconnected",
+  "disabled",
+]);
+
+export const otaMappingStatus = pgEnum("ota_mapping_status", [
+  "mapped",
+  "review_rate",
+  "unmapped",
+  "disabled",
+]);
+
+export const otaReservationStatus = pgEnum("ota_reservation_status", [
+  "new",
+  "modified",
+  "cancelled",
+]);
+
+export const otaPaymentCollectionType = pgEnum("ota_payment_collection_type", [
+  "ota_prepaid",
+  "pay_at_hotel",
+]);
+
+export const otaChannelConnections = pgTable(
+  "ota_channel_connections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    provider: otaProvider("provider").notNull().default("channex"),
+    channelCode: text("channel_code").notNull().default("CHX"),
+    channelName: text("channel_name").notNull(),
+    externalPropertyId: text("external_property_id").notNull(),
+    channexPropertyId: text("channex_property_id"),
+    channexChannelId: text("channex_channel_id"),
+    encryptedApiKey: text("encrypted_api_key"),
+    commissionPercent: numeric("commission_percent", { precision: 5, scale: 2 })
+      .notNull()
+      .default("15.00"),
+    isSyncEnabled: boolean("is_sync_enabled").notNull().default(true),
+    status: otaChannelStatus("status").notNull().default("connected"),
+    statusMessage: text("status_message"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("ota_channel_connections_hotel_code_unique").on(table.hotelId, table.channelCode),
+    index("ota_channel_connections_hotel_status_idx").on(table.hotelId, table.status),
+    index("ota_channel_connections_channex_prop_idx").on(table.channexPropertyId),
+    check("ota_channel_connections_commission_valid", sql`${table.commissionPercent} >= 0 AND ${table.commissionPercent} <= 100`),
+  ],
+);
+
+export const otaRoomRateMappings = pgTable(
+  "ota_room_rate_mappings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    channelConnectionId: uuid("connection_id")
+      .notNull()
+      .references(() => otaChannelConnections.id, { onDelete: "cascade" }),
+    roomCategoryId: uuid("room_category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "cascade" }),
+    ratePlanId: uuid("rate_plan_id").references(() => roomRatePlans.id, { onDelete: "set null" }),
+    externalRoomTypeId: text("external_room_type_id").notNull(),
+    externalRoomTypeName: text("external_room_type_name").notNull(),
+    externalRatePlanId: text("external_rate_plan_id").notNull(),
+    externalRatePlanName: text("external_rate_plan_name").notNull(),
+    markupPercent: numeric("markup_percent", { precision: 6, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    status: otaMappingStatus("status").notNull().default("mapped"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("ota_room_rate_mappings_conn_cat_rate_unique").on(
+      table.channelConnectionId,
+      table.roomCategoryId,
+      table.externalRatePlanId,
+    ),
+    index("ota_room_rate_mappings_hotel_conn_idx").on(table.hotelId, table.channelConnectionId),
+    index("ota_room_rate_mappings_ext_room_idx").on(table.externalRoomTypeId),
+  ],
+);
+
+export const otaReservations = pgTable(
+  "ota_reservations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    channelConnectionId: uuid("channel_connection_id").references(() => otaChannelConnections.id, {
+      onDelete: "set null",
+    }),
+    allocationId: uuid("allocation_id").references(() => roomAllocations.id, {
+      onDelete: "set null",
+    }),
+    provider: text("provider").notNull().default("channex"),
+    channelName: text("channel_name").notNull(),
+    externalBookingId: text("external_booking_id").notNull(),
+    externalRevisionId: text("external_revision_id").notNull(),
+    guestName: text("guest_name").notNull(),
+    guestEmail: text("guest_email"),
+    guestPhone: text("guest_phone"),
+    roomCategoryId: uuid("room_category_id").references(() => roomCategories.id, {
+      onDelete: "set null",
+    }),
+    checkInDate: date("check_in_date").notNull(),
+    checkOutDate: date("check_out_date").notNull(),
+    adults: integer("adults").notNull().default(1),
+    children: integer("children").notNull().default(0),
+    currency: text("currency").notNull().default("INR"),
+    grossAmount: numeric("gross_amount", { precision: 12, scale: 2 }).notNull().default("0.00"),
+    commissionAmount: numeric("commission_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0.00"),
+    netAmount: numeric("net_amount", { precision: 12, scale: 2 }).notNull().default("0.00"),
+    paymentCollectionType: otaPaymentCollectionType("payment_collection_type")
+      .notNull()
+      .default("ota_prepaid"),
+    bookingStatus: otaReservationStatus("booking_status").notNull().default("new"),
+    rawPayload: jsonb("raw_payload")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("ota_reservations_hotel_provider_booking_unique").on(
+      table.hotelId,
+      table.provider,
+      table.externalBookingId,
+    ),
+    index("ota_reservations_hotel_dates_idx").on(
+      table.hotelId,
+      table.checkInDate,
+      table.checkOutDate,
+    ),
+    index("ota_reservations_status_idx").on(table.hotelId, table.bookingStatus),
+  ],
+);
