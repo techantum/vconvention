@@ -100,6 +100,36 @@ function nextAutoCategoryCode(hotelId: string, existing: RoomCategoryDto[]): str
   return `CAT_${String(maxNum + 1).padStart(2, "0")}`;
 }
 
+type CategoryFieldName =
+  | "hotelId"
+  | "name"
+  | "code"
+  | "roomAreaSqft"
+  | "beddingConfiguration"
+  | "baseRate"
+  | "maxAdults"
+  | "maxChildren";
+
+function renderFieldError(message?: string, id?: string) {
+  if (!message) return null;
+  return (
+    <p
+      id={id}
+      role="alert"
+      data-design-text-token="supporting-sm"
+      className="font-supporting text-supporting-sm text-on-error-container"
+    >
+      {message}
+    </p>
+  );
+}
+
+function fieldBorderClass(hasError: boolean): string {
+  return hasError
+    ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
+    : "border-border focus:border-primary focus:ring-2 focus:ring-primary/20";
+}
+
 function AddEditRoomCategoryInner({
   queryId,
   queryHotelId,
@@ -129,6 +159,7 @@ function AddEditRoomCategoryInner({
     hotelId: !initialEditRequested && queryHotelId ? queryHotelId : EMPTY_FORM.hotelId,
   }));
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<CategoryFieldName, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [dropdownExpanded, setDropdownExpanded] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
@@ -163,13 +194,24 @@ function AddEditRoomCategoryInner({
     toastTimerRef.current = setTimeout(() => setToast(null), 2800);
   }, []);
 
+  const clearFieldError = useCallback((field: CategoryFieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
   const showError = useCallback(
     (message: string, focusEl?: HTMLElement | null) => {
       setErrorBanner(message);
-      showToast(message, true);
-      if (focusEl && typeof focusEl.focus === "function") focusEl.focus();
+      if (focusEl && typeof focusEl.focus === "function") {
+        focusEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusEl.focus({ preventScroll: true });
+      }
     },
-    [showToast],
+    [],
   );
 
   const fillFormFromCategory = useCallback((cat: RoomCategoryDto) => {
@@ -177,6 +219,7 @@ function AddEditRoomCategoryInner({
     setEditingId(cat.id);
     setEditingLabelName(cat.name ?? "");
     setErrorBanner(null);
+    setFieldErrors({});
     setHotels((prev) =>
       prev.some((h) => h.id === cat.hotelId)
         ? prev
@@ -200,6 +243,7 @@ function AddEditRoomCategoryInner({
     setEditingId(null);
     setEditingLabelName("");
     setErrorBanner(null);
+    setFieldErrors({});
     setCodeManuallyEdited(false);
     setForm((prev) => ({
       ...EMPTY_FORM,
@@ -330,11 +374,20 @@ function AddEditRoomCategoryInner({
     const childrenRaw = form.maxChildren.trim();
     const status = form.isActive ? "active" : "inactive";
 
-    if (!hotelId) return showError("Please select a property.", propertyRef.current);
-    if (!name) return showError("Category name is required.", nameRef.current);
-    if (!code) return showError("Category code is required.", codeRef.current);
-    if (!/^[A-Za-z0-9_-]{2,32}$/.test(code)) {
-      return showError(
+    const nextErrors: Partial<Record<CategoryFieldName, string>> = {};
+    let firstFocusEl: HTMLElement | null = null;
+    const addError = (field: CategoryFieldName, message: string, el: HTMLElement | null) => {
+      nextErrors[field] = message;
+      if (!firstFocusEl && el) firstFocusEl = el;
+    };
+
+    if (!hotelId) addError("hotelId", "Please select a property.", propertyRef.current);
+    if (!name) addError("name", "Category name is required.", nameRef.current);
+    if (!code) {
+      addError("code", "Category code is required.", codeRef.current);
+    } else if (!/^[A-Za-z0-9_-]{2,32}$/.test(code)) {
+      addError(
+        "code",
         "Category code must be 2–32 characters using letters, numbers, hyphens, or underscores.",
         codeRef.current,
       );
@@ -342,24 +395,36 @@ function AddEditRoomCategoryInner({
 
     const roomAreaSqft = Number(areaRaw);
     if (!areaRaw || !Number.isFinite(roomAreaSqft) || roomAreaSqft <= 0 || !Number.isInteger(roomAreaSqft)) {
-      return showError("Room area must be a whole number greater than 0 sq. ft.", areaRef.current);
+      addError("roomAreaSqft", "Room area must be a whole number greater than 0 sq. ft.", areaRef.current);
     }
-    if (!bedding) return showError("Bedding configuration is required.", beddingRef.current);
+    if (!bedding) addError("beddingConfiguration", "Bedding configuration is required.", beddingRef.current);
 
     const baseRate = Number(rateRaw);
     if (!rateRaw || !Number.isFinite(baseRate) || baseRate <= 0) {
-      return showError("Base rate must be a valid amount greater than 0.", rateRef.current);
+      addError("baseRate", "Base rate must be a valid amount greater than 0.", rateRef.current);
     }
 
     const maxAdults = Number(adultsRaw);
     if (!adultsRaw || !Number.isFinite(maxAdults) || !Number.isInteger(maxAdults) || maxAdults < 1) {
-      return showError("Maximum adults must be a whole number of at least 1.", adultsRef.current);
+      addError("maxAdults", "Maximum adults must be a whole number of at least 1.", adultsRef.current);
     }
 
     const maxChildren = Number(childrenRaw);
     if (childrenRaw === "" || !Number.isFinite(maxChildren) || !Number.isInteger(maxChildren) || maxChildren < 0) {
-      return showError("Maximum children must be a whole number of 0 or more.", childrenRef.current);
+      addError("maxChildren", "Maximum children must be a whole number of 0 or more.", childrenRef.current);
     }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      const focusTarget = firstFocusEl as HTMLElement | null;
+      if (focusTarget && typeof focusTarget.focus === "function") {
+        focusTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusTarget.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    setFieldErrors({});
 
     const payload = {
       hotelId,
@@ -400,9 +465,15 @@ function AddEditRoomCategoryInner({
         return;
       }
       const message = err instanceof Error ? err.message : "Failed to save room category.";
-      const focusTarget =
-        err instanceof ApiRequestError && err.code === "DUPLICATE_CATEGORY_CODE" ? codeRef.current : undefined;
-      showError(message, focusTarget);
+      if (err instanceof ApiRequestError && err.code === "DUPLICATE_CATEGORY_CODE") {
+        setFieldErrors({ code: message });
+        if (codeRef.current) {
+          codeRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+          codeRef.current.focus({ preventScroll: true });
+        }
+        return;
+      }
+      showError(message);
     }
   }
 
@@ -591,6 +662,37 @@ function AddEditRoomCategoryInner({
                 </button>
               </div>
             </div>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+              <div className="flex flex-col gap-gutter-xs min-w-0">
+                <h1 id="page-heading" data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
+                  {isEditMode ? "Edit Room Category" : "Add Room Category"}
+                </h1>
+                <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
+                  Define category identity, occupancy limits, base tariff, and linked amenities for V Convention.
+                </p>
+              </div>
+              <div className="flex flex-row items-center justify-end gap-gutter-sm sm:gap-gutter-md shrink-0 w-full sm:w-auto">
+                <Link
+                  href="/dashboard/room-categories"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md whitespace-nowrap"
+                >
+                  <span data-design-text-token="label-md">Cancel</span>
+                </Link>
+                <button
+                  type="submit"
+                  form="room-category-form"
+                  disabled={isSaving}
+                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap ${
+                    isSaving ? "opacity-60 cursor-not-allowed" : ""
+                  }`}
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Category"}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Form Card */}
@@ -630,6 +732,7 @@ function AddEditRoomCategoryInner({
                       ref={propertyRef}
                       id="cat-property"
                       aria-expanded={dropdownExpanded}
+                      aria-invalid={Boolean(fieldErrors.hotelId)}
                       value={form.hotelId}
                       onMouseDown={() => setDropdownExpanded((p) => !p)}
                       onKeyDown={(e) => {
@@ -638,6 +741,7 @@ function AddEditRoomCategoryInner({
                       }}
                       onChange={(e) => {
                         setDropdownExpanded(false);
+                        clearFieldError("hotelId");
                         const val = e.target.value;
                         setForm((p) => {
                           if (!isEditMode && !codeManuallyEdited && p.name.trim()) {
@@ -648,7 +752,7 @@ function AddEditRoomCategoryInner({
                       }}
                       onBlur={() => setDropdownExpanded(false)}
                       style={{ backgroundImage: "none" }}
-                      className="appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      className={`appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.hotelId))}`}
                     >
                       {hotels.map((hotel) => (
                         <option key={hotel.id} value={hotel.id}>
@@ -660,6 +764,7 @@ function AddEditRoomCategoryInner({
                       <path d="m6 9 6 6 6-6" />
                     </svg>
                   </div>
+                  {renderFieldError(fieldErrors.hotelId, "err-cat-property")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -669,14 +774,17 @@ function AddEditRoomCategoryInner({
                     id="cat-name"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.name)}
                     value={form.name}
                     onChange={(e) => {
+                      clearFieldError("name");
                       const nextName = e.target.value;
                       setForm((p) => {
                         if (!isEditMode && !codeManuallyEdited) {
                           if (!nextName.trim()) {
                             return { ...p, name: nextName, code: "" };
                           }
+                          clearFieldError("code");
                           return {
                             ...p,
                             name: nextName,
@@ -687,8 +795,9 @@ function AddEditRoomCategoryInner({
                       });
                     }}
                     placeholder="Enter category name"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.name))}`}
                   />
+                  {renderFieldError(fieldErrors.name, "err-cat-name")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -698,14 +807,17 @@ function AddEditRoomCategoryInner({
                     id="cat-code"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.code)}
                     value={form.code}
                     onChange={(e) => {
+                      clearFieldError("code");
                       setCodeManuallyEdited(true);
                       setForm((p) => ({ ...p, code: e.target.value }));
                     }}
                     placeholder="Auto-generated e.g. CAT_01"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.code))}`}
                   />
+                  {renderFieldError(fieldErrors.code, "err-cat-code")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -717,11 +829,16 @@ function AddEditRoomCategoryInner({
                     min={1}
                     step={1}
                     required
+                    aria-invalid={Boolean(fieldErrors.roomAreaSqft)}
                     value={form.roomAreaSqft}
-                    onChange={(e) => setForm((p) => ({ ...p, roomAreaSqft: e.target.value }))}
+                    onChange={(e) => {
+                      clearFieldError("roomAreaSqft");
+                      setForm((p) => ({ ...p, roomAreaSqft: e.target.value }));
+                    }}
                     placeholder="Enter room area in sq. ft."
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.roomAreaSqft))}`}
                   />
+                  {renderFieldError(fieldErrors.roomAreaSqft, "err-cat-area")}
                 </div>
 
                 <div className="flex flex-col gap-1.5 md:col-span-2">
@@ -731,11 +848,16 @@ function AddEditRoomCategoryInner({
                     id="cat-bedding"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.beddingConfiguration)}
                     value={form.beddingConfiguration}
-                    onChange={(e) => setForm((p) => ({ ...p, beddingConfiguration: e.target.value }))}
+                    onChange={(e) => {
+                      clearFieldError("beddingConfiguration");
+                      setForm((p) => ({ ...p, beddingConfiguration: e.target.value }));
+                    }}
                     placeholder="Enter bedding configuration"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.beddingConfiguration))}`}
                   />
+                  {renderFieldError(fieldErrors.beddingConfiguration, "err-cat-bedding")}
                 </div>
               </div>
             </section>
@@ -757,11 +879,16 @@ function AddEditRoomCategoryInner({
                     min={1}
                     step="any"
                     required
+                    aria-invalid={Boolean(fieldErrors.baseRate)}
                     value={form.baseRate}
-                    onChange={(e) => setForm((p) => ({ ...p, baseRate: e.target.value }))}
+                    onChange={(e) => {
+                      clearFieldError("baseRate");
+                      setForm((p) => ({ ...p, baseRate: e.target.value }));
+                    }}
                     placeholder="Enter price per night"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.baseRate))}`}
                   />
+                  {renderFieldError(fieldErrors.baseRate, "err-cat-rate")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -773,11 +900,16 @@ function AddEditRoomCategoryInner({
                     min={1}
                     step={1}
                     required
+                    aria-invalid={Boolean(fieldErrors.maxAdults)}
                     value={form.maxAdults}
-                    onChange={(e) => setForm((p) => ({ ...p, maxAdults: e.target.value }))}
+                    onChange={(e) => {
+                      clearFieldError("maxAdults");
+                      setForm((p) => ({ ...p, maxAdults: e.target.value }));
+                    }}
                     placeholder="Enter maximum adults"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.maxAdults))}`}
                   />
+                  {renderFieldError(fieldErrors.maxAdults, "err-cat-adults")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -789,36 +921,19 @@ function AddEditRoomCategoryInner({
                     min={0}
                     step={1}
                     required
+                    aria-invalid={Boolean(fieldErrors.maxChildren)}
                     value={form.maxChildren}
-                    onChange={(e) => setForm((p) => ({ ...p, maxChildren: e.target.value }))}
+                    onChange={(e) => {
+                      clearFieldError("maxChildren");
+                      setForm((p) => ({ ...p, maxChildren: e.target.value }));
+                    }}
                     placeholder="Enter maximum children"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.maxChildren))}`}
                   />
+                  {renderFieldError(fieldErrors.maxChildren, "err-cat-children")}
                 </div>
               </div>
             </section>
-
-            {/* Form Footer */}
-            <footer className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-gutter-md">
-              <Link
-                href="/dashboard/room-categories"
-                className="w-full sm:w-auto inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                <span data-design-text-token="label-md">Cancel</span>
-              </Link>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md ${
-                  isSaving ? "opacity-60 cursor-not-allowed" : ""
-                }`}
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-                <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Category"}</span>
-              </button>
-            </footer>
           </form>
         </main>
       </div>

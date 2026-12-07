@@ -775,7 +775,14 @@ export default function RoomCategoriesPage() {
                   ],
                 },
               ].map((filter) => (
-                <div key={filter.id} className="relative inline-flex items-center w-full sm:w-auto min-w-0">
+                <div
+                  key={filter.id}
+                  className={
+                    filter.key === "property"
+                      ? "relative inline-flex items-center w-full sm:w-auto shrink-0"
+                      : "relative inline-flex items-center w-full sm:w-auto min-w-0"
+                  }
+                >
                   <select
                     id={filter.id}
                     aria-label={filter.ariaLabel}
@@ -792,7 +799,11 @@ export default function RoomCategoriesPage() {
                     }}
                     onBlur={() => setOpenDropdown(null)}
                     style={{ backgroundImage: "none" }}
-                    className="appearance-none w-full sm:w-auto sm:max-w-[165px] xl:max-w-[200px] truncate h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    className={`appearance-none w-full sm:w-auto ${
+                      filter.key === "property"
+                        ? ""
+                        : "sm:max-w-[155px] xl:max-w-[190px] truncate "
+                    }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
                   >
                     {filter.options.map((opt) => (
                       <option key={opt.value} value={opt.value}>

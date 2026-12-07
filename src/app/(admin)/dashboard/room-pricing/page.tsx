@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pagination } from "@/components/ui/pagination";
 
 type HotelOptionDto = {
   id: string;
@@ -78,11 +79,13 @@ function formatRateValue(amount: number): string {
   return num.toLocaleString("en-IN");
 }
 
+/* Day-Wise rate calculation commented out per request (keep for future re-enable)
 function calculateRateForDays(amount: number, days: number): number {
   const num = Number(amount);
   if (!Number.isFinite(num)) return 0;
   return Math.round(num * days * 100) / 100;
 }
+*/
 
 function pickDefaultPropertyId(options: Array<{ id: string; name: string }>): string {
   if (options.length === 0) return "";
@@ -100,13 +103,15 @@ export default function RoomPricingPage() {
   const [ratePlans, setRatePlans] = useState<RoomRatePlanDto[]>([]);
   const [loaded, setLoaded] = useState(false);
 
-  // Filters (Property, Category, Status, Day-Wise Stay Duration)
+  // Filters (Property, Category, Status; Day-Wise filter commented out)
   const [filterProperty, setFilterProperty] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
-  const [dayFilter, setDayFilter] = useState<"1" | "2" | "3" | "5" | "7" | "custom">("1");
-  const [customDays, setCustomDays] = useState("2");
-  const [openDropdown, setOpenDropdown] = useState<"property" | "category" | "status" | "days" | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  // const [dayFilter, setDayFilter] = useState<"1" | "2" | "3" | "5" | "7" | "custom">("1");
+  // const [customDays, setCustomDays] = useState("2");
+  const [openDropdown, setOpenDropdown] = useState<"property" | "category" | "status" /* | "days" */ | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<RoomRatePlanDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
@@ -245,6 +250,14 @@ export default function RoomPricingPage() {
     });
   }, [propertyPlans, filterCategory, filterStatus]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredPlans.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedPlans = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredPlans.slice(start, start + pageSize);
+  }, [filteredPlans, safePage, pageSize]);
+
+  /* Day-Wise effectiveDays calculation commented out per request
   const effectiveDays = useMemo(() => {
     if (dayFilter !== "custom") {
       const parsed = Number.parseInt(dayFilter, 10);
@@ -254,19 +267,21 @@ export default function RoomPricingPage() {
     if (!Number.isFinite(parsed) || parsed < 1) return 1;
     return Math.min(365, parsed);
   }, [dayFilter, customDays]);
+  */
 
   const hasActiveFilter =
     (defaultPropertyId !== "" && activePropertyId !== defaultPropertyId) ||
     filterCategory !== "all" ||
-    filterStatus !== "all" ||
-    dayFilter !== "1";
+    filterStatus !== "all";
+    // || dayFilter !== "1";
 
   function resetFilters() {
     setFilterProperty(defaultPropertyId);
     setFilterCategory("all");
     setFilterStatus("all");
-    setDayFilter("1");
-    setCustomDays("2");
+    setPage(1);
+    // setDayFilter("1");
+    // setCustomDays("2");
   }
 
   async function handleConfirmToggle() {
@@ -698,6 +713,7 @@ export default function RoomPricingPage() {
                   onValueChange: (val: string) => {
                     setFilterProperty(val);
                     setFilterCategory("all");
+                    setPage(1);
                   },
                   options:
                     propertyOptions.length === 0
@@ -709,7 +725,10 @@ export default function RoomPricingPage() {
                   id: "filter-category",
                   ariaLabel: "Filter by Category",
                   value: filterCategory,
-                  onValueChange: (val: string) => setFilterCategory(val),
+                  onValueChange: (val: string) => {
+                    setFilterCategory(val);
+                    setPage(1);
+                  },
                   options: [
                     { value: "all", label: "All Categories" },
                     ...categoryOptions.map((cat) => ({ value: cat.id, label: `${cat.name} (${cat.code})` })),
@@ -720,13 +739,17 @@ export default function RoomPricingPage() {
                   id: "filter-status",
                   ariaLabel: "Filter by Status",
                   value: filterStatus,
-                  onValueChange: (val: string) => setFilterStatus(val),
+                  onValueChange: (val: string) => {
+                    setFilterStatus(val);
+                    setPage(1);
+                  },
                   options: [
                     { value: "all", label: "All Statuses" },
                     { value: "active", label: "Enabled (Active)" },
                     { value: "inactive", label: "Disabled (Inactive)" },
                   ],
                 },
+                /* Day-Wise Filter commented out per request
                 {
                   key: "days" as const,
                   id: "filter-days",
@@ -743,8 +766,16 @@ export default function RoomPricingPage() {
                     { value: "custom", label: "Custom Days" },
                   ],
                 },
+                */
               ].map((filter) => (
-                <div key={filter.id} className="relative inline-flex items-center w-full sm:w-auto min-w-0">
+                <div
+                  key={filter.id}
+                  className={
+                    filter.key === "property"
+                      ? "relative inline-flex items-center w-full sm:w-auto shrink-0"
+                      : "relative inline-flex items-center w-full sm:w-auto min-w-0"
+                  }
+                >
                   <select
                     id={filter.id}
                     aria-label={filter.ariaLabel}
@@ -761,7 +792,11 @@ export default function RoomPricingPage() {
                     }}
                     onBlur={() => setOpenDropdown(null)}
                     style={{ backgroundImage: "none" }}
-                    className="appearance-none w-full sm:w-auto sm:max-w-[155px] xl:max-w-[185px] truncate h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    className={`appearance-none w-full sm:w-auto ${
+                      filter.key === "property"
+                        ? ""
+                        : "sm:max-w-[145px] xl:max-w-[175px] truncate "
+                    }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
                   >
                     {filter.options.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -774,6 +809,7 @@ export default function RoomPricingPage() {
                   </svg>
                 </div>
               ))}
+              {/* Day-Wise custom days input commented out per request
               {dayFilter === "custom" ? (
                 <div className="inline-flex items-center gap-1.5 w-full sm:w-auto shrink-0">
                   <input
@@ -807,6 +843,7 @@ export default function RoomPricingPage() {
                   </span>
                 </div>
               ) : null}
+              */}
             </div>
 
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end sm:ml-auto shrink-0 gap-gutter-sm sm:gap-gutter-md w-full sm:w-auto">
@@ -831,9 +868,12 @@ export default function RoomPricingPage() {
             <div className="p-gutter-lg sm:p-gutter-xl border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
               <div>
                 <h2 data-design-text-token="section-heading" className="font-section text-section-heading text-on-surface">
+                  Category Rate Matrix (INR / Night)
+                  {/* Day-Wise dynamic heading commented out per request:
                   {effectiveDays === 1
                     ? "Category Rate Matrix (INR / Night)"
                     : `Category Rate Matrix (INR / ${effectiveDays} Days)`}
+                  */}
                 </h2>
                 <p data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
                   Changes push automatically to Walk-In Desk and connected OTA channels.
@@ -872,19 +912,19 @@ export default function RoomPricingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredPlans.length === 0 ? (
+                  {paginatedPlans.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-gutter-xl px-gutter-lg text-center font-body text-body-md text-on-surface-muted">
                         {loaded ? "No rate plans match the selected filters." : "Loading room pricing..."}
                       </td>
                     </tr>
                   ) : (
-                    filteredPlans.map((plan, index) => {
+                    paginatedPlans.map((plan, index) => {
                       const isActive = plan.status !== "inactive";
                       return (
                         <tr key={plan.id} data-rate-plan-id={plan.id} className="hover:bg-surface">
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                            {index + 1}
+                            {(safePage - 1) * pageSize + index + 1}
                           </td>
                           <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                             <p data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
@@ -895,16 +935,20 @@ export default function RoomPricingPage() {
                             </p>
                           </td>
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">
-                            ₹{formatRateValue(calculateRateForDays(plan.weekdayRate, effectiveDays))}
+                            {/* ₹{formatRateValue(calculateRateForDays(plan.weekdayRate, effectiveDays))} */}
+                            ₹{formatRateValue(plan.weekdayRate)}
                           </td>
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">
-                            ₹{formatRateValue(calculateRateForDays(plan.weekendRate, effectiveDays))}
+                            {/* ₹{formatRateValue(calculateRateForDays(plan.weekendRate, effectiveDays))} */}
+                            ₹{formatRateValue(plan.weekendRate)}
                           </td>
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">
-                            ₹{formatRateValue(calculateRateForDays(plan.corporateRate, effectiveDays))}
+                            {/* ₹{formatRateValue(calculateRateForDays(plan.corporateRate, effectiveDays))} */}
+                            ₹{formatRateValue(plan.corporateRate)}
                           </td>
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">
-                            ₹{formatRateValue(calculateRateForDays(plan.extraAdultCharge, effectiveDays))}
+                            {/* ₹{formatRateValue(calculateRateForDays(plan.extraAdultCharge, effectiveDays))} */}
+                            ₹{formatRateValue(plan.extraAdultCharge)}
                           </td>
                           <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                             <span
@@ -948,6 +992,19 @@ export default function RoomPricingPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Footer */}
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              totalItems={filteredPlans.length}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              itemLabel="rate plans"
+            />
           </section>
         </main>
       </div>

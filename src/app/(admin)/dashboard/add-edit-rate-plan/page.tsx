@@ -109,6 +109,38 @@ const EMPTY_FORM: FormValues = {
   isActive: true,
 };
 
+type RatePlanFieldName =
+  | "hotelId"
+  | "roomCategoryId"
+  | "planName"
+  | "weekdayRate"
+  | "weekendRate"
+  | "corporateRate"
+  | "extraAdultCharge"
+  | "defaultMealPlan"
+  | "effectiveFrom"
+  | "effectiveUntil";
+
+function renderFieldError(message?: string, id?: string) {
+  if (!message) return null;
+  return (
+    <p
+      id={id}
+      role="alert"
+      data-design-text-token="supporting-sm"
+      className="font-supporting text-supporting-sm text-on-error-container"
+    >
+      {message}
+    </p>
+  );
+}
+
+function fieldBorderClass(hasError: boolean): string {
+  return hasError
+    ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
+    : "border-border focus:border-primary focus:ring-2 focus:ring-primary/20";
+}
+
 function AddEditRatePlanInner({
   queryMode,
   queryId,
@@ -135,6 +167,7 @@ function AddEditRatePlanInner({
 
   const [form, setForm] = useState<FormValues>(EMPTY_FORM);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<RatePlanFieldName, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<"hotel" | "category" | "meal" | null>(null);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
@@ -170,17 +203,22 @@ function AddEditRatePlanInner({
     toastTimerRef.current = setTimeout(() => setToast(null), 2800);
   }, []);
 
-  const showError = useCallback(
-    (message: string, focusEl?: HTMLElement | null) => {
-      setErrorBanner(message);
-      showToast(message, true);
-      if (focusEl && typeof focusEl.focus === "function") {
-        focusEl.scrollIntoView({ behavior: "smooth", block: "center" });
-        focusEl.focus({ preventScroll: true });
-      }
-    },
-    [showToast],
-  );
+  const clearFieldError = useCallback((field: RatePlanFieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
+
+  const showError = useCallback((message: string, focusEl?: HTMLElement | null) => {
+    setErrorBanner(message);
+    if (focusEl && typeof focusEl.focus === "function") {
+      focusEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      focusEl.focus({ preventScroll: true });
+    }
+  }, []);
 
   const fillFormFromPlan = useCallback((plan: RoomRatePlanDto) => {
     setIsEditMode(true);
@@ -189,6 +227,7 @@ function AddEditRatePlanInner({
     setLockedHotelName(plan.hotelName);
     setLockedCategoryLabel(`${plan.categoryName} (${plan.categoryCode})`);
     setErrorBanner(null);
+    setFieldErrors({});
     setForm({
       hotelId: plan.hotelId,
       roomCategoryId: plan.roomCategoryId,
@@ -211,6 +250,7 @@ function AddEditRatePlanInner({
     setLockedHotelName("");
     setLockedCategoryLabel("");
     setErrorBanner(null);
+    setFieldErrors({});
     const hotelWithCats = hotels.find((h) => categories.some((c) => c.hotelId === h.id));
     setForm({
       ...EMPTY_FORM,
@@ -389,6 +429,8 @@ function AddEditRatePlanInner({
       }
     }
 
+    clearFieldError(field);
+    if (nextCategoryId !== form.roomCategoryId) clearFieldError("roomCategoryId");
     setForm((p) => ({
       ...p,
       [field]: nextValue,
@@ -401,38 +443,52 @@ function AddEditRatePlanInner({
     if (isSaving) return;
     setErrorBanner(null);
 
-    if (!form.hotelId) return showError("Please select a hotel / property.", hotelRef.current);
-    if (!form.roomCategoryId) return showError("Please select an available room category.", categoryRef.current);
-    if (!form.planName.trim()) return showError("Rate plan name is required.", nameRef.current);
+    const nextErrors: Partial<Record<RatePlanFieldName, string>> = {};
+    let firstFocusEl: HTMLElement | null = null;
+    const addError = (field: RatePlanFieldName, message: string, el: HTMLElement | null) => {
+      nextErrors[field] = message;
+      if (!firstFocusEl && el) firstFocusEl = el;
+    };
+
+    if (!form.hotelId) addError("hotelId", "Please select a hotel / property.", hotelRef.current);
+    if (!form.roomCategoryId) {
+      addError("roomCategoryId", "Please select an available room category.", categoryRef.current);
+    }
+    if (!form.planName.trim()) addError("planName", "Rate plan name is required.", nameRef.current);
 
     const weekdayRate = Number(form.weekdayRate);
     if (!form.weekdayRate.trim() || !Number.isFinite(weekdayRate) || weekdayRate <= 0) {
-      return showError("Weekday base rate must be greater than 0.", weekdayRef.current);
+      addError("weekdayRate", "Weekday base rate must be greater than 0.", weekdayRef.current);
     }
 
     const weekendRate = Number(form.weekendRate);
     if (form.weekendRate.trim() === "" || !Number.isFinite(weekendRate) || weekendRate < 0) {
-      return showError("Weekend rate must be 0 or greater.", weekendRef.current);
+      addError("weekendRate", "Weekend rate must be 0 or greater.", weekendRef.current);
     }
 
     const corporateRate = form.corporateRate.trim() === "" ? 0 : Number(form.corporateRate);
     if (!Number.isFinite(corporateRate) || corporateRate < 0) {
-      return showError("Corporate rate cannot be negative.", corporateRef.current);
+      addError("corporateRate", "Corporate rate cannot be negative.", corporateRef.current);
     }
 
     const extraAdultCharge = Number(form.extraAdultCharge);
     if (form.extraAdultCharge.trim() === "" || !Number.isFinite(extraAdultCharge) || extraAdultCharge < 0) {
-      return showError("Extra bed / adult charge must be 0 or greater.", extraRef.current);
+      addError("extraAdultCharge", "Extra bed / adult charge must be 0 or greater.", extraRef.current);
     }
 
-    if (!form.defaultMealPlan) return showError("Please select a default meal plan.", mealRef.current);
-    if (!form.effectiveFrom) return showError("Effective From date is required.", fromRef.current);
-    if (!form.effectiveUntil) return showError("Effective Until date is required.", toRef.current);
-    if (form.effectiveUntil < form.effectiveFrom) {
-      return showError("Effective Until date must be on or after Effective From date.", toRef.current);
+    if (!form.defaultMealPlan) {
+      addError("defaultMealPlan", "Please select a default meal plan.", mealRef.current);
+    }
+    if (!form.effectiveFrom) {
+      addError("effectiveFrom", "Effective From date is required.", fromRef.current);
+    }
+    if (!form.effectiveUntil) {
+      addError("effectiveUntil", "Effective Until date is required.", toRef.current);
+    } else if (form.effectiveFrom && form.effectiveUntil < form.effectiveFrom) {
+      addError("effectiveUntil", "Effective Until date must be on or after Effective From date.", toRef.current);
     }
 
-    if (form.isActive) {
+    if (form.isActive && form.hotelId && form.roomCategoryId && form.effectiveFrom && form.effectiveUntil >= form.effectiveFrom) {
       const overlap = existingPlans.find(
         (plan) =>
           plan.status === "active" &&
@@ -441,13 +497,26 @@ function AddEditRatePlanInner({
           plan.roomCategoryId === form.roomCategoryId &&
           datesOverlap(form.effectiveFrom, form.effectiveUntil, plan.effectiveFrom, plan.effectiveUntil),
       );
-      if (overlap) {
-        return showError(
+      if (overlap && !nextErrors.roomCategoryId) {
+        addError(
+          "roomCategoryId",
           `Selected category already has an active rate plan covering ${overlap.effectiveFrom} to ${overlap.effectiveUntil}.`,
           categoryRef.current,
         );
       }
     }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      const focusTarget = firstFocusEl as HTMLElement | null;
+      if (focusTarget && typeof focusTarget.focus === "function") {
+        focusTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+        focusTarget.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    setFieldErrors({});
 
     const payload = {
       hotelId: form.hotelId,
@@ -496,10 +565,15 @@ function AddEditRatePlanInner({
         return;
       }
       const message = err instanceof Error ? err.message : "Failed to save rate plan.";
-      showError(
-        message,
-        err instanceof ApiRequestError && err.code === "OVERLAPPING_RATE_PLAN" ? categoryRef.current : undefined,
-      );
+      if (err instanceof ApiRequestError && err.code === "OVERLAPPING_RATE_PLAN") {
+        setFieldErrors({ roomCategoryId: message });
+        if (categoryRef.current) {
+          categoryRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+          categoryRef.current.focus({ preventScroll: true });
+        }
+        return;
+      }
+      showError(message);
     }
   }
 
@@ -515,15 +589,16 @@ function AddEditRatePlanInner({
     });
   }
 
-  function selectFieldClass(disabled = false): string {
+  function selectFieldClass(disabled = false, hasError = false): string {
     return `appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control border font-body text-body-md focus:outline-none ${
       disabled
         ? "bg-surface-muted text-on-surface-muted border-border cursor-not-allowed"
-        : "bg-surface-card text-on-surface border-border focus:border-primary focus:ring-2 focus:ring-primary/20"
+        : `bg-surface-card text-on-surface ${fieldBorderClass(hasError)}`
     }`;
   }
 
   return (
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
     <div className="min-h-screen flex bg-surface overflow-x-clip">
       {mobileSidebarOpen ? (
         <div
@@ -837,6 +912,35 @@ function AddEditRatePlanInner({
                 </button>
               </div>
             </div>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+              <div className="flex flex-col gap-gutter-xs min-w-0">
+                <h1 id="page-heading" data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
+                  {isEditMode ? "Edit Rate Plan" : "Add Rate Plan"}
+                </h1>
+                <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
+                  Configure base tariffs, weekend multipliers, seasonal overrides, and meal-plan surcharges for V Convention.
+                </p>
+              </div>
+              <div className="flex flex-row items-center justify-end gap-gutter-sm sm:gap-gutter-md shrink-0 w-full sm:w-auto">
+                <Link
+                  href="/dashboard/room-pricing"
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md whitespace-nowrap"
+                >
+                  <span data-design-text-token="label-md">Cancel</span>
+                </Link>
+                <button
+                  type="submit"
+                  form="rate-plan-form"
+                  disabled={isSaving}
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap disabled:opacity-50"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <form id="rate-plan-form" noValidate onSubmit={handleSubmit} className="bg-surface-card border border-border rounded-card p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-xl w-full">
@@ -880,6 +984,7 @@ function AddEditRatePlanInner({
                       id="rp-hotel"
                       disabled={isEditMode}
                       aria-expanded={openDropdown === "hotel"}
+                      aria-invalid={Boolean(fieldErrors.hotelId)}
                       value={form.hotelId}
                       onMouseDown={() => !isEditMode && setOpenDropdown((p) => (p === "hotel" ? null : "hotel"))}
                       onKeyDown={(e) => {
@@ -889,11 +994,13 @@ function AddEditRatePlanInner({
                       }}
                       onChange={(e) => {
                         setOpenDropdown(null);
+                        clearFieldError("hotelId");
+                        clearFieldError("roomCategoryId");
                         setForm((p) => ({ ...p, hotelId: e.target.value, roomCategoryId: "" }));
                       }}
                       onBlur={() => setOpenDropdown(null)}
                       style={{ backgroundImage: "none" }}
-                      className={selectFieldClass(isEditMode)}
+                      className={selectFieldClass(isEditMode, Boolean(fieldErrors.hotelId))}
                     >
                       {isEditMode && lockedHotelName ? (
                         <option value={form.hotelId}>{lockedHotelName}</option>
@@ -912,6 +1019,7 @@ function AddEditRatePlanInner({
                       <path d="m6 9 6 6 6-6" />
                     </svg>
                   </div>
+                  {renderFieldError(fieldErrors.hotelId, "err-rp-hotel")}
                 </div>
 
                 {/* Room Category */}
@@ -925,6 +1033,7 @@ function AddEditRatePlanInner({
                       id="rp-category"
                       disabled={isEditMode}
                       aria-expanded={openDropdown === "category"}
+                      aria-invalid={Boolean(fieldErrors.roomCategoryId)}
                       value={form.roomCategoryId}
                       onMouseDown={() => !isEditMode && setOpenDropdown((p) => (p === "category" ? null : "category"))}
                       onKeyDown={(e) => {
@@ -934,11 +1043,12 @@ function AddEditRatePlanInner({
                       }}
                       onChange={(e) => {
                         setOpenDropdown(null);
+                        clearFieldError("roomCategoryId");
                         setForm((p) => ({ ...p, roomCategoryId: e.target.value }));
                       }}
                       onBlur={() => setOpenDropdown(null)}
                       style={{ backgroundImage: "none" }}
-                      className={selectFieldClass(isEditMode)}
+                      className={selectFieldClass(isEditMode, Boolean(fieldErrors.roomCategoryId))}
                     >
                       {isEditMode && lockedCategoryLabel ? (
                         <option value={form.roomCategoryId}>{lockedCategoryLabel}</option>
@@ -961,6 +1071,7 @@ function AddEditRatePlanInner({
                       <path d="m6 9 6 6 6-6" />
                     </svg>
                   </div>
+                  {renderFieldError(fieldErrors.roomCategoryId, "err-rp-category")}
                 </div>
 
                 {/* Rate Plan Name */}
@@ -973,10 +1084,15 @@ function AddEditRatePlanInner({
                     id="rp-name"
                     type="text"
                     placeholder="Enter rate plan name"
+                    aria-invalid={Boolean(fieldErrors.planName)}
                     value={form.planName}
-                    onChange={(e) => setForm((p) => ({ ...p, planName: e.target.value }))}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(e) => {
+                      clearFieldError("planName");
+                      setForm((p) => ({ ...p, planName: e.target.value }));
+                    }}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.planName))}`}
                   />
+                  {renderFieldError(fieldErrors.planName, "err-rp-name")}
                 </div>
 
                 {/* Weekday Base Rate */}
@@ -991,10 +1107,15 @@ function AddEditRatePlanInner({
                     min={1}
                     step="any"
                     placeholder="Enter weekday base rate"
+                    aria-invalid={Boolean(fieldErrors.weekdayRate)}
                     value={form.weekdayRate}
-                    onChange={(e) => setForm((p) => ({ ...p, weekdayRate: e.target.value }))}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(e) => {
+                      clearFieldError("weekdayRate");
+                      setForm((p) => ({ ...p, weekdayRate: e.target.value }));
+                    }}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.weekdayRate))}`}
                   />
+                  {renderFieldError(fieldErrors.weekdayRate, "err-rp-weekday")}
                 </div>
 
                 {/* Weekend Rate */}
@@ -1009,10 +1130,15 @@ function AddEditRatePlanInner({
                     min={0}
                     step="any"
                     placeholder="Enter weekend rate"
+                    aria-invalid={Boolean(fieldErrors.weekendRate)}
                     value={form.weekendRate}
-                    onChange={(e) => setForm((p) => ({ ...p, weekendRate: e.target.value }))}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(e) => {
+                      clearFieldError("weekendRate");
+                      setForm((p) => ({ ...p, weekendRate: e.target.value }));
+                    }}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.weekendRate))}`}
                   />
+                  {renderFieldError(fieldErrors.weekendRate, "err-rp-weekend")}
                 </div>
 
                 {/* Corporate Rate */}
@@ -1027,10 +1153,15 @@ function AddEditRatePlanInner({
                     min={0}
                     step="any"
                     placeholder="Enter corporate rate"
+                    aria-invalid={Boolean(fieldErrors.corporateRate)}
                     value={form.corporateRate}
-                    onChange={(e) => setForm((p) => ({ ...p, corporateRate: e.target.value }))}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(e) => {
+                      clearFieldError("corporateRate");
+                      setForm((p) => ({ ...p, corporateRate: e.target.value }));
+                    }}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.corporateRate))}`}
                   />
+                  {renderFieldError(fieldErrors.corporateRate, "err-rp-corporate")}
                 </div>
 
                 {/* Extra Bed / Adult Charge */}
@@ -1045,10 +1176,15 @@ function AddEditRatePlanInner({
                     min={0}
                     step="any"
                     placeholder="Enter extra bed / adult charge"
+                    aria-invalid={Boolean(fieldErrors.extraAdultCharge)}
                     value={form.extraAdultCharge}
-                    onChange={(e) => setForm((p) => ({ ...p, extraAdultCharge: e.target.value }))}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(e) => {
+                      clearFieldError("extraAdultCharge");
+                      setForm((p) => ({ ...p, extraAdultCharge: e.target.value }));
+                    }}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.extraAdultCharge))}`}
                   />
+                  {renderFieldError(fieldErrors.extraAdultCharge, "err-rp-extra")}
                 </div>
 
                 {/* Default Meal Plan */}
@@ -1061,6 +1197,7 @@ function AddEditRatePlanInner({
                       ref={mealRef}
                       id="rp-meal"
                       aria-expanded={openDropdown === "meal"}
+                      aria-invalid={Boolean(fieldErrors.defaultMealPlan)}
                       value={form.defaultMealPlan}
                       onMouseDown={() => setOpenDropdown((p) => (p === "meal" ? null : "meal"))}
                       onKeyDown={(e) => {
@@ -1069,11 +1206,12 @@ function AddEditRatePlanInner({
                       }}
                       onChange={(e) => {
                         setOpenDropdown(null);
+                        clearFieldError("defaultMealPlan");
                         setForm((p) => ({ ...p, defaultMealPlan: e.target.value as "" | MealPlanCode }));
                       }}
                       onBlur={() => setOpenDropdown(null)}
                       style={{ backgroundImage: "none" }}
-                      className={selectFieldClass(false)}
+                      className={selectFieldClass(false, Boolean(fieldErrors.defaultMealPlan))}
                     >
                       <option value="">Select default meal plan</option>
                       <option value="cp">CP — Bed &amp; Breakfast Included</option>
@@ -1084,6 +1222,7 @@ function AddEditRatePlanInner({
                       <path d="m6 9 6 6 6-6" />
                     </svg>
                   </div>
+                  {renderFieldError(fieldErrors.defaultMealPlan, "err-rp-meal")}
                 </div>
               </div>
             </section>
@@ -1108,10 +1247,12 @@ function AddEditRatePlanInner({
                     id="rp-from"
                     type="date"
                     placeholder="Select start date"
+                    aria-invalid={Boolean(fieldErrors.effectiveFrom)}
                     value={form.effectiveFrom}
                     onChange={(e) => handleDateChange("effectiveFrom", e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.effectiveFrom))}`}
                   />
+                  {renderFieldError(fieldErrors.effectiveFrom, "err-rp-from")}
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-to" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
@@ -1123,32 +1264,15 @@ function AddEditRatePlanInner({
                     type="date"
                     min={form.effectiveFrom || undefined}
                     placeholder="Select end date"
+                    aria-invalid={Boolean(fieldErrors.effectiveUntil)}
                     value={form.effectiveUntil}
                     onChange={(e) => handleDateChange("effectiveUntil", e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.effectiveUntil))}`}
                   />
+                  {renderFieldError(fieldErrors.effectiveUntil, "err-rp-to")}
                 </div>
               </div>
             </section>
-
-            <footer className="pt-gutter-lg border-t border-border flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-gutter-sm sm:gap-gutter-md">
-              <Link
-                href="/dashboard/room-pricing"
-                className="inline-flex items-center justify-center w-full sm:w-auto h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                <span data-design-text-token="label-md">Cancel</span>
-              </Link>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="inline-flex items-center justify-center w-full sm:w-auto gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-                <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
-              </button>
-            </footer>
           </form>
         </main>
       </div>
