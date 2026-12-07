@@ -255,9 +255,8 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
                                         }
                                       >
                                         <span
-                                          className={`h-1.5 w-1.5 rounded-full ${
-                                            isActive ? "bg-success" : "bg-on-surface-muted"
-                                          }`}
+                                          className={`h-1.5 w-1.5 rounded-full ${isActive ? "bg-success" : "bg-on-surface-muted"
+                                            }`}
                                           aria-hidden="true"
                                         />
                                         <span>{isActive ? "Active Property" : "Disabled Property"}</span>

@@ -662,37 +662,6 @@ function AddEditRoomCategoryInner({
                 </button>
               </div>
             </div>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
-              <div className="flex flex-col gap-gutter-xs min-w-0">
-                <h1 id="page-heading" data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
-                  {isEditMode ? "Edit Room Category" : "Add Room Category"}
-                </h1>
-                <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                  Define category identity, occupancy limits, base tariff, and linked amenities for V Convention.
-                </p>
-              </div>
-              <div className="flex flex-row items-center justify-end gap-gutter-sm sm:gap-gutter-md shrink-0 w-full sm:w-auto">
-                <Link
-                  href="/dashboard/room-categories"
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md whitespace-nowrap"
-                >
-                  <span data-design-text-token="label-md">Cancel</span>
-                </Link>
-                <button
-                  type="submit"
-                  form="room-category-form"
-                  disabled={isSaving}
-                  className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap ${
-                    isSaving ? "opacity-60 cursor-not-allowed" : ""
-                  }`}
-                >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Category"}</span>
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Form Card */}
