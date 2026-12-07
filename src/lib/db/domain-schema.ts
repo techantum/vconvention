@@ -128,7 +128,10 @@ export const auditLogs = pgTable(
     action: text("action").notNull(),
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id"),
-    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    metadata: jsonb("metadata")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -194,11 +197,7 @@ export const roomBlockReason = pgEnum("room_block_reason", [
   "other",
 ]);
 
-export const roomBlockStatus = pgEnum("room_block_status", [
-  "active",
-  "released",
-  "expired",
-]);
+export const roomBlockStatus = pgEnum("room_block_status", ["active", "released", "expired"]);
 
 export const allocationSource = pgEnum("allocation_source", [
   "walk_in",
@@ -222,10 +221,11 @@ export const otaSyncStatus = pgEnum("ota_sync_status", [
   "pending",
 ]);
 
-export const otaConflictStatus = pgEnum("ota_conflict_status", [
-  "open",
-  "resolved",
-  "ignored",
+export const otaConflictStatus = pgEnum("ota_conflict_status", ["open", "resolved", "ignored"]);
+export const serviceAssignmentShift = pgEnum("service_assignment_shift", [
+  "morning",
+  "evening",
+  "night",
 ]);
 
 /** M02 – Room Categories scoped to a Hotel Organisation. */
@@ -274,7 +274,9 @@ export const roomRatePlans = pgTable(
     weekdayRate: numeric("weekday_rate", { precision: 12, scale: 2 }).notNull(),
     weekendRate: numeric("weekend_rate", { precision: 12, scale: 2 }).notNull(),
     corporateRate: numeric("corporate_rate", { precision: 12, scale: 2 }).default("0").notNull(),
-    extraAdultCharge: numeric("extra_adult_charge", { precision: 12, scale: 2 }).default("0").notNull(),
+    extraAdultCharge: numeric("extra_adult_charge", { precision: 12, scale: 2 })
+      .default("0")
+      .notNull(),
     defaultMealPlan: text("default_meal_plan").default("cp").notNull(),
     effectiveFrom: date("effective_from").notNull(),
     effectiveUntil: date("effective_until").notNull(),
@@ -419,7 +421,11 @@ export const roomAllocations = pgTable(
   (table) => [
     uniqueIndex("room_allocations_hotel_code_unique").on(table.hotelId, table.reservationCode),
     index("room_allocations_hotel_room_status_idx").on(table.hotelId, table.roomId, table.status),
-    index("room_allocations_room_dates_idx").on(table.roomId, table.checkInDate, table.checkOutDate),
+    index("room_allocations_room_dates_idx").on(
+      table.roomId,
+      table.checkInDate,
+      table.checkOutDate,
+    ),
   ],
 );
 
@@ -447,7 +453,10 @@ export const otaSyncLogs = pgTable(
     triggeredBy: text("triggered_by").references(() => user.id, { onDelete: "set null" }),
     resolvedBy: text("resolved_by").references(() => user.id, { onDelete: "set null" }),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    payload: jsonb("payload")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -456,37 +465,25 @@ export const otaSyncLogs = pgTable(
   ],
 );
 
-export const dropdownGroups = pgTable(
-  "dropdown_groups",
+export const serviceAssignments = pgTable(
+  "service_assignments",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    key: text("key").notNull().unique(),
-    name: text("name").notNull(),
-    description: text("description"),
-    isActive: boolean("is_active").default(true).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [index("dropdown_groups_active_idx").on(table.isActive)],
-);
-
-export const dropdownOptions = pgTable(
-  "dropdown_options",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    groupId: uuid("group_id")
+    hotelId: uuid("hotel_id")
       .notNull()
-      .references(() => dropdownGroups.id, { onDelete: "cascade" }),
-    label: text("label").notNull(),
-    value: text("value").notNull(),
-    itemType: text("item_type"),
-    sortOrder: integer("sort_order").default(0).notNull(),
-    isActive: boolean("is_active").default(true).notNull(),
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    managerName: text("manager_name").notNull(),
+    role: text("role").notNull(),
+    floor: text("floor").notNull(),
+    shift: serviceAssignmentShift("shift").notNull().default("morning"),
+    escalationContact: text("escalation_contact"),
+    onDuty: boolean("on_duty").notNull().default(true),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("dropdown_options_group_value_unique").on(table.groupId, table.value),
-    index("dropdown_options_group_sort_idx").on(table.groupId, table.sortOrder),
+    index("service_assignments_hotel_duty_idx").on(table.hotelId, table.onDuty),
+    index("service_assignments_hotel_created_idx").on(table.hotelId, table.createdAt),
   ],
 );
