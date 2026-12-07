@@ -895,7 +895,7 @@ export function WalkInBookingContent() {
               {"Reset Form"}
             </span>{" "}
           </button>
-          <button
+          {/* <button
             data-component-id="button-primary"
             data-component-type="button"
             data-component-variant="primary"
@@ -907,7 +907,7 @@ export function WalkInBookingContent() {
             <span data-design-text-token="label-md" className="font-label text-label-md">
               {"Confirm Walk-In & Check In"}
             </span>{" "}
-          </button>
+          </button> */}
         </div>
       </div>
 
