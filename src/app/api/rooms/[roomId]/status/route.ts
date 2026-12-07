@@ -5,7 +5,7 @@ import { changeRoomStatus } from "@/server/services/room-service";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function POST(
+async function handleStatusChange(
   request: Request,
   context: { params: Promise<{ roomId: string }> },
 ) {
@@ -22,4 +22,18 @@ export async function POST(
   } catch (error) {
     return toErrorResponse(error);
   }
+}
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ roomId: string }> },
+) {
+  return handleStatusChange(request, context);
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ roomId: string }> },
+) {
+  return handleStatusChange(request, context);
 }

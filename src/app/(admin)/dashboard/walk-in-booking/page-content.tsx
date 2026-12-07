@@ -179,11 +179,10 @@ function formatInr(amount: number): string {
 }
 
 function fieldClass(base: string, hasError: boolean): string {
-  return `${base} ${
-    hasError
+  return `${base} ${hasError
       ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
       : "border-border focus:border-primary focus:ring-2 focus:ring-primary/20"
-  }`;
+    }`;
 }
 
 function renderFieldError(message?: string, id?: string) {
@@ -203,9 +202,8 @@ function renderFieldError(message?: string, id?: string) {
 function SelectChevron({ isOpen }: { isOpen: boolean }) {
   return (
     <svg
-      className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-gutter-md top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
-        isOpen ? "rotate-180" : ""
-      }`}
+      className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-gutter-md top-1/2 -translate-y-1/2 transition-transform duration-state-change ${isOpen ? "rotate-180" : ""
+        }`}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -758,11 +756,11 @@ export function WalkInBookingContent() {
           roomId,
           inventoryRoom: selectedRoom?.fromInventory
             ? {
-                roomNumber: selectedRoom.roomNumber,
-                floor: selectedRoom.floor,
-                location: selectedRoom.location ?? null,
-                description: selectedRoom.description ?? null,
-              }
+              roomNumber: selectedRoom.roomNumber,
+              floor: selectedRoom.floor,
+              location: selectedRoom.location ?? null,
+              description: selectedRoom.description ?? null,
+            }
             : null,
           checkInDate,
           checkOutDate,
@@ -863,7 +861,7 @@ export function WalkInBookingContent() {
 
   return (
     <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
+      <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
         <div className="flex flex-col gap-gutter-xs">
           <h1
             data-design-text-token="page-title"
@@ -878,25 +876,39 @@ export function WalkInBookingContent() {
             Create an instant front-desk reservation and assign an available room.
           </p>
         </div>
-        <button
-          id="reset-walkin-form-btn"
-          data-component-id="button-secondary"
-          data-component-type="button"
-          data-component-variant="secondary"
-          type="button"
-          onClick={() => void handleResetForm()}
-          disabled={Boolean(submittingAction)}
-          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change disabled:opacity-50"
-        >
-          <i
-            data-lucide="rotate-ccw"
-            className="w-4 h-4 text-on-surface-muted"
-            aria-hidden="true"
-          ></i>
-          <span data-design-text-token="label-md" className="font-label text-label-md">
-            Reset Form
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-gutter-sm sm:shrink-0">
+          <button
+            data-component-id="button-secondary"
+            data-component-type="button"
+            data-component-variant="secondary"
+            type="reset"
+            form="walkin-form"
+            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change"
+          >
+            {" "}
+            <i
+              data-lucide="rotate-ccw"
+              className="w-4 h-4 text-on-surface-muted"
+              aria-hidden="true"
+            ></i>{" "}
+            <span data-design-text-token="label-md" className="font-label text-label-md">
+              {"Reset Form"}
+            </span>{" "}
+          </button>
+          <button
+            data-component-id="button-primary"
+            data-component-type="button"
+            data-component-variant="primary"
+            type="submit"
+            form="walkin-form"
+            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
+          >
+            {" "}
+            <span data-design-text-token="label-md" className="font-label text-label-md">
+              {"Confirm Walk-In & Check In"}
+            </span>{" "}
+          </button>
+        </div>
       </div>
 
       <form
@@ -1410,8 +1422,7 @@ export function WalkInBookingContent() {
             </div>
           </section>
         </div>
-
-        <aside className="lg:col-span-4 bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg sticky top-24">
+        <aside className="lg:col-span-4 bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg sticky top-36">
           <header className="border-b border-border pb-gutter-md">
             <h2
               data-design-text-token="section-heading"
@@ -1550,9 +1561,8 @@ export function WalkInBookingContent() {
               data-component-variant="primary"
               type="submit"
               disabled={Boolean(submittingAction)}
-              className={`w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ${
-                submittingAction === "check_in" ? "opacity-60 cursor-wait" : ""
-              }`}
+              className={`w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ${submittingAction === "check_in" ? "opacity-60 cursor-wait" : ""
+                }`}
             >
               <span data-design-text-token="label-md" className="font-label text-label-md">
                 {submittingAction === "check_in" ? "Saving..." : "Confirm Walk-In & Check In"}
@@ -1567,9 +1577,8 @@ export function WalkInBookingContent() {
               type="button"
               disabled={Boolean(submittingAction)}
               onClick={() => void submitBooking("reserve")}
-              className={`w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change ${
-                submittingAction === "reserve" ? "opacity-60 cursor-wait" : ""
-              }`}
+              className={`w-full inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change ${submittingAction === "reserve" ? "opacity-60 cursor-wait" : ""
+                }`}
             >
               <span data-design-text-token="label-md" className="font-label text-label-md">
                 {submittingAction === "reserve" ? "Saving..." : "Reserve Without Check-In"}
@@ -1589,11 +1598,10 @@ export function WalkInBookingContent() {
               ? undefined
               : { backgroundColor: "#16a34a", color: "#ffffff", borderColor: "#15803d" }
           }
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${
-            toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : "bg-green-600 text-white border-green-700"
-          }`}
+            }`}
         >
           {toast.message}
         </div>
