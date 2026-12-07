@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type {
   DropdownItemTypeOption,
+  HotelFilterOption,
   RoomAssetAmenityRecord,
 } from "./room-assets-amenities-client";
 
@@ -29,19 +30,31 @@ function filterOptionsByMode(
 export function AssetAmenityFormClient({
   initialItem,
   initialDropdownOptions,
+  initialHotels = [],
   initialRoomCategories,
   loadError,
   mode,
 }: {
   initialItem: RoomAssetAmenityRecord | null;
   initialDropdownOptions: DropdownItemTypeOption[];
+  initialHotels?: HotelFilterOption[];
   initialRoomCategories: string[];
   loadError?: string | null;
   mode?: AssetAmenityFormMode;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryHotelId = searchParams.get("hotelId");
   const isEditing = Boolean(initialItem);
 
+  const [hotels, setHotels] = useState<HotelFilterOption[]>(initialHotels);
+  const [hotelId, setHotelId] = useState(
+    initialItem?.hotelId ??
+      (queryHotelId && initialHotels.some((h) => h.id === queryHotelId)
+        ? queryHotelId
+        : initialHotels[0]?.id ?? ""),
+  );
+  const [hotelDropdownOpen, setHotelDropdownOpen] = useState(false);
   const [dropdownOptions, setDropdownOptions] =
     useState<DropdownItemTypeOption[]>(initialDropdownOptions);
   const filteredDropdownOptions = useMemo(
@@ -57,6 +70,9 @@ export function AssetAmenityFormClient({
   );
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialItem?.roomCategories ?? [],
+  );
+  const [isMandatory, setIsMandatory] = useState<boolean>(
+    initialItem?.isMandatory ?? true,
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(loadError ?? null);
@@ -76,7 +92,38 @@ export function AssetAmenityFormClient({
       })
       .catch(() => undefined);
 
-    fetch("/api/room-categories?activeOnly=true", {
+    fetch("/api/hotels?status=active", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { hotels?: HotelFilterOption[] } }) => {
+        if (active && body.ok && Array.isArray(body.data?.hotels)) {
+          const activeHotels = body.data.hotels;
+          setHotels(activeHotels);
+          setHotelId((current) => {
+            if (current && activeHotels.some((h) => h.id === current)) return current;
+            if (queryHotelId && activeHotels.some((h) => h.id === queryHotelId)) {
+              return queryHotelId;
+            }
+            return activeHotels[0]?.id ?? "";
+          });
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [mode, queryHotelId]);
+
+  useEffect(() => {
+    let active = true;
+    const url = hotelId
+      ? `/api/room-categories?activeOnly=true&hotelId=${encodeURIComponent(hotelId)}`
+      : "/api/room-categories?activeOnly=true";
+
+    fetch(url, {
       credentials: "same-origin",
       cache: "no-store",
     })
@@ -91,6 +138,7 @@ export function AssetAmenityFormClient({
             ),
           );
           setAvailableCategories(names);
+          setSelectedCategories((prev) => prev.filter((c) => names.includes(c)));
         }
       })
       .catch(() => undefined);
@@ -98,7 +146,7 @@ export function AssetAmenityFormClient({
     return () => {
       active = false;
     };
-  }, [mode]);
+  }, [hotelId]);
 
   function toggleCategory(category: string) {
     setSelectedCategories((prev) =>
@@ -109,6 +157,11 @@ export function AssetAmenityFormClient({
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+
+    if (!hotelId) {
+      setError("Select a hotel.");
+      return;
+    }
 
     if (!itemTypeId) {
       setError("Select an item type.");
@@ -133,6 +186,7 @@ export function AssetAmenityFormClient({
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          hotelId,
           itemTypeId,
           kind: mode === "asset" ? "Asset" : mode === "amenity" ? "Amenity" : undefined,
           name: trimmedName,
@@ -140,6 +194,7 @@ export function AssetAmenityFormClient({
             ? Number.parseInt(replacementCost.trim(), 10)
             : null,
           roomCategories: selectedCategories,
+          isMandatory,
         }),
       });
       const body = (await response.json()) as {
@@ -251,6 +306,57 @@ export function AssetAmenityFormClient({
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
+              <label htmlFor="aa-hotel" className="text-[13px] leading-[18px] font-medium text-on-surface">
+                Hotel / Organisation *
+              </label>
+              <div className="relative flex w-full items-center">
+                <select
+                  id="aa-hotel"
+                  required
+                  aria-expanded={hotelDropdownOpen}
+                  value={hotelId}
+                  onMouseDown={() => setHotelDropdownOpen((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
+                      setHotelDropdownOpen(true);
+                    } else if (e.key === "Escape" || e.key === "Tab") {
+                      setHotelDropdownOpen(false);
+                    }
+                  }}
+                  onChange={(e) => {
+                    setHotelDropdownOpen(false);
+                    setHotelId(e.target.value);
+                    setSelectedCategories([]);
+                  }}
+                  onBlur={() => setHotelDropdownOpen(false)}
+                  style={{ backgroundImage: "none" }}
+                  className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                >
+                  <option value="">Select hotel</option>
+                  {hotels.map((hotel) => (
+                    <option key={hotel.id} value={hotel.id}>
+                      {hotel.name} ({hotel.code})
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
+                    hotelDropdownOpen ? "rotate-180" : ""
+                  }`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
               <label htmlFor="aa-type" className="text-[13px] leading-[18px] font-medium text-on-surface">
                 Item Type *
               </label>
@@ -329,6 +435,34 @@ export function AssetAmenityFormClient({
                 placeholder="Enter replacement cost"
                 className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[13px] leading-[18px] font-medium text-on-surface">
+                Inspection Requirement
+              </span>
+              <div className="flex h-10 items-center gap-6">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-on-surface">
+                  <input
+                    type="radio"
+                    name="aa-mandatory"
+                    checked={isMandatory}
+                    onChange={() => setIsMandatory(true)}
+                    className="h-4 w-4 border-border text-primary"
+                  />
+                  <span>Mandatory</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-on-surface">
+                  <input
+                    type="radio"
+                    name="aa-mandatory"
+                    checked={!isMandatory}
+                    onChange={() => setIsMandatory(false)}
+                    className="h-4 w-4 border-border text-primary"
+                  />
+                  <span>Optional</span>
+                </label>
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5 md:col-span-2">

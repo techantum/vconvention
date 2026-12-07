@@ -4,6 +4,7 @@ import {
   hotels,
   otaSyncLogs,
   roomAllocations,
+  roomAssetsAmenities,
   roomBlocks,
   rooms,
   roomStatusHistory,
@@ -234,6 +235,30 @@ export async function createRoom(
       );
     }
 
+    const categoryKey = category.name.trim().toLowerCase();
+    const activeCatalogItems = await tx
+      .select({
+        hotelId: roomAssetsAmenities.hotelId,
+        name: roomAssetsAmenities.name,
+        roomCategories: roomAssetsAmenities.roomCategories,
+      })
+      .from(roomAssetsAmenities)
+      .where(eq(roomAssetsAmenities.isActive, true));
+
+    const categoryAssignedNames = activeCatalogItems
+      .filter(
+        (item) =>
+          (item.hotelId === null || item.hotelId === input.hotelId) &&
+          Array.isArray(item.roomCategories) &&
+          item.roomCategories.some((cat) => cat.trim().toLowerCase() === categoryKey),
+      )
+      .map((item) => item.name);
+
+    const resolvedAmenitiesSummary =
+      input.amenitiesSummary && input.amenitiesSummary.length > 0
+        ? input.amenitiesSummary
+        : categoryAssignedNames;
+
     const [inserted] = await tx
       .insert(rooms)
       .values({
@@ -244,7 +269,7 @@ export async function createRoom(
         location: input.location ?? null,
         description: input.description ?? null,
         status: input.status,
-        amenitiesSummary: input.amenitiesSummary ?? [],
+        amenitiesSummary: resolvedAmenitiesSummary,
         createdBy: userId,
       })
       .returning();

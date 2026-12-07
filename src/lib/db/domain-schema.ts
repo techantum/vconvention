@@ -587,6 +587,7 @@ export const roomAssetsAmenities = pgTable(
   "room_assets_amenities",
   {
     id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id").references(() => hotels.id, { onDelete: "cascade" }),
     itemTypeId: uuid("item_type_id").references(() => dropdownOptions.id, { onDelete: "set null" }),
     itemTypeLabel: text("item_type_label").notNull(),
     kind: text("kind").notNull().default("Amenity"),
@@ -594,12 +595,71 @@ export const roomAssetsAmenities = pgTable(
     skuPrefix: text("sku_prefix"),
     replacementCost: integer("replacement_cost"),
     roomCategories: jsonb("room_categories").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    isMandatory: boolean("is_mandatory").default(true).notNull(),
     isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("room_assets_amenities_kind_active_idx").on(table.kind, table.isActive),
+    index("room_assets_amenities_hotel_idx").on(table.hotelId),
+  ],
+);
+
+export const roomInspectionsVerifications = pgTable(
+  "room_inspections_verifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "cascade" }),
+    roomNumber: text("room_number").notNull(),
+    categoryId: uuid("category_id").references(() => roomCategories.id, {
+      onDelete: "set null",
+    }),
+    categoryName: text("category_name"),
+    inspectionType: text("inspection_type").notNull(),
+    guestName: text("guest_name"),
+    reservationRef: text("reservation_ref"),
+    inspectedBy: text("inspected_by"),
+    inspectedByName: text("inspected_by_name"),
+    overallStatus: text("overall_status").notNull().default("Pending"),
+    exceptionApproved: boolean("exception_approved").default(false).notNull(),
+    exceptionReason: text("exception_reason"),
+    exceptionApprovedBy: text("exception_approved_by"),
+    remarks: text("remarks"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_inspections_hotel_status_idx").on(table.hotelId, table.overallStatus),
+    index("room_inspections_room_idx").on(table.roomId),
+  ],
+);
+
+export const roomInspectionVerificationItems = pgTable(
+  "room_inspection_verification_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => roomInspectionsVerifications.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => roomAssetsAmenities.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    itemName: text("item_name").notNull(),
+    expectedQuantity: integer("expected_quantity").notNull().default(1),
+    observedQuantity: integer("observed_quantity").notNull().default(1),
+    isMandatory: boolean("is_mandatory").notNull().default(true),
+    conditionStatus: text("condition_status").notNull().default("Pending"),
+    remarks: text("remarks"),
+  },
+  (table) => [
+    index("room_inspection_items_verification_idx").on(table.verificationId),
   ],
 );
 

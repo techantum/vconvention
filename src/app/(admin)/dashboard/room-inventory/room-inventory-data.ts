@@ -1,4 +1,4 @@
-export type RoomCategory = "Standard" | "Deluxe" | "Vididhillu" | "Suite";
+export type RoomCategory = "Standard" | "Deluxe" | "Vididhillu" | "Suite" | (string & {});
 
 export type RoomStatus =
   | "Available"
@@ -93,6 +93,14 @@ export function buildFloorOptions(totalFloors?: number | null): string[] {
   return [...DEFAULT_FLOORS];
 }
 
+export type AssignedRoomAssetAmenity = {
+  id: string;
+  name: string;
+  kind: string;
+  itemTypeLabel: string;
+  replacementCost: number | null;
+};
+
 export type RoomRecord = {
   id: string;
   hotelId?: string;
@@ -105,6 +113,7 @@ export type RoomRecord = {
   description: string;
   status: RoomStatus;
   housekeepingStatus?: HousekeepingStatus;
+  assignedAssetsAmenities?: AssignedRoomAssetAmenity[];
   blocks: RoomBlockRecord[];
   statusHistory: RoomStatusHistoryEntry[];
 };
@@ -272,7 +281,7 @@ export function validateRoomForm(
     }
   }
 
-  if (!values.category || !ROOM_CATEGORIES.includes(values.category)) {
+  if (!values.category || !values.category.trim()) {
     errors.category = "Room category is required.";
   }
 

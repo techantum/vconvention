@@ -5,12 +5,13 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { db } from "@/lib/db/client";
-import { dropdownGroups, dropdownOptions, roomAssetsAmenities } from "@/lib/db/domain-schema";
+import { hotels, dropdownGroups, dropdownOptions, roomAssetsAmenities } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import { listAuthorizedRoomCategories } from "@/server/services/room-category-service";
 import { AssetAmenityFormClient, type AssetAmenityFormMode } from "./asset-amenity-form-client";
 import type {
   DropdownItemTypeOption,
+  HotelFilterOption,
   RoomAssetAmenityRecord,
 } from "./room-assets-amenities-client";
 
@@ -48,16 +49,29 @@ async function loadActiveDropdownOptions(): Promise<DropdownItemTypeOption[]> {
     }));
 }
 
+async function loadActiveHotels(): Promise<HotelFilterOption[]> {
+  return db
+    .select({ id: hotels.id, code: hotels.code, name: hotels.name })
+    .from(hotels)
+    .where(eq(hotels.status, "active"))
+    .orderBy(asc(hotels.name));
+}
+
 async function CreateAssetAmenityContent({ mode }: { mode?: AssetAmenityFormMode }) {
   const session = await requirePageSession();
-  const [branding, dropdownOptionsList, activeCategories] = await Promise.all([
+  const [branding, dropdownOptionsList, activeHotels, activeCategories] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
     loadActiveDropdownOptions().catch(() => []),
+    loadActiveHotels().catch(() => []),
     listAuthorizedRoomCategories(session.user.id, { status: "active" }).catch(() => []),
   ]);
 
+  const defaultHotelId = activeHotels[0]?.id;
+  const scopedCategories = defaultHotelId
+    ? activeCategories.filter((cat) => cat.hotelId === defaultHotelId)
+    : activeCategories;
   const roomCategoryNames = Array.from(
-    new Set(activeCategories.map((cat) => cat.name.trim()).filter(Boolean)),
+    new Set(scopedCategories.map((cat) => cat.name.trim()).filter(Boolean)),
   );
 
   return (
@@ -70,6 +84,7 @@ async function CreateAssetAmenityContent({ mode }: { mode?: AssetAmenityFormMode
       <AssetAmenityFormClient
         initialItem={null}
         initialDropdownOptions={dropdownOptionsList}
+        initialHotels={activeHotels}
         initialRoomCategories={roomCategoryNames}
         mode={mode}
       />
@@ -85,16 +100,14 @@ async function EditAssetAmenityContent({
   mode?: AssetAmenityFormMode;
 }) {
   const session = await requirePageSession();
-  const [branding, resolvedParams, dropdownOptionsList, activeCategories] = await Promise.all([
-    getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
-    params,
-    loadActiveDropdownOptions().catch(() => []),
-    listAuthorizedRoomCategories(session.user.id, { status: "active" }).catch(() => []),
-  ]);
-
-  const roomCategoryNames = Array.from(
-    new Set(activeCategories.map((cat) => cat.name.trim()).filter(Boolean)),
-  );
+  const [branding, resolvedParams, dropdownOptionsList, activeHotels, activeCategories] =
+    await Promise.all([
+      getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
+      params,
+      loadActiveDropdownOptions().catch(() => []),
+      loadActiveHotels().catch(() => []),
+      listAuthorizedRoomCategories(session.user.id, { status: "active" }).catch(() => []),
+    ]);
 
   let initialItem: RoomAssetAmenityRecord | null = null;
   let loadError: string | null = null;
@@ -112,6 +125,7 @@ async function EditAssetAmenityContent({
     if (row) {
       initialItem = {
         id: row.id,
+        hotelId: row.hotelId ?? null,
         itemTypeId: row.itemTypeId,
         itemTypeLabel: row.itemTypeLabel,
         kind: row.kind,
@@ -119,12 +133,21 @@ async function EditAssetAmenityContent({
         skuPrefix: row.skuPrefix,
         replacementCost: row.replacementCost,
         roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
+        isMandatory: row.isMandatory,
         isActive: row.isActive,
       };
     } else {
       loadError = "Item not found.";
     }
   }
+
+  const targetHotelId = initialItem?.hotelId ?? activeHotels[0]?.id;
+  const scopedCategories = targetHotelId
+    ? activeCategories.filter((cat) => cat.hotelId === targetHotelId)
+    : activeCategories;
+  const roomCategoryNames = Array.from(
+    new Set(scopedCategories.map((cat) => cat.name.trim()).filter(Boolean)),
+  );
 
   return (
     <DashboardShell
@@ -136,6 +159,7 @@ async function EditAssetAmenityContent({
       <AssetAmenityFormClient
         initialItem={initialItem}
         initialDropdownOptions={dropdownOptionsList}
+        initialHotels={activeHotels}
         initialRoomCategories={roomCategoryNames}
         loadError={loadError}
         mode={mode}

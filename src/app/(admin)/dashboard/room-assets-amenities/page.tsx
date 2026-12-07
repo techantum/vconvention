@@ -1,13 +1,14 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { db } from "@/lib/db/client";
-import { roomAssetsAmenities } from "@/lib/db/domain-schema";
+import { hotels, roomAssetsAmenities } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import {
   RoomAssetsAmenitiesClient,
+  type HotelFilterOption,
   type RoomAssetAmenityRecord,
 } from "./room-assets-amenities-client";
 
@@ -26,6 +27,7 @@ async function loadInitialItems(): Promise<RoomAssetAmenityRecord[]> {
 
   return rows.map((row) => ({
     id: row.id,
+    hotelId: row.hotelId ?? null,
     itemTypeId: row.itemTypeId,
     itemTypeLabel: row.itemTypeLabel,
     kind: row.kind,
@@ -33,15 +35,27 @@ async function loadInitialItems(): Promise<RoomAssetAmenityRecord[]> {
     skuPrefix: row.skuPrefix,
     replacementCost: row.replacementCost,
     roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
+    isMandatory: row.isMandatory,
     isActive: row.isActive,
   }));
 }
 
+async function loadActiveHotels(): Promise<HotelFilterOption[]> {
+  const rows = await db
+    .select({ id: hotels.id, code: hotels.code, name: hotels.name })
+    .from(hotels)
+    .where(eq(hotels.status, "active"))
+    .orderBy(asc(hotels.name));
+
+  return rows;
+}
+
 async function RoomAssetsAmenitiesContent() {
   const session = await requirePageSession();
-  const [branding, initialItems] = await Promise.all([
+  const [branding, initialItems, initialHotels] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
     loadInitialItems().catch(() => []),
+    loadActiveHotels().catch(() => []),
   ]);
 
   return (
@@ -51,7 +65,7 @@ async function RoomAssetsAmenitiesContent() {
       activeHref="/dashboard/room-assets-amenities"
       userInitials={initialsFor(session.user.name)}
     >
-      <RoomAssetsAmenitiesClient initialItems={initialItems} />
+      <RoomAssetsAmenitiesClient initialItems={initialItems} initialHotels={initialHotels} />
     </DashboardShell>
   );
 }

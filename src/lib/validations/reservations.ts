@@ -1,0 +1,171 @@
+import { z } from "zod";
+import { parseIsoDate, type AllocationSource, type AllocationStatus } from "@/lib/rooms/rules";
+import {
+  isValidGuestName,
+  isValidGuestPhone,
+  parseCurrencyAmount,
+} from "@/lib/validations/walk-in-bookings";
+
+export const RESERVATION_SOURCE_FILTERS = [
+  "all",
+  "walk-in",
+  "booking-com",
+  "makemytrip",
+  "agoda",
+] as const;
+export type ReservationSourceFilter = (typeof RESERVATION_SOURCE_FILTERS)[number];
+
+export const RESERVATION_STATUS_FILTERS = [
+  "all",
+  "confirmed",
+  "checked-in",
+  "pending-payment",
+  "checked-out",
+  "cancelled",
+] as const;
+export type ReservationStatusFilter = (typeof RESERVATION_STATUS_FILTERS)[number];
+
+export const RESERVATION_EDIT_SOURCES = [
+  "walk-in",
+  "booking-com",
+  "makemytrip",
+  "agoda",
+  "direct",
+] as const;
+export type ReservationEditSource = (typeof RESERVATION_EDIT_SOURCES)[number];
+
+export const RESERVATION_EDIT_STATUSES = [
+  "confirmed",
+  "checked-in",
+  "pending",
+  "checked-out",
+  "cancelled",
+] as const;
+export type ReservationEditStatus = (typeof RESERVATION_EDIT_STATUSES)[number];
+
+const isoDateString = z
+  .string()
+  .trim()
+  .refine((val) => parseIsoDate(val) !== null, {
+    message: "Please select a valid date.",
+  });
+
+export const listReservationsQuerySchema = z.object({
+  hotelId: z.string().trim().optional(),
+  source: z.enum(RESERVATION_SOURCE_FILTERS).optional().default("all"),
+  status: z.enum(RESERVATION_STATUS_FILTERS).optional().default("all"),
+  q: z.string().trim().max(120).optional(),
+});
+
+export type ListReservationsQuery = z.infer<typeof listReservationsQuerySchema>;
+
+export const reservationIdParamSchema = z.string().uuid("Invalid reservation ID.");
+
+export const updateReservationSchema = z
+  .object({
+    guestName: z
+      .string()
+      .trim()
+      .min(2, "Guest name must be at least 2 characters.")
+      .max(120, "Guest name must be 120 characters or fewer.")
+      .refine(isValidGuestName, {
+        message: "Enter a valid full name using letters and spaces.",
+      }),
+    guestPhone: z
+      .string()
+      .trim()
+      .max(20, "Phone number is too long.")
+      .refine(
+        (val) => {
+          if (!val) return true;
+          const digits = val.replace(/^\+91/, "").replace(/[\s-]/g, "");
+          return isValidGuestPhone(digits);
+        },
+        {
+          message: "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.",
+        },
+      )
+      .transform((val) => (val ? val.replace(/^\+91/, "").replace(/[\s-]/g, "") : "")),
+    categoryId: z.string().uuid("Please select a valid room category."),
+    roomId: z.string().uuid("Please select an assigned room."),
+    checkInDate: isoDateString,
+    checkOutDate: isoDateString,
+    sourceKey: z.enum(RESERVATION_EDIT_SOURCES),
+    totalPayable: z.preprocess(
+      (raw) => parseCurrencyAmount(raw),
+      z
+        .number({ message: "Enter a valid total tariff amount." })
+        .min(0, "Total tariff cannot be negative.")
+        .max(10_000_000, "Total tariff exceeds maximum limit."),
+    ),
+    statusKey: z.enum(RESERVATION_EDIT_STATUSES),
+  })
+  .refine((data) => data.checkOutDate > data.checkInDate, {
+    message: "Check-out date must be after check-in date.",
+    path: ["checkOutDate"],
+  });
+
+export type UpdateReservationInput = z.infer<typeof updateReservationSchema>;
+
+export function mapEditSourceToAllocation(sourceKey: ReservationEditSource): {
+  source: AllocationSource;
+  channelName: string;
+} {
+  switch (sourceKey) {
+    case "walk-in":
+      return { source: "walk_in", channelName: "Front Desk Walk-In" };
+    case "booking-com":
+      return { source: "ota", channelName: "Booking.com" };
+    case "makemytrip":
+      return { source: "ota", channelName: "MakeMyTrip" };
+    case "agoda":
+      return { source: "ota", channelName: "Agoda" };
+    case "direct":
+      return { source: "direct", channelName: "Direct Booking" };
+  }
+}
+
+export function mapAllocationSourceToKeys(
+  source: AllocationSource,
+  channelName: string | null,
+): {
+  sourceKey: ReservationEditSource;
+  sourceLabel: string;
+} {
+  if (source === "walk_in") {
+    return { sourceKey: "walk-in", sourceLabel: "Walk-In" };
+  }
+  const normalizedChannel = (channelName ?? "").toLowerCase();
+  if (normalizedChannel.includes("booking")) {
+    return { sourceKey: "booking-com", sourceLabel: "Booking.com" };
+  }
+  if (normalizedChannel.includes("makemytrip") || normalizedChannel.includes("mmt")) {
+    return { sourceKey: "makemytrip", sourceLabel: "MakeMyTrip" };
+  }
+  if (normalizedChannel.includes("agoda")) {
+    return { sourceKey: "agoda", sourceLabel: "Agoda" };
+  }
+  if (channelName && channelName.trim().length > 0) {
+    return { sourceKey: "direct", sourceLabel: channelName.trim() };
+  }
+  return { sourceKey: "direct", sourceLabel: source === "ota" ? "OTA" : "Direct" };
+}
+
+export function mapEditStatusToDb(statusKey: ReservationEditStatus): {
+  bookingStatus: AllocationStatus;
+  markPendingPayment: boolean;
+} {
+  switch (statusKey) {
+    case "checked-in":
+      return { bookingStatus: "checked_in", markPendingPayment: false };
+    case "checked-out":
+      return { bookingStatus: "checked_out", markPendingPayment: false };
+    case "cancelled":
+      return { bookingStatus: "cancelled", markPendingPayment: false };
+    case "pending":
+      return { bookingStatus: "confirmed", markPendingPayment: true };
+    case "confirmed":
+    default:
+      return { bookingStatus: "confirmed", markPendingPayment: false };
+  }
+}
