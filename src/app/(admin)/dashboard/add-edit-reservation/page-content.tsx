@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { SmartSelect, type SmartSelectOption } from "@/components/ui/smart-select";
+import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
 
 type ReservationDetailDto = {
   id: string;
