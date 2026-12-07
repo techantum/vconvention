@@ -133,6 +133,7 @@ async function EditAssetAmenityContent({
         skuPrefix: row.skuPrefix,
         replacementCost: row.replacementCost,
         roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
+        isMandatory: row.isMandatory,
         isActive: row.isActive,
       };
     } else {

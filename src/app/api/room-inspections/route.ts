@@ -20,7 +20,7 @@ const checklistItemInputSchema = z.object({
   observedQuantity: z.number().int().min(0).default(1),
   isMandatory: z.boolean().default(true),
   conditionStatus: z
-    .enum(["Pending", "Verified", "Damaged", "Missing"])
+    .enum(["Pending", "Verified", "Damaged", "Missing", "Not Applicable"])
     .default("Pending"),
   remarks: z.string().trim().max(300).nullable().optional(),
 });
@@ -66,6 +66,7 @@ export async function GET(request: Request) {
         hotelCode: hotels.code,
         roomId: roomInspectionsVerifications.roomId,
         roomNumber: roomInspectionsVerifications.roomNumber,
+        roomStatus: rooms.status,
         categoryId: roomInspectionsVerifications.categoryId,
         categoryName: roomInspectionsVerifications.categoryName,
         inspectionType: roomInspectionsVerifications.inspectionType,
@@ -74,12 +75,16 @@ export async function GET(request: Request) {
         inspectedBy: roomInspectionsVerifications.inspectedBy,
         inspectedByName: roomInspectionsVerifications.inspectedByName,
         overallStatus: roomInspectionsVerifications.overallStatus,
+        exceptionApproved: roomInspectionsVerifications.exceptionApproved,
+        exceptionReason: roomInspectionsVerifications.exceptionReason,
+        exceptionApprovedBy: roomInspectionsVerifications.exceptionApprovedBy,
         remarks: roomInspectionsVerifications.remarks,
         createdAt: roomInspectionsVerifications.createdAt,
         updatedAt: roomInspectionsVerifications.updatedAt,
       })
       .from(roomInspectionsVerifications)
       .innerJoin(hotels, eq(roomInspectionsVerifications.hotelId, hotels.id))
+      .innerJoin(rooms, eq(roomInspectionsVerifications.roomId, rooms.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(roomInspectionsVerifications.createdAt));
 
@@ -87,8 +92,24 @@ export async function GET(request: Request) {
     const itemRows =
       ids.length > 0
         ? await db
-            .select()
+            .select({
+              id: roomInspectionVerificationItems.id,
+              verificationId: roomInspectionVerificationItems.verificationId,
+              itemId: roomInspectionVerificationItems.itemId,
+              kind: roomInspectionVerificationItems.kind,
+              itemName: roomInspectionVerificationItems.itemName,
+              expectedQuantity: roomInspectionVerificationItems.expectedQuantity,
+              observedQuantity: roomInspectionVerificationItems.observedQuantity,
+              isMandatory: roomInspectionVerificationItems.isMandatory,
+              conditionStatus: roomInspectionVerificationItems.conditionStatus,
+              remarks: roomInspectionVerificationItems.remarks,
+              replacementCost: roomAssetsAmenities.replacementCost,
+            })
             .from(roomInspectionVerificationItems)
+            .leftJoin(
+              roomAssetsAmenities,
+              eq(roomInspectionVerificationItems.itemId, roomAssetsAmenities.id),
+            )
             .where(inArray(roomInspectionVerificationItems.verificationId, ids))
         : [];
 
@@ -102,7 +123,9 @@ export async function GET(request: Request) {
     const inspections = rows.map((row) => {
       const items = itemsByInspection.get(row.id) ?? [];
       const checklistTotal = items.length;
-      const checklistVerified = items.filter((i) => i.conditionStatus === "Verified").length;
+      const checklistVerified = items.filter(
+        (i) => i.conditionStatus === "Verified" || i.conditionStatus === "Not Applicable",
+      ).length;
       return {
         ...row,
         createdAt: row.createdAt.toISOString(),
@@ -181,7 +204,7 @@ export async function POST(request: Request) {
             itemName: item.name,
             expectedQuantity: 1,
             observedQuantity: 1,
-            isMandatory: true,
+            isMandatory: item.isMandatory,
             conditionStatus: "Pending" as const,
             remarks: null,
           }));
