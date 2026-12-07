@@ -487,3 +487,174 @@ export const serviceAssignments = pgTable(
     index("service_assignments_hotel_created_idx").on(table.hotelId, table.createdAt),
   ],
 );
+
+/** M09 – Front-desk Walk-In Bookings linked to room allocations & guest contact/payment records. */
+export const walkInBookings = pgTable(
+  "walk_in_bookings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "restrict" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    allocationId: uuid("allocation_id").references(() => roomAllocations.id, {
+      onDelete: "set null",
+    }),
+    bookingCode: text("booking_code").notNull().unique(),
+    bookingStatus: allocationStatus("booking_status").notNull().default("checked_in"),
+    checkInDate: date("check_in_date").notNull(),
+    checkOutDate: date("check_out_date").notNull(),
+    adults: integer("adults").notNull(),
+    children: integer("children").notNull().default(0),
+    guestName: text("guest_name").notNull(),
+    guestPhone: text("guest_phone").notNull(),
+    guestEmail: text("guest_email").notNull(),
+    idProofType: text("id_proof_type").notNull().default("aadhaar"),
+    specialRequests: text("special_requests"),
+    paymentMode: text("payment_mode").notNull().default("upi"),
+    advanceAmount: numeric("advance_amount", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    nightlyRate: numeric("nightly_rate", { precision: 12, scale: 2 }).notNull(),
+    roomTariff: numeric("room_tariff", { precision: 12, scale: 2 }).notNull(),
+    gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    totalPayable: numeric("total_payable", { precision: 12, scale: 2 }).notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("walk_in_bookings_hotel_created_idx").on(table.hotelId, table.createdAt),
+    index("walk_in_bookings_room_dates_idx").on(
+      table.roomId,
+      table.checkInDate,
+      table.checkOutDate,
+    ),
+    check("walk_in_bookings_dates_valid", sql`${table.checkOutDate} > ${table.checkInDate}`),
+    check("walk_in_bookings_adults_positive", sql`${table.adults} >= 1`),
+    check("walk_in_bookings_children_non_negative", sql`${table.children} >= 0`),
+    check("walk_in_bookings_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
+    check("walk_in_bookings_payment_mode_valid", sql`${table.paymentMode} IN ('upi', 'edc', 'cash', 'later')`),
+    check("walk_in_bookings_advance_non_negative", sql`${table.advanceAmount} >= 0`),
+    check("walk_in_bookings_nightly_positive", sql`${table.nightlyRate} > 0`),
+    check("walk_in_bookings_tariff_non_negative", sql`${table.roomTariff} >= 0`),
+    check("walk_in_bookings_gst_non_negative", sql`${table.gstAmount} >= 0`),
+    check("walk_in_bookings_total_non_negative", sql`${table.totalPayable} >= 0`),
+  ],
+);
+
+export const dropdownGroups = pgTable(
+  "dropdown_groups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    key: text("key").notNull().unique(),
+    name: text("name").notNull(),
+    description: text("description"),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("dropdown_groups_active_idx").on(table.isActive)],
+);
+
+export const dropdownOptions = pgTable(
+  "dropdown_options",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => dropdownGroups.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    value: text("value").notNull(),
+    itemType: text("item_type"),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("dropdown_options_group_value_unique").on(table.groupId, table.value),
+    index("dropdown_options_group_sort_idx").on(table.groupId, table.sortOrder),
+  ],
+);
+
+export const roomAssetsAmenities = pgTable(
+  "room_assets_amenities",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id").references(() => hotels.id, { onDelete: "cascade" }),
+    itemTypeId: uuid("item_type_id").references(() => dropdownOptions.id, { onDelete: "set null" }),
+    itemTypeLabel: text("item_type_label").notNull(),
+    kind: text("kind").notNull().default("Amenity"),
+    name: text("name").notNull(),
+    skuPrefix: text("sku_prefix"),
+    replacementCost: integer("replacement_cost"),
+    roomCategories: jsonb("room_categories").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_assets_amenities_kind_active_idx").on(table.kind, table.isActive),
+    index("room_assets_amenities_hotel_idx").on(table.hotelId),
+  ],
+);
+
+export const roomInspectionsVerifications = pgTable(
+  "room_inspections_verifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "cascade" }),
+    roomNumber: text("room_number").notNull(),
+    categoryId: uuid("category_id").references(() => roomCategories.id, {
+      onDelete: "set null",
+    }),
+    categoryName: text("category_name"),
+    inspectionType: text("inspection_type").notNull(),
+    guestName: text("guest_name"),
+    reservationRef: text("reservation_ref"),
+    inspectedBy: text("inspected_by"),
+    inspectedByName: text("inspected_by_name"),
+    overallStatus: text("overall_status").notNull().default("Pending"),
+    remarks: text("remarks"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_inspections_hotel_status_idx").on(table.hotelId, table.overallStatus),
+    index("room_inspections_room_idx").on(table.roomId),
+  ],
+);
+
+export const roomInspectionVerificationItems = pgTable(
+  "room_inspection_verification_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    verificationId: uuid("verification_id")
+      .notNull()
+      .references(() => roomInspectionsVerifications.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => roomAssetsAmenities.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    itemName: text("item_name").notNull(),
+    expectedQuantity: integer("expected_quantity").notNull().default(1),
+    observedQuantity: integer("observed_quantity").notNull().default(1),
+    isMandatory: boolean("is_mandatory").notNull().default(true),
+    conditionStatus: text("condition_status").notNull().default("Pending"),
+    remarks: text("remarks"),
+  },
+  (table) => [
+    index("room_inspection_items_verification_idx").on(table.verificationId),
+  ],
+);

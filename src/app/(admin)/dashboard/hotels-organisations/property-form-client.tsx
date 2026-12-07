@@ -151,8 +151,8 @@ export function PropertyFormClient({
   }
 
   return (
-    <main className="flex max-w-5xl flex-1 flex-col gap-6 p-6">
-      <div className="sticky top-16 z-10 -mx-6 -mt-6 flex flex-col gap-2 border-b border-border bg-surface/95 px-6 py-3 backdrop-blur-sm">
+    <main className="flex flex-1 flex-col gap-6 p-6">
+      <div className="sticky top-16 z-10 -mx-6 -mt-6 sticky top-16 z-10 -mx-6 -mt-6 flex flex-col gap-2 border-b border-border bg-surface/95 px-6 py-3 backdrop-blur-sm border-b border-border bg-surface px-6 py-4">
         <Link
           href="/dashboard/hotels-organisations"
           className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-on-surface-muted hover:text-primary"
@@ -163,18 +163,36 @@ export function PropertyFormClient({
           </svg>
           <span>Back to Hotels / Organisations</span>
         </Link>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-0.5">
-            <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              {isEditing ? "Edit Property" : "Create Property"}
-            </h1>
-            <p className="text-sm leading-5 text-on-surface-muted">
-              {isEditing
-                ? "Update property profile, contact details, and operational status."
-                : "Register a hotel or organisation property and configure its status and contact details."}
-            </p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-0.5">
+              <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
+                {isEditing ? "Edit Property" : "Create Property"}
+              </h1>
+              <p className="text-sm leading-5 text-on-surface-muted">
+                {isEditing
+                  ? "Update property profile, contact details, and operational status."
+                  : "Register a hotel or organisation property and configure its status and contact details."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href="/dashboard/hotels-organisations"
+                className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
+              >
+                Cancel
+              </Link>
+              <button
+                type="submit"
+                form="property-form"
+                disabled={submitting}
+                className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary shadow-sm hover:bg-primary-hover disabled:opacity-60"
+              >
+                {submitting ? "Saving..." : isEditing ? "Update Property" : "Create Property"}
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2">
             <Link
               href="/dashboard/hotels-organisations"
               className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
@@ -185,7 +203,7 @@ export function PropertyFormClient({
               type="submit"
               form="property-form"
               disabled={submitting}
-              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary shadow-sm hover:bg-primary-hover disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
             >
               {submitting ? "Saving..." : isEditing ? "Update Property" : "Create Property"}
             </button>
@@ -194,6 +212,7 @@ export function PropertyFormClient({
       </div>
 
       <form
+        id="property-form"
         id="property-form"
         onSubmit={onSubmit}
         className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
@@ -263,11 +282,10 @@ export function PropertyFormClient({
                 onBlur={() => setEmailError(validateEmail(email))}
                 aria-invalid={Boolean(emailError)}
                 placeholder="Enter property email"
-                className={`h-10 rounded-control border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:ring-2 focus:outline-none ${
-                  emailError
+                className={`h-10 rounded-control border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:ring-2 focus:outline-none ${emailError
                     ? "border-error focus:border-error focus:ring-error/20"
                     : "border-border focus:border-primary focus:ring-primary/20"
-                }`}
+                  }`}
               />
               {emailError ? <p className="text-xs text-error">{emailError}</p> : null}
             </div>
@@ -294,11 +312,10 @@ export function PropertyFormClient({
                 onBlur={() => setPhoneError(validatePhone(phone))}
                 aria-invalid={Boolean(phoneError)}
                 placeholder="Enter phone number"
-                className={`h-10 rounded-control border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:ring-2 focus:outline-none ${
-                  phoneError
+                className={`h-10 rounded-control border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:ring-2 focus:outline-none ${phoneError
                     ? "border-error focus:border-error focus:ring-error/20"
                     : "border-border focus:border-primary focus:ring-primary/20"
-                }`}
+                  }`}
               />
               {phoneError ? <p className="text-xs text-error">{phoneError}</p> : null}
             </div>
@@ -433,22 +450,6 @@ export function PropertyFormClient({
             {error}
           </p>
         ) : null}
-
-        <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
-          <Link
-            href="/dashboard/hotels-organisations"
-            className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
-          >
-            Cancel
-          </Link>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
-          >
-            {submitting ? "Saving..." : isEditing ? "Update Property" : "Create Property"}
-          </button>
-        </div>
       </form>
     </main>
   );
