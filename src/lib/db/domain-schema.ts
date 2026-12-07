@@ -487,3 +487,58 @@ export const serviceAssignments = pgTable(
     index("service_assignments_hotel_created_idx").on(table.hotelId, table.createdAt),
   ],
 );
+
+export const dropdownGroups = pgTable(
+  "dropdown_groups",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    key: text("key").notNull().unique(),
+    name: text("name").notNull(),
+    description: text("description"),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("dropdown_groups_active_idx").on(table.isActive)],
+);
+
+export const dropdownOptions = pgTable(
+  "dropdown_options",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    groupId: uuid("group_id")
+      .notNull()
+      .references(() => dropdownGroups.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    value: text("value").notNull(),
+    itemType: text("item_type"),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("dropdown_options_group_value_unique").on(table.groupId, table.value),
+    index("dropdown_options_group_sort_idx").on(table.groupId, table.sortOrder),
+  ],
+);
+
+export const roomAssetsAmenities = pgTable(
+  "room_assets_amenities",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    itemTypeId: uuid("item_type_id").references(() => dropdownOptions.id, { onDelete: "set null" }),
+    itemTypeLabel: text("item_type_label").notNull(),
+    kind: text("kind").notNull().default("Amenity"),
+    name: text("name").notNull(),
+    skuPrefix: text("sku_prefix"),
+    replacementCost: integer("replacement_cost"),
+    roomCategories: jsonb("room_categories").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("room_assets_amenities_kind_active_idx").on(table.kind, table.isActive),
+  ],
+);

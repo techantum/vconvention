@@ -1,14 +1,14 @@
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { Suspense } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { db } from "@/lib/db/client";
-import { dropdownGroups, dropdownOptions } from "@/lib/db/domain-schema";
+import { roomAssetsAmenities } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import {
   RoomAssetsAmenitiesClient,
-  type AssetAmenityOption,
+  type RoomAssetAmenityRecord,
 } from "./room-assets-amenities-client";
 
 function initialsFor(name: string | null | undefined) {
@@ -18,36 +18,30 @@ function initialsFor(name: string | null | undefined) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-async function loadInitialOptions(): Promise<AssetAmenityOption[]> {
-  const [group] = await db
-    .select({ id: dropdownGroups.id })
-    .from(dropdownGroups)
-    .where(eq(dropdownGroups.key, "item_type"))
-    .limit(1);
-
-  if (!group) return [];
-
+async function loadInitialItems(): Promise<RoomAssetAmenityRecord[]> {
   const rows = await db
     .select()
-    .from(dropdownOptions)
-    .where(eq(dropdownOptions.groupId, group.id))
-    .orderBy(asc(dropdownOptions.sortOrder), asc(dropdownOptions.label));
+    .from(roomAssetsAmenities)
+    .orderBy(asc(roomAssetsAmenities.name));
 
   return rows.map((row) => ({
     id: row.id,
-    label: row.label,
-    value: row.value,
-    itemType: row.itemType ?? "",
-    status: row.isActive ? "Active" : "Inactive",
-    sortOrder: row.sortOrder,
+    itemTypeId: row.itemTypeId,
+    itemTypeLabel: row.itemTypeLabel,
+    kind: row.kind,
+    name: row.name,
+    skuPrefix: row.skuPrefix,
+    replacementCost: row.replacementCost,
+    roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
+    isActive: row.isActive,
   }));
 }
 
 async function RoomAssetsAmenitiesContent() {
   const session = await requirePageSession();
-  const [branding, initialOptions] = await Promise.all([
+  const [branding, initialItems] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
-    loadInitialOptions().catch(() => []),
+    loadInitialItems().catch(() => []),
   ]);
 
   return (
@@ -57,7 +51,7 @@ async function RoomAssetsAmenitiesContent() {
       activeHref="/dashboard/room-assets-amenities"
       userInitials={initialsFor(session.user.name)}
     >
-      <RoomAssetsAmenitiesClient initialOptions={initialOptions} />
+      <RoomAssetsAmenitiesClient initialItems={initialItems} />
     </DashboardShell>
   );
 }

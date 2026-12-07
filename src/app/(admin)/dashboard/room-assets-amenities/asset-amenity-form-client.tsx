@@ -2,32 +2,103 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import type { AssetAmenityOption } from "./room-assets-amenities-client";
+import { useEffect, useMemo, useState } from "react";
+import type {
+  DropdownItemTypeOption,
+  RoomAssetAmenityRecord,
+} from "./room-assets-amenities-client";
 
-const ROOM_CATEGORIES = ["Suite", "Vididhillu", "Deluxe", "Standard"] as const;
+export type AssetAmenityFormMode = "amenity" | "asset";
+
+function resolveOptionKind(opt: DropdownItemTypeOption): "Asset" | "Amenity" {
+  return opt.itemType === "Asset" || (!opt.itemType && opt.value === "asset")
+    ? "Asset"
+    : "Amenity";
+}
+
+function filterOptionsByMode(
+  options: DropdownItemTypeOption[],
+  mode?: AssetAmenityFormMode,
+) {
+  if (!mode) return options;
+  const targetKind = mode === "asset" ? "Asset" : "Amenity";
+  const filtered = options.filter((opt) => resolveOptionKind(opt) === targetKind);
+  return filtered.length > 0 ? filtered : options;
+}
 
 export function AssetAmenityFormClient({
   initialItem,
-  dropdownOptions,
+  initialDropdownOptions,
+  initialRoomCategories,
   loadError,
+  mode,
 }: {
-  initialItem: AssetAmenityOption | null;
-  dropdownOptions: AssetAmenityOption[];
+  initialItem: RoomAssetAmenityRecord | null;
+  initialDropdownOptions: DropdownItemTypeOption[];
+  initialRoomCategories: string[];
   loadError?: string | null;
+  mode?: AssetAmenityFormMode;
 }) {
   const router = useRouter();
   const isEditing = Boolean(initialItem);
 
-  const [itemType, setItemType] = useState(
-    initialItem?.itemType || dropdownOptions[0]?.itemType || "Amenity",
+  const [dropdownOptions, setDropdownOptions] =
+    useState<DropdownItemTypeOption[]>(initialDropdownOptions);
+  const filteredDropdownOptions = useMemo(
+    () => filterOptionsByMode(dropdownOptions, mode),
+    [dropdownOptions, mode],
   );
-  const [name, setName] = useState(initialItem?.label ?? "");
-  const [skuPrefix, setSkuPrefix] = useState("");
-  const [replacementCost, setReplacementCost] = useState("");
-  const [selectedCategories, setSelectedCategories] = useState<string[]>(["Suite", "Vididhillu"]);
+  const [availableCategories, setAvailableCategories] =
+    useState<string[]>(initialRoomCategories);
+  const [itemTypeId, setItemTypeId] = useState(initialItem?.itemTypeId ?? "");
+  const [name, setName] = useState(initialItem?.name ?? "");
+  const [replacementCost, setReplacementCost] = useState(
+    initialItem?.replacementCost != null ? String(initialItem.replacementCost) : "",
+  );
+  const [selectedCategories, setSelectedCategories] = useState<string[]>(
+    initialItem?.roomCategories ?? [],
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(loadError ?? null);
+  const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/dropdown-settings?activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { options?: DropdownItemTypeOption[] } }) => {
+        if (active && body.ok && Array.isArray(body.data?.options)) {
+          setDropdownOptions(body.data.options);
+        }
+      })
+      .catch(() => undefined);
+
+    fetch("/api/room-categories?activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { categories?: Array<{ name?: string }> } }) => {
+        if (active && body.ok && Array.isArray(body.data?.categories)) {
+          const names = Array.from(
+            new Set(
+              body.data.categories
+                .map((cat) => (typeof cat.name === "string" ? cat.name.trim() : ""))
+                .filter(Boolean),
+            ),
+          );
+          setAvailableCategories(names);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [mode]);
 
   function toggleCategory(category: string) {
     setSelectedCategories((prev) =>
@@ -39,6 +110,11 @@ export function AssetAmenityFormClient({
     event.preventDefault();
     setError(null);
 
+    if (!itemTypeId) {
+      setError("Select an item type.");
+      return;
+    }
+
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError("Item name is required.");
@@ -47,10 +123,9 @@ export function AssetAmenityFormClient({
 
     setSubmitting(true);
     try {
-      const normalizedType = itemType === "Asset" ? "Asset" : "Amenity";
       const url = initialItem
-        ? `/api/dropdown-settings/options/${encodeURIComponent(initialItem.id)}`
-        : "/api/dropdown-settings";
+        ? `/api/room-assets-amenities/${encodeURIComponent(initialItem.id)}`
+        : "/api/room-assets-amenities";
       const method = initialItem ? "PATCH" : "POST";
 
       const response = await fetch(url, {
@@ -58,8 +133,13 @@ export function AssetAmenityFormClient({
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          label: trimmedName,
-          itemType: normalizedType,
+          itemTypeId,
+          kind: mode === "asset" ? "Asset" : mode === "amenity" ? "Amenity" : undefined,
+          name: trimmedName,
+          replacementCost: replacementCost.trim()
+            ? Number.parseInt(replacementCost.trim(), 10)
+            : null,
+          roomCategories: selectedCategories,
         }),
       });
       const body = (await response.json()) as {
@@ -81,8 +161,8 @@ export function AssetAmenityFormClient({
   }
 
   return (
-    <main className="flex flex-1 flex-col gap-6 p-6">
-      <div className="sticky top-16 z-10 -mx-6 -mt-6 flex flex-col gap-3 border-b border-border bg-surface px-6 py-4">
+    <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
+      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-3 border-b border-border bg-surface px-4 py-4 sm:-mx-6 sm:-mt-6 sm:px-6">
         <Link
           href="/dashboard/room-assets-amenities"
           className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-on-surface-muted hover:text-primary"
@@ -97,15 +177,33 @@ export function AssetAmenityFormClient({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              {isEditing ? "Edit Asset / Amenity" : "Create Asset / Amenity"}
+              {mode === "amenity"
+                ? isEditing
+                  ? "Edit Amenity"
+                  : "Create Amenity"
+                : mode === "asset"
+                  ? isEditing
+                    ? "Edit Asset"
+                    : "Create Asset"
+                  : isEditing
+                    ? "Edit Asset / Amenity"
+                    : "Create Asset / Amenity"}
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
-              {isEditing
-                ? "Update room amenity or asset details and category assignments."
-                : "Configure a room amenity or tracked hardware asset and assign room categories."}
+              {mode === "amenity"
+                ? isEditing
+                  ? "Update room amenity details and category assignments."
+                  : "Configure a room amenity and assign room categories."
+                : mode === "asset"
+                  ? isEditing
+                    ? "Update room asset details and category assignments."
+                    : "Configure a tracked hardware asset and assign room categories."
+                  : isEditing
+                    ? "Update room amenity or asset details and category assignments."
+                    : "Configure a room amenity or tracked hardware asset and assign room categories."}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/dashboard/room-assets-amenities"
               className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
@@ -118,7 +216,19 @@ export function AssetAmenityFormClient({
               disabled={submitting}
               className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
             >
-              {submitting ? "Saving..." : isEditing ? "Update Item" : "Create Item"}
+              {submitting
+                ? "Saving..."
+                : mode === "amenity"
+                  ? isEditing
+                    ? "Update Amenity"
+                    : "Create Amenity"
+                  : mode === "asset"
+                    ? isEditing
+                      ? "Update Asset"
+                      : "Create Asset"
+                    : isEditing
+                      ? "Update Item"
+                      : "Create Item"}
             </button>
           </div>
         </div>
@@ -144,20 +254,50 @@ export function AssetAmenityFormClient({
               <label htmlFor="aa-type" className="text-[13px] leading-[18px] font-medium text-on-surface">
                 Item Type *
               </label>
-              <select
-                id="aa-type"
-                value={itemType}
-                onChange={(e) => setItemType(e.target.value)}
-                className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
-              >
-                <option value="Amenity">Amenity</option>
-                <option value="Asset">Asset</option>
-                {dropdownOptions.map((opt) => (
-                  <option key={opt.id} value={opt.itemType || opt.label}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex w-full items-center">
+                <select
+                  id="aa-type"
+                  required
+                  aria-expanded={typeDropdownOpen}
+                  value={itemTypeId}
+                  onMouseDown={() => setTypeDropdownOpen((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
+                      setTypeDropdownOpen(true);
+                    } else if (e.key === "Escape" || e.key === "Tab") {
+                      setTypeDropdownOpen(false);
+                    }
+                  }}
+                  onChange={(e) => {
+                    setTypeDropdownOpen(false);
+                    setItemTypeId(e.target.value);
+                  }}
+                  onBlur={() => setTypeDropdownOpen(false)}
+                  style={{ backgroundImage: "none" }}
+                  className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                >
+                  <option value="">Select item type</option>
+                  {filteredDropdownOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
+                    typeDropdownOpen ? "rotate-180" : ""
+                  }`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -168,24 +308,10 @@ export function AssetAmenityFormClient({
                 id="aa-name"
                 type="text"
                 required
-                maxLength={100}
+                maxLength={120}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Enter item name"
-                className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="aa-code" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                SKU / Asset Tag Prefix
-              </label>
-              <input
-                id="aa-code"
-                type="text"
-                value={skuPrefix}
-                onChange={(e) => setSkuPrefix(e.target.value)}
-                placeholder="Enter SKU or tag prefix"
                 className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
@@ -210,17 +336,23 @@ export function AssetAmenityFormClient({
                 Assigned Room Categories
               </span>
               <div className="flex flex-wrap gap-4 pt-1">
-                {ROOM_CATEGORIES.map((category) => (
-                  <label key={category} className="inline-flex items-center gap-2 text-sm text-on-surface">
-                    <input
-                      type="checkbox"
-                      checked={selectedCategories.includes(category)}
-                      onChange={() => toggleCategory(category)}
-                      className="h-4 w-4 rounded border-border text-primary"
-                    />
-                    <span>{category}</span>
-                  </label>
-                ))}
+                {availableCategories.length === 0 ? (
+                  <p className="text-sm text-on-surface-muted">
+                    No active room categories found.
+                  </p>
+                ) : (
+                  availableCategories.map((category) => (
+                    <label key={category} className="inline-flex items-center gap-2 text-sm text-on-surface">
+                      <input
+                        type="checkbox"
+                        checked={selectedCategories.includes(category)}
+                        onChange={() => toggleCategory(category)}
+                        className="h-4 w-4 rounded border-border text-primary"
+                      />
+                      <span>{category}</span>
+                    </label>
+                  ))
+                )}
               </div>
             </div>
           </div>

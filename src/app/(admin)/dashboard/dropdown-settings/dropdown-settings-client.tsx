@@ -693,10 +693,7 @@ export function DropdownSettingsClient({
                       <thead className="bg-surface border-b border-border">
                         <tr>
                           <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                            Order
-                          </th>
-                          <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                            Option Label
+                            Item Type
                           </th>
                           <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                             Value Key
@@ -713,37 +710,15 @@ export function DropdownSettingsClient({
                         {filteredOptions.length === 0 ? (
                           <tr>
                             <td
-                              colSpan={5}
+                              colSpan={4}
                               className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
                             >
                               No options found in this category.
                             </td>
                           </tr>
                         ) : (
-                          filteredOptions.map((opt, idx) => (
+                          filteredOptions.map((opt) => (
                             <tr key={opt.id} className="hover:bg-surface">
-                              <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    aria-label={`Move ${opt.label} up`}
-                                    disabled={idx === 0}
-                                    onClick={() => handleMoveOption(opt.id, "up")}
-                                    className="w-7 h-7 inline-flex items-center justify-center rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    ↑
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Move ${opt.label} down`}
-                                    disabled={idx === filteredOptions.length - 1}
-                                    onClick={() => handleMoveOption(opt.id, "down")}
-                                    className="w-7 h-7 inline-flex items-center justify-center rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted disabled:opacity-40 disabled:cursor-not-allowed"
-                                  >
-                                    ↓
-                                  </button>
-                                </div>
-                              </td>
                               <td className="py-gutter-md px-gutter-lg">
                                 <div className="flex items-center gap-gutter-sm">
                                   {opt.color ? (
@@ -766,7 +741,12 @@ export function DropdownSettingsClient({
                               </td>
                               <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                                 <code className="px-2 py-0.5 rounded bg-surface-muted text-on-surface font-supporting text-supporting-sm">
-                                  {opt.value}
+                                  {opt.itemType ||
+                                    (opt.value === "asset"
+                                      ? "Asset"
+                                      : opt.value === "amenity"
+                                        ? "Amenity"
+                                        : opt.value)}
                                 </code>
                               </td>
                               <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
@@ -799,13 +779,6 @@ export function DropdownSettingsClient({
                                     }`}
                                   >
                                     {opt.status === "Active" ? "Disable" : "Enable"}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteOptionTarget(opt)}
-                                    className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
-                                  >
-                                    Delete
                                   </button>
                                 </div>
                               </td>
@@ -996,7 +969,7 @@ export function DropdownSettingsClient({
             <form onSubmit={handleOptionSubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
-                  Option Type
+                  Value Key
                 </label>
                 <select
                   id="opt-item-type"
@@ -1014,7 +987,7 @@ export function DropdownSettingsClient({
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
-                  Name <span className="text-error">*</span>
+                  Item Type <span className="text-error">*</span>
                 </label>
                 <input
                   id="opt-label"
@@ -1025,10 +998,10 @@ export function DropdownSettingsClient({
                     setOptionForm((f) => ({
                       ...f,
                       label,
-                      value: editingOptionId ? f.value : slugifyDropdownKey(label),
+                      value: slugifyDropdownKey(label),
                     }));
                   }}
-                  placeholder="Enter name"
+                  placeholder="Enter item type"
                   className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
                 {optionErrors.label ? (
@@ -1036,22 +1009,6 @@ export function DropdownSettingsClient({
                     {optionErrors.label}
                   </span>
                 ) : null}
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="opt-desc" className="font-label text-label-md text-on-surface">
-                  Description (Optional)
-                </label>
-                <input
-                  id="opt-desc"
-                  type="text"
-                  value={optionForm.description}
-                  onChange={(e) =>
-                    setOptionForm((f) => ({ ...f, description: e.target.value }))
-                  }
-                  placeholder="Short description for administrators..."
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                />
               </div>
 
               <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
