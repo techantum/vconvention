@@ -1,0 +1,72 @@
+import { asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { requireSession } from "@/lib/auth/session";
+import { db } from "@/lib/db/client";
+import { dropdownOptions, roomAssetsAmenities } from "@/lib/db/domain-schema";
+import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+
+const createItemSchema = z.object({
+  itemTypeId: z.uuid("Select an item type."),
+  kind: z.enum(["Asset", "Amenity"]).optional(),
+  name: z.string().trim().min(1, "Item name is required.").max(120),
+  skuPrefix: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  replacementCost: z.number().int().min(0).max(10_000_000).nullable().optional(),
+  roomCategories: z.array(z.string().trim().min(1)).default([]),
+  isActive: z.boolean().default(true),
+});
+
+export async function GET(request: Request) {
+  try {
+    await requireSession(request.headers);
+    const items = await db
+      .select()
+      .from(roomAssetsAmenities)
+      .orderBy(asc(roomAssetsAmenities.name));
+
+    return apiSuccess({ items });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    await requireSession(request.headers);
+    const body = createItemSchema.parse(await request.json());
+
+    const [option] = await db
+      .select()
+      .from(dropdownOptions)
+      .where(eq(dropdownOptions.id, body.itemTypeId))
+      .limit(1);
+
+    if (!option || !option.isActive) {
+      throw new AppError(400, "INVALID_ITEM_TYPE", "Selected item type is not active.");
+    }
+
+    const kind = body.kind ?? (option.itemType || (option.value === "asset" ? "Asset" : "Amenity"));
+
+    const [created] = await db
+      .insert(roomAssetsAmenities)
+      .values({
+        itemTypeId: option.id,
+        itemTypeLabel: option.label,
+        kind,
+        name: body.name,
+        skuPrefix: body.skuPrefix ?? null,
+        replacementCost: body.replacementCost ?? null,
+        roomCategories: body.roomCategories,
+        isActive: body.isActive,
+      })
+      .returning();
+
+    return apiSuccess({ item: created }, 201);
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}

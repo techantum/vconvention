@@ -417,6 +417,110 @@ if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
       if (notifBtn && notifMenu) notifBtn.addEventListener('click', function (e) { e.stopPropagation(); var h = notifMenu.hasAttribute('hidden'); closeAll(); if (h) { notifMenu.removeAttribute('hidden'); notifBtn.setAttribute('aria-expanded', 'true'); } });
       if (profileBtn && profileMenu) profileBtn.addEventListener('click', function (e) { e.stopPropagation(); var h = profileMenu.hasAttribute('hidden'); closeAll(); if (h) { profileMenu.removeAttribute('hidden'); profileBtn.setAttribute('aria-expanded', 'true'); } });
       document.addEventListener('click', closeAll);
+
+      var amenitiesBody = panelAmenities ? panelAmenities.querySelector('tbody') : null;
+      var assetsBody = panelAssets ? panelAssets.querySelector('tbody') : null;
+      var amenitiesTab = document.querySelector('button.tab-btn[data-tab="amenities"]');
+      var assetsTab = document.querySelector('button.tab-btn[data-tab="assets"]');
+      var searchInput = document.getElementById('item-search');
+      var allOptions = [];
+
+      function escapeHtml(value) {
+        return String(value == null ? '' : value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function renderRows() {
+        var q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        var amenities = allOptions.filter(function (opt) {
+          var isAmenity = opt.itemType === 'Amenity' || (!opt.itemType && opt.value === 'amenity');
+          if (!isAmenity) return false;
+          return !q || (opt.label || '').toLowerCase().includes(q) || (opt.value || '').toLowerCase().includes(q);
+        });
+        var assets = allOptions.filter(function (opt) {
+          var isAsset = opt.itemType === 'Asset' || (!opt.itemType && opt.value === 'asset');
+          if (!isAsset) return false;
+          return !q || (opt.label || '').toLowerCase().includes(q) || (opt.value || '').toLowerCase().includes(q);
+        });
+
+        if (amenitiesTab) amenitiesTab.textContent = 'Amenities (' + amenities.length + ')';
+        if (assetsTab) assetsTab.textContent = 'Room Assets (' + assets.length + ')';
+
+        function buildRowHtml(opt, defaultTypeLabel) {
+          var isActive = opt.status === 'Active';
+          var badgeClass = isActive
+            ? 'inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm'
+            : 'inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm';
+          var toggleLabel = isActive ? 'Disable' : 'Enable';
+          return (
+            '<tr class="hover:bg-surface">' +
+              '<td class="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface whitespace-nowrap">' + escapeHtml(opt.label) + '</td>' +
+              '<td class="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">' + escapeHtml(opt.itemType || defaultTypeLabel) + '</td>' +
+              '<td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-surface-muted text-on-surface font-supporting text-supporting-sm">' + escapeHtml(opt.value) + '</span></td>' +
+              '<td class="py-gutter-md px-gutter-lg whitespace-nowrap"><span class="' + badgeClass + '">' + escapeHtml(opt.status) + '</span></td>' +
+              '<td class="py-gutter-md px-gutter-lg text-right whitespace-nowrap"><div class="inline-flex items-center justify-end gap-gutter-xs">' +
+                '<a href="/dashboard/add-edit-asset-and-amenity" class="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">Edit</a>' +
+                '<button type="button" data-option-toggle="' + escapeHtml(opt.id) + '" class="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm">' + toggleLabel + '</button>' +
+              '</div></td>' +
+            '</tr>'
+          );
+        }
+
+        if (amenitiesBody) {
+          amenitiesBody.innerHTML = amenities.length === 0
+            ? '<tr><td colspan="5" class="py-gutter-lg px-gutter-lg font-body text-body-md text-on-surface-muted">No amenities created yet in Dropdown Settings.</td></tr>'
+            : amenities.map(function (opt) { return buildRowHtml(opt, 'Amenity'); }).join('');
+        }
+        if (assetsBody) {
+          assetsBody.innerHTML = assets.length === 0
+            ? '<tr><td colspan="5" class="py-gutter-lg px-gutter-lg font-body text-body-md text-on-surface-muted">No room assets created yet in Dropdown Settings.</td></tr>'
+            : assets.map(function (opt) { return buildRowHtml(opt, 'Asset'); }).join('');
+        }
+      }
+
+      function loadItems() {
+        fetch('/api/dropdown-settings', { credentials: 'same-origin', cache: 'no-store' })
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            if (!body || !body.ok || !body.data || !Array.isArray(body.data.options)) return;
+            allOptions = body.data.options;
+            renderRows();
+          })
+          .catch(function () {});
+      }
+
+      if (searchInput) {
+        searchInput.addEventListener('input', renderRows);
+      }
+
+      document.addEventListener('click', function (event) {
+        var btn = event.target && event.target.closest ? event.target.closest('button[data-option-toggle]') : null;
+        if (!btn) return;
+        var optId = btn.getAttribute('data-option-toggle');
+        var target = allOptions.find(function (o) { return o.id === optId; });
+        if (!target) return;
+        var nextStatus = target.status === 'Active' ? 'Inactive' : 'Active';
+        fetch('/api/dropdown-settings/options/' + encodeURIComponent(optId), {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus }),
+        })
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            if (body && body.ok && body.data && body.data.option) {
+              allOptions = allOptions.map(function (o) { return o.id === optId ? body.data.option : o; });
+              renderRows();
+            }
+          })
+          .catch(function () {});
+      });
+
+      loadItems();
     });
   </script>
 
