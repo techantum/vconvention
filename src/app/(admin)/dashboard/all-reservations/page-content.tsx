@@ -1,6 +1,365 @@
+"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pagination } from "@/components/ui/pagination";
+import { SmartSelect, type SmartSelectOption } from "@/components/ui/smart-select";
+
+type HotelOptionDto = {
+  id: string;
+  name: string;
+  code: string;
+};
+
+type ReservationDto = {
+  id: string;
+  walkInId: string | null;
+  allocationId: string | null;
+  bookingCode: string;
+  guestName: string;
+  guestPhone: string;
+  guestEmail: string;
+  hotelId: string;
+  hotelName: string;
+  roomId: string;
+  roomNumber: string;
+  categoryId: string;
+  categoryName: string;
+  sourceKey: string;
+  sourceLabel: string;
+  checkInDate: string;
+  checkOutDate: string;
+  totalPayable: number;
+  advanceAmount: number;
+  dueAmount: number;
+  paymentMode: string;
+  paymentLabel: string;
+  paymentTone: "success" | "warning" | "muted";
+  status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
+  statusFilterKey: string;
+  statusEditKey: string;
+  statusLabel: string;
+  statusTone: "success" | "info" | "warning" | "muted" | "error";
+  isPendingPayment: boolean;
+  createdAt: string;
+};
+
+type ReservationsWorkspaceResponse = {
+  hotels: HotelOptionDto[];
+  selectedHotelId: string;
+  summary: {
+    totalReservations: number;
+    recent7DaysCount: number;
+    confirmedCount: number;
+    checkedInCount: number;
+    pendingPaymentCount: number;
+    pendingPaymentAmount: number;
+  };
+  reservations: ReservationDto[];
+};
+
+const FLASH_TOAST_KEY = "vconvention.reservations.flashToast";
+
+const SOURCE_OPTIONS: readonly SmartSelectOption[] = [
+  { value: "all", label: "All Sources" },
+  { value: "walk-in", label: "Walk-In" },
+  { value: "booking-com", label: "Booking.com" },
+  { value: "makemytrip", label: "MakeMyTrip" },
+  { value: "agoda", label: "Agoda" },
+];
+
+const STATUS_OPTIONS: readonly SmartSelectOption[] = [
+  { value: "all", label: "All Statuses" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "checked-in", label: "Checked In" },
+  { value: "pending-payment", label: "Pending Payment" },
+  { value: "checked-out", label: "Checked Out" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
+async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, { credentials: "same-origin", cache: "no-store", ...options });
+  const body = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    data?: T;
+    error?: { message?: string; details?: Array<{ message?: string }> };
+  };
+  if (!res.ok || !body?.ok || body.data === undefined) {
+    let errMsg = body?.error?.message || "Request failed";
+    if (Array.isArray(body?.error?.details) && body.error.details.length > 0) {
+      errMsg = body.error.details[0]?.message || errMsg;
+    }
+    throw new ApiRequestError(errMsg, res.status);
+  }
+  return body.data;
+}
+
+function formatInr(amount: number): string {
+  return Math.round(amount).toLocaleString("en-IN");
+}
+
+function formatDisplayDate(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || "—";
+  const dt = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value ?? "");
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function paymentBadgeClass(tone: ReservationDto["paymentTone"]): string {
+  if (tone === "warning") {
+    return "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm";
+  }
+  if (tone === "muted") {
+    return "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm";
+  }
+  return "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm";
+}
+
+function statusBadgeClass(tone: ReservationDto["statusTone"]): string {
+  switch (tone) {
+    case "info":
+      return "inline-flex items-center px-2.5 py-1 rounded-full bg-info-container text-on-info-container font-supporting text-supporting-sm";
+    case "warning":
+      return "inline-flex items-center px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm";
+    case "error":
+      return "inline-flex items-center px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-supporting text-supporting-sm";
+    case "muted":
+      return "inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm";
+    case "success":
+    default:
+      return "inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm";
+  }
+}
 
 export function AllReservationsContent() {
+  const router = useRouter();
+
+  const [hotels, setHotels] = useState<HotelOptionDto[]>([]);
+  const [selectedHotelId, setSelectedHotelId] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const [summary, setSummary] = useState({
+    totalReservations: 0,
+    recent7DaysCount: 0,
+    confirmedCount: 0,
+    checkedInCount: 0,
+    pendingPaymentCount: 0,
+    pendingPaymentAmount: 0,
+  });
+  const [reservations, setReservations] = useState<ReservationDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const [cancelTarget, setCancelTarget] = useState<ReservationDto | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+
+  const showToast = useCallback((message: string, isError = false) => {
+    setToast({ message, isError });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const loadReservations = useCallback(
+    async (hotelIdParam: string) => {
+      setLoading(true);
+      setErrorBanner(null);
+      try {
+        const params = new URLSearchParams();
+        if (hotelIdParam && hotelIdParam !== "all") {
+          params.set("hotelId", hotelIdParam);
+        }
+        const qs = params.toString();
+        const data = await apiJson<ReservationsWorkspaceResponse>(
+          `/api/reservations${qs ? `?${qs}` : ""}`,
+        );
+        setHotels(data.hotels ?? []);
+        setSummary(data.summary);
+        setReservations(data.reservations ?? []);
+      } catch (err: unknown) {
+        if (err instanceof ApiRequestError && err.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setErrorBanner(err instanceof Error ? err.message : "Failed to load reservations.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const flash = window.sessionStorage.getItem(FLASH_TOAST_KEY);
+        if (flash) {
+          window.sessionStorage.removeItem(FLASH_TOAST_KEY);
+          showToast(flash, false);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return loadReservations("all");
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [loadReservations, showToast]);
+
+  const hotelOptions = useMemo<SmartSelectOption[]>(() => {
+    return [
+      { value: "all", label: "All Hotels" },
+      ...hotels.map((h) => ({ value: h.id, label: h.name })),
+    ];
+  }, [hotels]);
+
+  const filteredReservations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return reservations.filter((item) => {
+      if (sourceFilter !== "all" && item.sourceKey !== sourceFilter) {
+        return false;
+      }
+      if (statusFilter !== "all") {
+        if (statusFilter === "pending-payment") {
+          if (!item.isPendingPayment) return false;
+        } else if (statusFilter === "confirmed") {
+          if (item.status !== "confirmed") return false;
+        } else if (item.statusFilterKey !== statusFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const haystack =
+          `${item.bookingCode} ${item.guestName} ${item.guestPhone} ${item.hotelName} ${item.roomNumber} ${item.categoryName} ${item.sourceLabel}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [reservations, searchQuery, sourceFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredReservations.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  const paginatedReservations = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredReservations.slice(start, start + pageSize);
+  }, [filteredReservations, pageSize, safePage]);
+
+  function handleHotelFilterChange(nextHotelId: string) {
+    setSelectedHotelId(nextHotelId);
+    setPage(1);
+    void loadReservations(nextHotelId);
+  }
+
+  function handleExportCsv() {
+    if (filteredReservations.length === 0) {
+      showToast("No reservations available to export.", true);
+      return;
+    }
+
+    const headers = [
+      "Booking ID",
+      "Guest Name",
+      "Guest Phone",
+      "Hotel",
+      "Room / Category",
+      "Source",
+      "Check-In",
+      "Check-Out",
+      "Amount (INR)",
+      "Payment",
+      "Status",
+    ];
+
+    const rows = filteredReservations.map((item) => [
+      item.bookingCode,
+      item.guestName,
+      item.guestPhone || "",
+      item.hotelName,
+      `${item.roomNumber} • ${item.categoryName}`,
+      item.sourceLabel,
+      item.checkInDate,
+      item.checkOutDate,
+      item.totalPayable.toFixed(2),
+      item.paymentLabel,
+      item.statusLabel,
+    ]);
+
+    const csvLines = [
+      headers.map(escapeCsvCell).join(","),
+      ...rows.map((r) => r.map(escapeCsvCell).join(",")),
+    ];
+    const blob = new Blob([csvLines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const today = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `reservations-${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleConfirmCancel() {
+    if (!cancelTarget || isCancelling) return;
+    setIsCancelling(true);
+    try {
+      const res = await apiJson<{ reservation: ReservationDto }>(
+        `/api/reservations/${encodeURIComponent(cancelTarget.id)}`,
+        { method: "PATCH" },
+      );
+      setCancelTarget(null);
+      showToast(`Reservation ${res.reservation.bookingCode} cancelled.`, false);
+      await loadReservations(selectedHotelId);
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      showToast(err instanceof Error ? err.message : "Failed to cancel reservation.", true);
+    } finally {
+      setIsCancelling(false);
+    }
+  }
+
   return (
     <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
@@ -24,17 +383,26 @@ export function AllReservationsContent() {
             data-component-type="button"
             data-component-variant="secondary"
             type="button"
+            onClick={handleExportCsv}
             className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
           >
-            {" "}
-            <i
-              data-lucide="download"
+            <svg
               className="w-4 h-4 text-on-surface-muted"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
               aria-hidden="true"
-            ></i>{" "}
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" x2="12" y1="15" y2="3" />
+            </svg>
             <span data-design-text-token="label-md" className="font-label text-label-md">
               {"Export CSV"}
-            </span>{" "}
+            </span>
           </button>
           <Link
             href="/dashboard/walk-in-booking"
@@ -43,14 +411,42 @@ export function AllReservationsContent() {
             data-component-variant="with-icon"
             className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
           >
-            {" "}
-            <i data-lucide="plus" className="w-4 h-4" aria-hidden="true"></i>{" "}
+            <svg
+              className="w-4 h-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
             <span data-design-text-token="label-md" className="font-label text-label-md">
               {"New Walk-In"}
-            </span>{" "}
+            </span>
           </Link>
         </div>
       </div>
+
+      {errorBanner ? (
+        <div
+          role="alert"
+          className="px-gutter-lg py-gutter-md rounded-control border border-error/30 bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-gutter-md"
+        >
+          <span>{errorBanner}</span>
+          <button
+            type="button"
+            onClick={() => void loadReservations(selectedHotelId)}
+            className="px-3 py-1 rounded-control border border-error/30 bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-muted"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
       <section
         aria-label="Reservation Summary"
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-lg items-stretch"
@@ -69,8 +465,21 @@ export function AllReservationsContent() {
               {"Total Reservations"}
             </h2>
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-control bg-primary-container text-primary">
-              {" "}
-              <i data-lucide="calendar-days" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8 2v4" />
+                <path d="M16 2v4" />
+                <rect width="18" height="18" x="3" y="4" rx="2" />
+                <path d="M3 10h18" />
+              </svg>
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
@@ -78,13 +487,13 @@ export function AllReservationsContent() {
               data-design-text-token="kpi-value"
               className="font-kpi text-kpi-value text-on-surface tabular-nums"
             >
-              {"428"}
+              {summary.totalReservations}
             </p>
             <p
               data-design-text-token="supporting-sm"
               className="font-supporting text-supporting-sm text-on-success-container"
             >
-              {"+11.2% vs last 7 days"}
+              {`+${summary.recent7DaysCount} in last 7 days`}
             </p>
           </div>
         </article>
@@ -102,8 +511,19 @@ export function AllReservationsContent() {
               {"Confirmed"}
             </h2>
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-control bg-success-container text-on-success-container">
-              {" "}
-              <i data-lucide="check-circle-2" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
@@ -111,7 +531,7 @@ export function AllReservationsContent() {
               data-design-text-token="kpi-value"
               className="font-kpi text-kpi-value text-on-surface tabular-nums"
             >
-              {"164"}
+              {summary.confirmedCount}
             </p>
             <p
               data-design-text-token="supporting-sm"
@@ -135,8 +555,19 @@ export function AllReservationsContent() {
               {"Checked In"}
             </h2>
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-control bg-info-container text-on-info-container">
-              {" "}
-              <i data-lucide="key-round" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 18v3c0 .6.4 1 1 1h4v-3h3v-3h2l1.4-1.4a6.5 6.5 0 1 0-4-4Z" />
+                <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />
+              </svg>
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
@@ -144,7 +575,7 @@ export function AllReservationsContent() {
               data-design-text-token="kpi-value"
               className="font-kpi text-kpi-value text-on-surface tabular-nums"
             >
-              {"142"}
+              {summary.checkedInCount}
             </p>
             <p
               data-design-text-token="supporting-sm"
@@ -168,8 +599,19 @@ export function AllReservationsContent() {
               {"Pending Payment"}
             </h2>
             <span className="inline-flex items-center justify-center w-9 h-9 rounded-control bg-warning-container text-on-warning-container">
-              {" "}
-              <i data-lucide="clock" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
             </span>
           </header>
           <div className="flex flex-col gap-gutter-xs">
@@ -177,36 +619,50 @@ export function AllReservationsContent() {
               data-design-text-token="kpi-value"
               className="font-kpi text-kpi-value text-on-surface tabular-nums"
             >
-              {"18"}
+              {summary.pendingPaymentCount}
             </p>
             <p
               data-design-text-token="supporting-sm"
               className="font-supporting text-supporting-sm text-on-warning-container"
             >
-              {"₹1,48,500 due at desk"}
+              {`₹${formatInr(summary.pendingPaymentAmount)} due at desk`}
             </p>
           </div>
         </article>
       </section>
+
       <section aria-label="Reservations List">
         <div
           data-component-id="table-standard"
           data-component-type="table"
           data-component-variant="standard"
-          className="bg-surface-card border border-border rounded-card overflow-hidden"
+          className="bg-surface-card border border-border rounded-card overflow-visible"
         >
           <div className="p-gutter-xl border-b border-border flex flex-wrap items-center justify-between gap-gutter-md">
-            <div className="relative">
-              <i
-                data-lucide="search"
+            <div className="relative flex-1 min-w-[240px]">
+              <svg
                 className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
                 aria-hidden="true"
-              ></i>
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
               <input
                 type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
                 placeholder="Search booking ID, guest, or phone..."
                 aria-label="Search reservations"
-                className="h-10 pl-9 pr-gutter-md w-64 rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors duration-state-change"
+                className="h-10 pl-9 pr-gutter-md w-full rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors duration-state-change"
               />
             </div>
             <div className="flex flex-wrap items-center gap-gutter-md">
@@ -216,12 +672,14 @@ export function AllReservationsContent() {
                 data-component-variant="native"
                 className="relative inline-flex items-center"
               >
-                <select
-                  aria-label="Filter by Hotel"
-                  className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="v-convention">{"V Convention"}</option>
-                </select>
+                <SmartSelect
+                  id="filter-hotel"
+                  ariaLabel="Filter by Hotel"
+                  value={selectedHotelId}
+                  options={hotelOptions}
+                  onChange={handleHotelFilterChange}
+                  wrapperClassName="relative min-w-[180px]"
+                />
               </div>
               <div
                 data-component-id="select-native"
@@ -229,16 +687,17 @@ export function AllReservationsContent() {
                 data-component-variant="native"
                 className="relative inline-flex items-center"
               >
-                <select
-                  aria-label="Filter by Booking Source"
-                  className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">{"All Sources"}</option>
-                  <option value="walk-in">{"Walk-In"}</option>
-                  <option value="booking-com">{"Booking.com"}</option>
-                  <option value="makemytrip">{"MakeMyTrip"}</option>
-                  <option value="agoda">{"Agoda"}</option>
-                </select>
+                <SmartSelect
+                  id="filter-source"
+                  ariaLabel="Filter by Booking Source"
+                  value={sourceFilter}
+                  options={SOURCE_OPTIONS}
+                  onChange={(next) => {
+                    setSourceFilter(next);
+                    setPage(1);
+                  }}
+                  wrapperClassName="relative min-w-[155px]"
+                />
               </div>
               <div
                 data-component-id="select-native"
@@ -246,16 +705,17 @@ export function AllReservationsContent() {
                 data-component-variant="native"
                 className="relative inline-flex items-center"
               >
-                <select
-                  aria-label="Filter by Booking Status"
-                  className="h-10 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">{"All Statuses"}</option>
-                  <option value="confirmed">{"Confirmed"}</option>
-                  <option value="checked-in">{"Checked In"}</option>
-                  <option value="pending-payment">{"Pending Payment"}</option>
-                  <option value="checked-out">{"Checked Out"}</option>
-                </select>
+                <SmartSelect
+                  id="filter-status"
+                  ariaLabel="Filter by Booking Status"
+                  value={statusFilter}
+                  options={STATUS_OPTIONS}
+                  onChange={(next) => {
+                    setStatusFilter(next);
+                    setPage(1);
+                  }}
+                  wrapperClassName="relative min-w-[165px]"
+                />
               </div>
             </div>
           </div>
@@ -325,371 +785,207 @@ export function AllReservationsContent() {
                   </th>
                   <th
                     scope="col"
-                    className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right"
+                    className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center"
                   >
                     <span data-design-text-token="label-md">{"Action"}</span>
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                <tr className="hover:bg-surface transition-colors duration-state-change">
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"#VC-9486"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Rohan Deshmukh"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"V Convention"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"402 • Suite"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Booking.com"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"02 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"05 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"₹28,500"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Paid (UPI)"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Confirmed"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        href="/dashboard/add-edit-reservation"
-                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                {loading ? (
+                  <tr>
+                    <td
+                      colSpan={11}
+                      className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
+                    >
+                      Loading reservations...
+                    </td>
+                  </tr>
+                ) : paginatedReservations.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={11}
+                      className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
+                    >
+                      No reservations found matching your filters.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedReservations.map((item) => {
+                    const cancelDisabled =
+                      item.status === "cancelled" || item.status === "checked_out";
+                    return (
+                      <tr
+                        key={item.id}
+                        className="hover:bg-surface transition-colors duration-state-change"
                       >
-                        {"Edit"}
-                      </Link>
-                      <button
-                        type="button"
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
-                      >
-                        {"Cancel"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr className="hover:bg-surface transition-colors duration-state-change">
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"#VC-9485"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Ananya Iyer"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"V Convention"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"214 • Deluxe"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Walk-In"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"01 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"03 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"₹12,400"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Paid (Card)"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-info-container text-on-info-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Checked In"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        href="/dashboard/add-edit-reservation"
-                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"Edit"}
-                      </Link>
-                      <button
-                        type="button"
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"View"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr className="hover:bg-surface transition-colors duration-state-change">
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"#VC-9484"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Vikramaditya Rao"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"V Convention"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"108 • Vididhillu"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"MakeMyTrip"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"02 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"04 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"₹15,800"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Pending"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Pending Payment"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        href="/dashboard/add-edit-reservation"
-                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"Edit"}
-                      </Link>
-                      <button
-                        type="button"
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
-                      >
-                        {"Cancel"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr className="hover:bg-surface transition-colors duration-state-change">
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"#VC-9483"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Priya Sharma"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"V Convention"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"205 • Deluxe"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Booking.com"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"02 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"06 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"₹24,000"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Paid (UPI)"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Confirmed"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        href="/dashboard/add-edit-reservation"
-                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"Edit"}
-                      </Link>
-                      <button
-                        type="button"
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
-                      >
-                        {"Cancel"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr className="hover:bg-surface transition-colors duration-state-change">
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"#VC-9481"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Meera Nair"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"V Convention"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"311 • Standard"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Walk-In"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"29 Nov 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"02 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"₹11,700"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Paid (Cash)"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Checked Out"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        href="/dashboard/add-edit-reservation"
-                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"Edit"}
-                      </Link>
-                      <button
-                        type="button"
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"View"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr className="hover:bg-surface transition-colors duration-state-change">
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"#VC-9479"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Siddharth Kulkarni"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"V Convention"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"501 • Suite"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"Agoda"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"01 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="body-md">{"04 Dec 2026"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
-                    <span data-design-text-token="label-md">{"₹31,200"}</span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Paid (UPI)"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-info-container text-on-info-container font-supporting text-supporting-sm">
-                      <span data-design-text-token="supporting-sm">{"Checked In"}</span>
-                    </span>
-                  </td>
-                  <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                    <div className="inline-flex items-center justify-end gap-gutter-xs">
-                      <Link
-                        href="/dashboard/add-edit-reservation"
-                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"Edit"}
-                      </Link>
-                      <button
-                        type="button"
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                      >
-                        {"View"}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                        <td className="py-gutter-md px-gutter-lg font-label text-label-md text-primary tabular-nums whitespace-nowrap">
+                          <span data-design-text-token="label-md">{item.bookingCode}</span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
+                          <span data-design-text-token="body-md">{item.guestName}</span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
+                          <span data-design-text-token="body-md">{item.hotelName}</span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
+                          <span data-design-text-token="body-md">
+                            {`${item.roomNumber} • ${item.categoryName}`}
+                          </span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
+                          <span data-design-text-token="body-md">{item.sourceLabel}</span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
+                          <span data-design-text-token="body-md">
+                            {formatDisplayDate(item.checkInDate)}
+                          </span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
+                          <span data-design-text-token="body-md">
+                            {formatDisplayDate(item.checkOutDate)}
+                          </span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface tabular-nums whitespace-nowrap">
+                          <span data-design-text-token="label-md">
+                            {`₹${formatInr(item.totalPayable)}`}
+                          </span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
+                          <span className={paymentBadgeClass(item.paymentTone)}>
+                            <span data-design-text-token="supporting-sm">
+                              {item.paymentLabel}
+                            </span>
+                          </span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
+                          <span className={statusBadgeClass(item.statusTone)}>
+                            <span data-design-text-token="supporting-sm">{item.statusLabel}</span>
+                          </span>
+                        </td>
+                        <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
+                          <div className="inline-flex items-center justify-center gap-gutter-xs">
+                            <Link
+                              href={`/dashboard/add-edit-reservation?id=${encodeURIComponent(item.id)}`}
+                              className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                            >
+                              {"Edit"}
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={cancelDisabled}
+                              onClick={() => setCancelTarget(item)}
+                              className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
+                                cancelDisabled
+                                  ? "text-on-surface-muted opacity-50 cursor-not-allowed"
+                                  : "text-on-error-container hover:bg-error-container"
+                              }`}
+                            >
+                              {"Cancel"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
-          <div className="px-gutter-xl py-gutter-lg border-t border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
-            <p
-              data-design-text-token="supporting-sm"
-              className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums"
-            >
-              {"Showing 1–6 of 428 reservations"}
-            </p>
-            <div className="flex items-center gap-gutter-sm">
-              <button
-                type="button"
-                disabled={true}
-                className="h-9 px-gutter-md rounded-control border border-border bg-surface-muted text-on-surface-muted font-label text-label-md cursor-not-allowed"
+          <Pagination
+            page={safePage}
+            pageSize={pageSize}
+            totalItems={filteredReservations.length}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            itemLabel="reservations"
+          />
+        </div>
+      </section>
+
+      {cancelTarget ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-reservation-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
+        >
+          <div className="w-full max-w-md rounded-card border border-border bg-surface-card p-gutter-xl shadow-lg flex flex-col gap-gutter-lg">
+            <div className="flex flex-col gap-1.5">
+              <h2
+                id="cancel-reservation-title"
+                className="font-section text-section-heading text-on-surface"
               >
-                {"Previous"}
-              </button>
+                Cancel Reservation
+              </h2>
+              <p className="font-body text-body-md text-on-surface-muted">
+                {`Are you sure you want to cancel booking ${cancelTarget.bookingCode} for ${cancelTarget.guestName} (Room ${cancelTarget.roomNumber})?`}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-gutter-sm">
               <button
                 type="button"
-                className="h-9 w-9 rounded-control bg-primary text-on-primary font-label text-label-md"
-              >
-                {"1"}
-              </button>
-              <button
-                type="button"
-                className="h-9 w-9 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                {"2"}
-              </button>
-              <button
-                type="button"
-                className="h-9 w-9 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                {"3"}
-              </button>
-              <button
-                type="button"
+                disabled={isCancelling}
+                onClick={() => setCancelTarget(null)}
                 className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
               >
-                {"Next"}
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={() => void handleConfirmCancel()}
+                className="h-9 px-gutter-md rounded-control bg-error text-on-primary hover:opacity-90 font-label text-label-md disabled:opacity-60"
+              >
+                {isCancelling ? "Cancelling..." : "Confirm Cancel"}
               </button>
             </div>
           </div>
         </div>
-      </section>
+      ) : null}
+
+      {toast ? (
+        <div
+          id="reservations-toast"
+          role="status"
+          aria-live="polite"
+          style={
+            toast.isError
+              ? undefined
+              : {
+                  backgroundColor: "#DCFCE7",
+                  color: "#166534",
+                  borderColor: "#86EFAC",
+                }
+          }
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md flex items-center gap-2 ${
+            toast.isError
+              ? "bg-error-container text-on-error-container border-error/30"
+              : ""
+          }`}
+        >
+          {!toast.isError ? (
+            <svg
+              style={{ color: "#16A34A" }}
+              className="w-4 h-4 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          ) : null}
+          <span>{toast.message}</span>
+        </div>
+      ) : null}
     </main>
   );
 }
