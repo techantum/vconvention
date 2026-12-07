@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createUserSlugMap } from "@/lib/users/user-slug";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type ManagedUser = {
@@ -9,8 +11,10 @@ type ManagedUser = {
   name: string;
   email: string;
   status: string;
+  lastLoginAt: string | null;
   assignments: {
     roleId: string;
+    roleKey: string;
     roleName: string;
     hotelName: string | null;
   }[];
@@ -20,6 +24,15 @@ type ManagedRole = {
   id: string;
   name: string;
 };
+
+function formatLastLogin(lastLoginAt: string | null) {
+  if (!lastLoginAt) return "Never";
+  const date = new Date(lastLoginAt);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+  }).format(date);
+}
 
 async function fetchUsersAndRoles() {
   const responses = await Promise.all([fetch("/api/users"), fetch("/api/roles")]);
@@ -93,8 +106,15 @@ export function AllUsersClient() {
       return matchesSearch && matchesRole && matchesStatus;
     });
   }, [roleFilter, search, statusFilter, users]);
+  const userSlugById = useMemo(() => createUserSlugMap(users), [users]);
 
   async function toggleUserStatus(user: ManagedUser) {
+    if (
+      user.status === "active" &&
+      user.assignments.some((assignment) => assignment.roleKey === "super_admin")
+    ) {
+      return;
+    }
     const nextStatus = user.status === "active" ? "suspended" : "active";
     const action = nextStatus === "active" ? "Enable" : "Disable";
     if (!window.confirm(`${action} ${user.name}?`)) return;
@@ -130,7 +150,7 @@ export function AllUsersClient() {
           </p>
         </div>
         <Link
-          href="/dashboard/add-edit-user"
+          href="/dashboard/users/create"
           className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         >
           Create User
@@ -206,7 +226,7 @@ export function AllUsersClient() {
                   scope="col"
                   className="whitespace-nowrap px-4 py-3 text-sm font-medium text-on-surface-muted"
                 >
-                  Last Active
+                  Last Login
                 </th>
                 <th
                   scope="col"
@@ -238,6 +258,9 @@ export function AllUsersClient() {
               ) : filteredUsers.length ? (
                 filteredUsers.map((user) => {
                   const assignment = user.assignments[0];
+                  const isSuperAdmin = user.assignments.some(
+                    (item) => item.roleKey === "super_admin",
+                  );
                   const isEnabled = user.status === "active";
                   return (
                     <tr key={user.id} className="hover:bg-surface">
@@ -254,7 +277,13 @@ export function AllUsersClient() {
                         ) : null}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-sm text-on-surface-muted">
-                        —
+                        {user.lastLoginAt ? (
+                          <time dateTime={user.lastLoginAt}>
+                            {formatLastLogin(user.lastLoginAt)}
+                          </time>
+                        ) : (
+                          "Never"
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <div className="inline-flex items-center gap-2">
@@ -262,9 +291,23 @@ export function AllUsersClient() {
                               type="button"
                               role="switch"
                               aria-checked={isEnabled}
-                              aria-label={`${isEnabled ? "Disable" : "Enable"} ${user.name}`}
-                              title={`${isEnabled ? "Disable" : "Enable"} ${user.name}`}
-                              disabled={pendingUserId === user.id}
+                              aria-label={
+                                isSuperAdmin
+                                  ? isEnabled
+                                    ? "Super Admin account cannot be disabled"
+                                    : "Enable Super Admin account"
+                                  : `${isEnabled ? "Disable" : "Enable"} ${user.name}`
+                              }
+                              title={
+                                isSuperAdmin
+                                  ? isEnabled
+                                    ? "Super Admin account cannot be disabled"
+                                    : "Enable Super Admin account"
+                                  : `${isEnabled ? "Disable" : "Enable"} ${user.name}`
+                              }
+                              disabled={
+                                pendingUserId === user.id || (isSuperAdmin && isEnabled)
+                              }
                               onClick={() => void toggleUserStatus(user)}
                               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 ${
                                 isEnabled
@@ -280,18 +323,26 @@ export function AllUsersClient() {
                               />
                             </button>
                           <span className="text-xs text-on-surface-muted">
-                            {isEnabled ? "Enabled" : "Disabled"}
+                            {isSuperAdmin && isEnabled
+                              ? "Protected"
+                              : isEnabled
+                                ? "Enabled"
+                                : isSuperAdmin
+                                  ? "Enable Required"
+                                  : "Disabled"}
                           </span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
-                          <Link
-                            href={`/dashboard/add-edit-user?userId=${encodeURIComponent(user.id)}`}
-                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                          >
-                            Edit
-                          </Link>
+                          <PermissionGate permission="users.update">
+                            <Link
+                              href={`/dashboard/users/${encodeURIComponent(userSlugById.get(user.id) ?? user.id)}/edit`}
+                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                            >
+                              Edit
+                            </Link>
+                          </PermissionGate>
                         </div>
                       </td>
                     </tr>

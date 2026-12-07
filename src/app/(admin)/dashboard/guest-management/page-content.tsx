@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 export function GuestManagementContent() {
   return (
@@ -145,12 +146,14 @@ export function GuestManagementContent() {
                 </td>
                 <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                   <div className="inline-flex items-center justify-end gap-gutter-xs">
-                    <Link
-                      href="/dashboard/add-edit-guest"
-                      className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                    >
-                      {"Edit"}
-                    </Link>
+                    <PermissionGate permission="guest_management.update">
+                      <Link
+                        href="/dashboard/add-edit-guest"
+                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                      >
+                        {"Edit"}
+                      </Link>
+                    </PermissionGate>
                     <button
                       type="button"
                       className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
@@ -185,12 +188,14 @@ export function GuestManagementContent() {
                 </td>
                 <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                   <div className="inline-flex items-center justify-end gap-gutter-xs">
-                    <Link
-                      href="/dashboard/add-edit-guest"
-                      className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                    >
-                      {"Edit"}
-                    </Link>
+                    <PermissionGate permission="guest_management.update">
+                      <Link
+                        href="/dashboard/add-edit-guest"
+                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                      >
+                        {"Edit"}
+                      </Link>
+                    </PermissionGate>
                     <button
                       type="button"
                       className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
@@ -225,12 +230,14 @@ export function GuestManagementContent() {
                 </td>
                 <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                   <div className="inline-flex items-center justify-end gap-gutter-xs">
-                    <Link
-                      href="/dashboard/add-edit-guest"
-                      className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                    >
-                      {"Edit"}
-                    </Link>
+                    <PermissionGate permission="guest_management.update">
+                      <Link
+                        href="/dashboard/add-edit-guest"
+                        className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                      >
+                        {"Edit"}
+                      </Link>
+                    </PermissionGate>
                     <button
                       type="button"
                       className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"

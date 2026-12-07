@@ -80,12 +80,6 @@ export const PERMISSION_RESOURCES = [
   ]),
 ];
 
-const subcategoryResources = new Set<string>([
-  ...navigationGroups.flatMap((group) => group.items.map((item) => item.resource)),
-  ...settingsNavigationGroup.items.map((item) => item.resource),
-  ...standaloneNavigationItems.map((item) => item.resource),
-]);
-
 export type PermissionDefinition = {
   key: string;
   resource: PermissionResource;
@@ -97,12 +91,38 @@ export function permissionKey(resource: PermissionResource, action: PermissionAc
   return `${resource}.${action}`;
 }
 
-export function countSubcategoryViewPermissions(permissionKeys: readonly string[]) {
-  return permissionKeys.reduce((count, key) => {
-    const separator = key.lastIndexOf(".");
-    if (separator < 1 || key.slice(separator + 1) !== "view") return count;
-    return subcategoryResources.has(key.slice(0, separator)) ? count + 1 : count;
-  }, 0);
+const LEGACY_PERMISSION_RESOURCE_ALIASES: Record<string, string> = {
+  rooms: "room_inventory",
+  room_blocks: "room_availability",
+};
+const CANONICAL_PERMISSION_RESOURCE_ALIASES: Record<string, string> = {
+  room_inventory: "rooms",
+  room_availability: "room_blocks",
+};
+
+export function permissionKeyAliases(permission: string): string[] {
+  const separator = permission.lastIndexOf(".");
+  if (separator < 1) return [permission];
+
+  const resource = permission.slice(0, separator);
+  const action = permission.slice(separator + 1);
+  const aliasResource =
+    LEGACY_PERMISSION_RESOURCE_ALIASES[resource] ??
+    CANONICAL_PERMISSION_RESOURCE_ALIASES[resource];
+
+  return aliasResource ? [permission, `${aliasResource}.${action}`] : [permission];
+}
+
+export function normalizeLegacyPermissionKeys(permissionKeys: readonly string[]): Set<string> {
+  return new Set(
+    permissionKeys.map((key) => {
+      const separator = key.lastIndexOf(".");
+      if (separator < 1) return key;
+      const resource = key.slice(0, separator);
+      const canonicalResource = LEGACY_PERMISSION_RESOURCE_ALIASES[resource];
+      return canonicalResource ? `${canonicalResource}${key.slice(separator)}` : key;
+    }),
+  );
 }
 
 export function allPermissionDefinitions(): PermissionDefinition[] {
@@ -138,8 +158,7 @@ export const SYSTEM_ROLES = [
       "hotels.view",
       "users.view",
       "room_categories.view",
-      "rooms.view",
-      "room_blocks.view",
+      "room_inventory.view",
       "room_availability.view",
       "room_availability.create",
       "room_availability.update",
@@ -165,12 +184,11 @@ export const SYSTEM_ROLES = [
       "service_manager_assignments.create",
       "service_manager_assignments.update",
       "room_categories.view",
-      "rooms.view",
-      "rooms.update",
-      "room_blocks.view",
-      "room_blocks.create",
-      "room_blocks.update",
+      "room_inventory.view",
+      "room_inventory.update",
       "room_availability.view",
+      "room_availability.create",
+      "room_availability.update",
       "reservations_check_in.view",
       "room_operations_audits.view",
       "room_operations_audits.create",
@@ -187,7 +205,7 @@ export const SYSTEM_ROLES = [
     permissions: [
       "hotels.view",
       "room_categories.view",
-      "rooms.view",
+      "room_inventory.view",
       "room_availability.view",
       "audit_logs.view",
       "audit_logs.export",

@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
-import { ROLE_MODULE_ACTIONS, type PermissionDefinition } from "@/lib/permissions/catalog";
+import { PermissionGate } from "@/components/permissions/permission-gate";
+import {
+  normalizeLegacyPermissionKeys,
+  ROLE_MODULE_ACTIONS,
+  type PermissionDefinition,
+} from "@/lib/permissions/catalog";
 import {
   navigationGroups,
   settingsNavigationGroup,
@@ -16,8 +21,6 @@ type RoleFormProps = {
   initialRole: ManagedRole | null;
   loadError: string | null;
   permissions: PermissionDefinition[];
-  roleOptions?: ManagedRole[];
-  editorHref?: string;
   backHref?: string;
 };
 
@@ -54,21 +57,23 @@ export function RoleForm({
   initialRole,
   loadError,
   permissions,
-  roleOptions = initialRole ? [initialRole] : [],
-  editorHref = "/dashboard/add-edit-role-and-permissions",
   backHref = "/dashboard/roles-permissions?view=list",
 }: RoleFormProps) {
   const router = useRouter();
+  const isProtectedSuperAdmin = initialRole?.key === "super_admin";
   const [name, setName] = useState(initialRole?.name ?? "");
   const [description, setDescription] = useState(initialRole?.description ?? "");
   const [selectedPermissions, setSelectedPermissions] = useState(
-    () => new Set(initialRole?.permissions ?? []),
+    () =>
+      isProtectedSuperAdmin
+        ? new Set(permissions.map((permission) => permission.key))
+        : normalizeLegacyPermissionKeys(initialRole?.permissions ?? []),
   );
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(loadError);
   const [pending, setPending] = useState(false);
 
-  const disabled = pending || loadError !== null;
+  const disabled = pending || loadError !== null || isProtectedSuperAdmin;
 
   function togglePermission(key: string) {
     setSelectedPermissions((current) => {
@@ -120,7 +125,6 @@ export function RoleForm({
     }
   }
 
-  const activeRoleId = initialRole?.id ?? "";
   const availablePermissionKeys = new Set(permissions.map((permission) => permission.key));
 
   return (
@@ -135,7 +139,11 @@ export function RoleForm({
           </Link>
           <div className="flex flex-col gap-1">
             <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              Add / Edit Role &amp; Permissions
+              {isProtectedSuperAdmin
+                ? "Super Admin Permissions"
+                : initialRole
+                  ? "Edit Role"
+                  : "Create Role"}
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
               Define role name and granular module permissions (View, Create, Edit, Disable) across
@@ -144,60 +152,24 @@ export function RoleForm({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 xl:shrink-0">
-          <div className="flex w-fit shrink-0 items-center gap-1 rounded-control border border-border bg-surface px-1 py-1">
-            <label className="flex h-9 items-center rounded-control border border-border bg-surface-card px-3 shadow-sm">
-              <span className="sr-only">Select role to edit</span>
-              <select
-                value={activeRoleId}
-                onChange={(event) => {
-                  if (event.target.value) {
-                    router.push(`${editorHref}?roleId=${encodeURIComponent(event.target.value)}`);
-                  }
-                }}
-                disabled={roleOptions.length === 0}
-                className="max-w-44 bg-transparent text-sm text-on-surface outline-none disabled:cursor-not-allowed"
-                aria-label="Select role to edit"
-              >
-                {initialRole ? (
-                  <option value={initialRole.id}>Edit: {initialRole.name}</option>
-                ) : (
-                  <option value="">Edit role</option>
-                )}
-                {roleOptions
-                  .filter((role) => role.id !== initialRole?.id)
-                  .map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <Link
-              href={`${editorHref}?mode=create`}
-              aria-current={!initialRole ? "page" : undefined}
-              className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-control px-3 text-sm transition-colors ${
-                initialRole
-                  ? "text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-                  : "bg-surface-card font-medium text-on-surface shadow-sm"
-              }`}
-            >
-              Create Role
-            </Link>
-          </div>
           <Link
             href={backHref}
             className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] leading-[18px] text-on-surface transition-colors hover:bg-surface-muted"
           >
             Cancel
           </Link>
-          <button
-            type="submit"
-            form="role-form"
-            disabled={disabled}
-            className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {pending ? "Saving..." : initialRole ? "Save Role" : "Create Role"}
-          </button>
+          {!isProtectedSuperAdmin ? (
+            <PermissionGate permission={initialRole ? "roles.update" : "roles.create"}>
+              <button
+                type="submit"
+                form="role-form"
+                disabled={disabled}
+                className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {pending ? "Saving..." : initialRole ? "Save Role" : "Create Role"}
+              </button>
+            </PermissionGate>
+          ) : null}
         </div>
       </div>
 
@@ -207,6 +179,15 @@ export function RoleForm({
           className="rounded-control bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
           {error}
+        </p>
+      ) : null}
+      {isProtectedSuperAdmin ? (
+        <p
+          role="status"
+          className="rounded-control bg-surface-muted px-4 py-3 text-sm text-on-surface-muted"
+        >
+          Super Admin is a protected system role. It always has all permissions and cannot be
+          modified.
         </p>
       ) : null}
 

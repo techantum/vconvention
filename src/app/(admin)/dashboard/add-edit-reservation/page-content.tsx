@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 type ReservationDetailDto = {
   id: string;
@@ -431,15 +432,20 @@ export function AddEditReservationContent() {
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
             <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-              <button
-                type="button"
-                aria-current="page"
-                className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+              <PermissionGate
+                permission="all_reservations.update"
+                hotelId={reservation?.hotelId}
               >
-                <span data-design-text-token="label-md">
-                  {reservation ? `Edit: ${reservation.bookingCode}` : "Edit"}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  aria-current="page"
+                  className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                >
+                  <span data-design-text-token="label-md">
+                    {reservation ? `Edit: ${reservation.bookingCode}` : "Edit"}
+                  </span>
+                </button>
+              </PermissionGate>
               <button
                 type="button"
                 onClick={() => router.push("/dashboard/walk-in-booking")}
@@ -454,30 +460,35 @@ export function AddEditReservationContent() {
             >
               <span data-design-text-token="label-md">{"Cancel"}</span>
             </Link>
-            <button
-              type="submit"
-              form="reservation-form"
-              disabled={loading || !reservation || isSaving}
-              className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60 ${
-                isSaving ? "cursor-wait" : ""
-              }`}
+            <PermissionGate
+              permission="all_reservations.update"
+              hotelId={reservation?.hotelId}
             >
-              <svg
-                className="w-4 h-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+              <button
+                type="submit"
+                form="reservation-form"
+                disabled={loading || !reservation || isSaving}
+                className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60 ${
+                  isSaving ? "cursor-wait" : ""
+                }`}
               >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-              <span data-design-text-token="label-md">
-                {isSaving ? "Saving..." : "Save Reservation"}
-              </span>
-            </button>
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                <span data-design-text-token="label-md">
+                  {isSaving ? "Saving..." : "Save Reservation"}
+                </span>
+              </button>
+            </PermissionGate>
           </div>
         </div>
       </div>

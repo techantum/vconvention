@@ -8,9 +8,8 @@ import {
 } from "./role-management-navigation";
 
 export type SidebarAccessProfile = {
-  globalAccess: boolean;
+  isSuperAdmin: boolean;
   permissions: readonly string[];
-  roleKeys?: readonly string[];
 };
 
 export type StandaloneNavigationItem = {
@@ -22,7 +21,7 @@ export type StandaloneNavigationItem = {
 
 const RESOURCE_ALIAS_PERMISSIONS: Record<string, readonly string[]> = {
   room_inventory: ["room_inventory.view", "rooms.view"],
-  room_availability: ["room_availability.view", "rooms.view", "room_blocks.view"],
+  room_availability: ["room_availability.view", "room_blocks.view"],
   availability_sync: ["availability_sync.view", "ota_sync.view"],
   sync_monitor: ["sync_monitor.view", "ota_sync.view"],
 };
@@ -33,6 +32,7 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/add-edit-room": "/dashboard/room-inventory",
   "/dashboard/add-edit-room-category": "/dashboard/room-categories",
   "/dashboard/add-edit-user": "/dashboard/all-users",
+  "/dashboard/users/create": "/dashboard/all-users",
   "/dashboard/add-edit-role-and-permissions": "/dashboard/roles-permissions",
   "/dashboard/add-edit-asset-and-amenity": "/dashboard/room-assets-amenities",
   "/dashboard/add-edit-room-and-rate-mapping": "/dashboard/room-rate-mapping",
@@ -55,6 +55,9 @@ export function resolveActiveNavHref(pathname: string): string {
   if (normalized.startsWith("/dashboard/hotels-organisations/")) {
     return "/dashboard/hotels-organisations";
   }
+  if (normalized.startsWith("/dashboard/users/")) {
+    return "/dashboard/all-users";
+  }
   if (normalized.startsWith("/dashboard/roles-permissions/")) {
     return "/dashboard/roles-permissions";
   }
@@ -62,9 +65,7 @@ export function resolveActiveNavHref(pathname: string): string {
 }
 
 export function isSuperAdminAccess(access: SidebarAccessProfile): boolean {
-  if (access.globalAccess) return true;
-  if (access.roleKeys?.some((key) => key === "super_admin")) return true;
-  return false;
+  return access.isSuperAdmin;
 }
 
 export function canViewNavResource(

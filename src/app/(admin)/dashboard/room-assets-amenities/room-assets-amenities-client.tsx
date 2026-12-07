@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 export type RoomAssetAmenityRecord = {
   id: string;
@@ -370,26 +371,31 @@ export function RoomAssetsAmenitiesClient({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        <Link
-                          href={
-                            activeTab === "amenities"
-                              ? `/dashboard/room-assets-amenities/edit-amenity/${encodeURIComponent(item.id)}`
-                              : `/dashboard/room-assets-amenities/edit-asset/${encodeURIComponent(item.id)}`
-                          }
-                          className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                        >
-                          Edit
-                        </Link>
-                        <button
-                          type="button"
-                          disabled={busyId === item.id}
-                          onClick={() => void toggleStatus(item)}
-                          className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
-                        >
-                          {item.isActive ? "Disable" : "Enable"}
-                        </button>
-                      </div>
+                      <PermissionGate
+                        permission="room_assets_amenities.update"
+                        hotelId={item.hotelId}
+                      >
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Link
+                            href={
+                              activeTab === "amenities"
+                                ? `/dashboard/room-assets-amenities/edit-amenity/${encodeURIComponent(item.id)}`
+                                : `/dashboard/room-assets-amenities/edit-asset/${encodeURIComponent(item.id)}`
+                            }
+                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                          >
+                            Edit
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={busyId === item.id}
+                            onClick={() => void toggleStatus(item)}
+                            className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                          >
+                            {item.isActive ? "Disable" : "Enable"}
+                          </button>
+                        </div>
+                      </PermissionGate>
                     </td>
                   </tr>
                 ))

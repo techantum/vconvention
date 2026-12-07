@@ -5,12 +5,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { getErrorMessage, readApiData } from "../user-management-api";
 import { isValidMobileNumber, isValidPassword } from "@/lib/validations/management";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 type RoleOption = {
   id: string;
+  key: string;
   name: string;
   isActive: boolean;
   isGlobal: boolean;
+  assignedUserCount: number;
 };
 
 type HotelOption = {
@@ -25,6 +28,7 @@ type UserDetails = {
   status: string;
   assignment: {
     roleId: string;
+    roleKey: string;
     hotelId: string | null;
   } | null;
 };
@@ -45,6 +49,8 @@ export function UserFormClient({ userId }: UserFormClientProps) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [roleId, setRoleId] = useState("");
+  const [currentAssignedRoleId, setCurrentAssignedRoleId] = useState("");
+  const [isSuperAdminAccount, setIsSuperAdminAccount] = useState(false);
   const [hotelId, setHotelId] = useState("");
   const [status, setStatus] = useState("active");
   const [password, setPassword] = useState("");
@@ -87,9 +93,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
           ),
         ]);
         const activeRoles = roleData.roles.filter((role) => role.isActive);
-        if (!activeRoles.length) throw new Error("No active roles are available.");
-
-        let nextRoleId = activeRoles[0].id;
+        let nextCurrentAssignedRoleId = "";
         if (userId) {
           const userResponse = await fetch(`/api/users/${encodeURIComponent(userId)}`);
           const userData = await readApiData<{ user: UserDetails }>(
@@ -97,13 +101,14 @@ export function UserFormClient({ userId }: UserFormClientProps) {
             "Unable to load this user.",
           );
           const managedUser = userData.user;
-          nextRoleId = managedUser.assignment?.roleId ?? nextRoleId;
+          nextCurrentAssignedRoleId = managedUser.assignment?.roleId ?? "";
           if (active) {
             setName(managedUser.name);
             setEmail(managedUser.email);
             setPhone(managedUser.phone ?? "");
             setStatus(managedUser.status);
             setHotelId(managedUser.assignment?.hotelId ?? "");
+            setIsSuperAdminAccount(managedUser.assignment?.roleKey === "super_admin");
           }
         } else if (active) {
           setName("");
@@ -113,12 +118,27 @@ export function UserFormClient({ userId }: UserFormClientProps) {
           setPassword("");
           setConfirmCreatePassword("");
           setHotelId("");
+          setIsSuperAdminAccount(false);
         }
+
+        const assignableRoles = activeRoles.filter(
+          (role) =>
+            role.key !== "super_admin" ||
+            role.assignedUserCount === 0 ||
+            role.id === nextCurrentAssignedRoleId,
+        );
+        if (!assignableRoles.length) {
+          throw new Error("No assignable active roles are available.");
+        }
+        const nextRoleId =
+          assignableRoles.find((role) => role.id === nextCurrentAssignedRoleId)?.id ??
+          assignableRoles[0].id;
 
         if (active) {
           setRoles(activeRoles);
           setHotels(hotelData.hotels);
           setRoleId(nextRoleId);
+          setCurrentAssignedRoleId(nextCurrentAssignedRoleId);
         }
       } catch (loadFailure) {
         if (active) setLoadError(getErrorMessage(loadFailure, "Unable to load user form."));
@@ -316,14 +336,16 @@ export function UserFormClient({ userId }: UserFormClientProps) {
             >
               Cancel
             </Link>
-            <button
-              type="submit"
-              form="user-form"
-              disabled={isLoading || Boolean(loadError) || isSaving}
-              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
-            >
-              {isSaving ? "Saving..." : userId ? "Save User" : "Create User"}
-            </button>
+            <PermissionGate permission={userId ? "users.update" : "users.create"}>
+              <button
+                type="submit"
+                form="user-form"
+                disabled={isLoading || Boolean(loadError) || isSaving}
+                className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+              >
+                {isSaving ? "Saving..." : userId ? "Save User" : "Create User"}
+              </button>
+            </PermissionGate>
           </div>
         </div>
       </div>
@@ -428,11 +450,22 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                   }}
                   className={fieldClassName}
                 >
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
+                  {roles.map((role) => {
+                    const superAdminAlreadyAssigned =
+                      role.key === "super_admin" &&
+                      role.assignedUserCount > 0 &&
+                      role.id !== currentAssignedRoleId;
+                    return (
+                      <option
+                        key={role.id}
+                        value={role.id}
+                        disabled={superAdminAlreadyAssigned}
+                      >
+                        {role.name}
+                        {superAdminAlreadyAssigned ? " (already assigned)" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
                 {roleError ? (
                   <p className="text-xs text-red-600">{roleError}</p>
@@ -542,14 +575,18 @@ export function UserFormClient({ userId }: UserFormClientProps) {
               <div>
                 <p className={labelClassName}>Account Access Status</p>
                 <p className="mt-1 text-xs text-on-surface-muted">
-                  Disable to immediately revoke dashboard login without deleting audit history.
+                  {isSuperAdminAccount
+                    ? isEnabled
+                      ? "The Super Admin account cannot be disabled."
+                      : "This Super Admin account must be enabled."
+                    : "Disable to immediately revoke dashboard login without deleting audit history."}
                 </p>
               </div>
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={isEnabled}
-                  disabled={!userId}
+                  disabled={!userId || isLoading || (isSuperAdminAccount && isEnabled)}
                   onChange={(event) => setStatus(event.target.checked ? "active" : "suspended")}
                   className="h-4 w-4 rounded border-border text-primary focus:ring-primary/30"
                 />

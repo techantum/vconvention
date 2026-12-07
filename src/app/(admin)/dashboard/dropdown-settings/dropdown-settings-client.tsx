@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   INITIAL_DROPDOWN_CATEGORIES,
   slugifyDropdownKey,
@@ -640,13 +641,15 @@ export function DropdownSettingsClient({
                       </p>
                     </div>
                     <div className="flex items-center gap-gutter-sm">
-                      <button
-                        type="button"
-                        onClick={openAddOptionModal}
-                        className="inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
-                      >
-                        <span>+ Add Option</span>
-                      </button>
+                      <PermissionGate permission="dropdown_settings.create">
+                        <button
+                          type="button"
+                          onClick={openAddOptionModal}
+                          className="inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                        >
+                          <span>+ Add Option</span>
+                        </button>
+                      </PermissionGate>
                     </div>
                   </div>
 
@@ -762,24 +765,28 @@ export function DropdownSettingsClient({
                               </td>
                               <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                                 <div className="inline-flex items-center justify-end gap-gutter-xs">
-                                  <button
-                                    type="button"
-                                    onClick={() => openEditOptionModal(opt)}
-                                    className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleOptionStatus(opt)}
-                                    className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
-                                      opt.status === "Active"
-                                        ? "text-on-warning-container hover:bg-warning-container"
-                                        : "text-on-success-container hover:bg-success-container"
-                                    }`}
-                                  >
-                                    {opt.status === "Active" ? "Disable" : "Enable"}
-                                  </button>
+                                  <PermissionGate permission="dropdown_settings.update">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditOptionModal(opt)}
+                                      className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                                    >
+                                      Edit
+                                    </button>
+                                  </PermissionGate>
+                                  <PermissionGate permission="dropdown_settings.update">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleOptionStatus(opt)}
+                                      className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
+                                        opt.status === "Active"
+                                          ? "text-on-warning-container hover:bg-warning-container"
+                                          : "text-on-success-container hover:bg-success-container"
+                                      }`}
+                                    >
+                                      {opt.status === "Active" ? "Disable" : "Enable"}
+                                    </button>
+                                  </PermissionGate>
                                 </div>
                               </td>
                             </tr>
@@ -922,12 +929,16 @@ export function DropdownSettingsClient({
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                <PermissionGate
+                  permission={editingCategoryId ? "dropdown_settings.update" : "dropdown_settings.create"}
                 >
-                  {editingCategoryId ? "Save Category" : "Create Category"}
-                </button>
+                  <button
+                    type="submit"
+                    className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                  >
+                    {editingCategoryId ? "Save Category" : "Create Category"}
+                  </button>
+                </PermissionGate>
               </div>
             </form>
           </div>
@@ -1019,12 +1030,16 @@ export function DropdownSettingsClient({
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                <PermissionGate
+                  permission={editingOptionId ? "dropdown_settings.update" : "dropdown_settings.create"}
                 >
-                  {editingOptionId ? "Save Option" : "Add Option"}
-                </button>
+                  <button
+                    type="submit"
+                    className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                  >
+                    {editingOptionId ? "Save Option" : "Add Option"}
+                  </button>
+                </PermissionGate>
               </div>
             </form>
           </div>

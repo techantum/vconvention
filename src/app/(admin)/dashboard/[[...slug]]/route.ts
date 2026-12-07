@@ -240,9 +240,8 @@ export async function GET(request: Request, context: { params: Promise<{ slug?: 
       if (access) {
         const pub = toPublicAccess(access);
         const allowedHrefs = getAllowedHrefSet({
-          globalAccess: pub.globalAccess,
+          isSuperAdmin: pub.isSuperAdmin,
           permissions: pub.permissions,
-          roleKeys: pub.roles.map((r) => r.key),
         });
         if (allowedHrefs) {
           body = filterStitchNavByAllowedHrefs(body, allowedHrefs);

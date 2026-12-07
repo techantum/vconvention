@@ -82,6 +82,7 @@ export const auth = betterAuth({
               action: "auth.session_created",
               entityType: "session",
               entityId: sessionData.id,
+              createdAt: sessionData.createdAt,
             });
           } catch (error) {
             console.error(`Audit log failed: ${sanitizeErrorMessage(error)}`);

@@ -1,16 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth/auth";
 import { account, session, user } from "@/lib/db/auth-schema";
 import { db } from "@/lib/db/client";
 import {
+  auditLogs,
   hotels,
   permissions,
   rolePermissions,
   roles,
   userHotelRoles,
 } from "@/lib/db/domain-schema";
+import { allPermissionDefinitions } from "@/lib/permissions/catalog";
 import { hasGlobalPermission, type AccessContext } from "@/lib/permissions/access";
+import { createUserSlugMap } from "@/lib/users/user-slug";
 import { AppError } from "@/lib/utils/api";
 import {
   createRoleSchema,
@@ -27,6 +30,48 @@ import {
 } from "@/server/services/super-admin-guard";
 
 type ManagementTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const permissionDefinitionsByKey = new Map(
+  allPermissionDefinitions().map((definition) => [definition.key, definition] as const),
+);
+
+async function resolvePermissionRows(tx: ManagementTransaction, keys: string[]) {
+  if (keys.length === 0) return [];
+
+  const definitions = keys.map((key) => permissionDefinitionsByKey.get(key));
+  if (definitions.some((definition) => definition === undefined)) {
+    throw new AppError(400, "UNKNOWN_PERMISSION", "One or more permissions are unavailable.");
+  }
+
+  await tx
+    .insert(permissions)
+    .values(
+      definitions.flatMap((definition) => (definition ? [definition] : [])),
+    )
+    .onConflictDoNothing({ target: permissions.key });
+
+  const rows = await tx
+    .select({ id: permissions.id, key: permissions.key })
+    .from(permissions)
+    .where(inArray(permissions.key, keys));
+  if (rows.length !== keys.length) {
+    throw new AppError(400, "UNKNOWN_PERMISSION", "One or more permissions are unavailable.");
+  }
+
+  const [superAdminRole] = await tx
+    .select({ id: roles.id })
+    .from(roles)
+    .where(eq(roles.key, "super_admin"))
+    .limit(1);
+  if (superAdminRole) {
+    await tx
+      .insert(rolePermissions)
+      .values(rows.map((permission) => ({ roleId: superAdminRole.id, permissionId: permission.id })))
+      .onConflictDoNothing();
+  }
+
+  return rows;
+}
 
 export async function requireGlobalManagementPermission(userId: string, permission: string) {
   const access = await loadAccessContext(userId);
@@ -164,6 +209,42 @@ export async function listManagedUsers() {
     .leftJoin(hotels, eq(hotels.id, userHotelRoles.hotelId))
     .orderBy(asc(user.name), asc(user.email));
 
+  const lastLoginByUser = new Map<string, Date>();
+  const userIds = [...new Set(rows.map((row) => row.id))];
+  if (userIds.length > 0) {
+    const [loginAuditRows, sessionRows] = await Promise.all([
+      db
+        .select({
+          userId: auditLogs.userId,
+          lastLoginAt: max(auditLogs.createdAt),
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.action, "auth.session_created"),
+            inArray(auditLogs.userId, userIds),
+          ),
+        )
+        .groupBy(auditLogs.userId),
+      db
+        .select({
+          userId: session.userId,
+          lastLoginAt: max(session.createdAt),
+        })
+        .from(session)
+        .where(inArray(session.userId, userIds))
+        .groupBy(session.userId),
+    ]);
+
+    for (const login of [...loginAuditRows, ...sessionRows]) {
+      if (!login.userId || !login.lastLoginAt) continue;
+      const current = lastLoginByUser.get(login.userId);
+      if (!current || login.lastLoginAt > current) {
+        lastLoginByUser.set(login.userId, login.lastLoginAt);
+      }
+    }
+  }
+
   const users = new Map<
     string,
     {
@@ -173,6 +254,7 @@ export async function listManagedUsers() {
       phone: string | null;
       status: string;
       createdAt: Date;
+      lastLoginAt: Date | null;
       assignments: {
         roleId: string;
         roleKey: string;
@@ -191,6 +273,7 @@ export async function listManagedUsers() {
       phone: row.phone,
       status: row.status,
       createdAt: row.createdAt,
+      lastLoginAt: lastLoginByUser.get(row.id) ?? null,
       assignments: [],
     };
     if (row.roleId && row.roleKey && row.roleName) {
@@ -243,6 +326,15 @@ export async function getManagedUser(userId: string) {
           }
         : null,
   };
+}
+
+export async function findManagedUserIdBySlug(slug: string) {
+  const users = await db.select({ id: user.id, name: user.name }).from(user);
+  const userWithExactId = users.find((entry) => entry.id === slug);
+  if (userWithExactId) return userWithExactId.id;
+
+  const slugById = createUserSlugMap(users);
+  return users.find((entry) => slugById.get(entry.id) === slug)?.id ?? null;
 }
 
 export async function createManagedUser(actorId: string, input: unknown) {
@@ -383,6 +475,23 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
       .limit(1)
       .for("update");
     if (!lockedTarget) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+    if (data.status === "suspended") {
+      const [superAdminAssignment] = await tx
+        .select({ id: userHotelRoles.id })
+        .from(userHotelRoles)
+        .innerJoin(roles, eq(roles.id, userHotelRoles.roleId))
+        .where(
+          and(eq(userHotelRoles.userId, targetUserId), eq(roles.key, "super_admin")),
+        )
+        .limit(1);
+      if (superAdminAssignment) {
+        throw new AppError(
+          409,
+          "SUPER_ADMIN_CANNOT_BE_DISABLED",
+          "The Super Admin account cannot be disabled.",
+        );
+      }
+    }
     if (role) {
       await lockAssignableRole(tx, role.id, data.hotelId!, access);
     }
@@ -508,21 +617,33 @@ export async function resetManagedUserPassword(
 }
 
 export async function listManagedRoles() {
-  const rows = await db
-    .select({
-      id: roles.id,
-      key: roles.key,
-      name: roles.name,
-      description: roles.description,
-      kind: roles.kind,
-      isGlobal: roles.isGlobal,
-      isActive: roles.isActive,
-      permissionKey: permissions.key,
-    })
-    .from(roles)
-    .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
-    .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
-    .orderBy(asc(roles.name), asc(permissions.key));
+  const [rows, assignmentCounts] = await Promise.all([
+    db
+      .select({
+        id: roles.id,
+        key: roles.key,
+        name: roles.name,
+        description: roles.description,
+        kind: roles.kind,
+        isGlobal: roles.isGlobal,
+        isActive: roles.isActive,
+        permissionKey: permissions.key,
+      })
+      .from(roles)
+      .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+      .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+      .orderBy(asc(roles.name), asc(permissions.key)),
+    db
+      .select({
+        roleId: userHotelRoles.roleId,
+        assignedUserCount: sql<number>`count(distinct ${userHotelRoles.userId})::int`,
+      })
+      .from(userHotelRoles)
+      .groupBy(userHotelRoles.roleId),
+  ]);
+  const assignedUserCounts = new Map(
+    assignmentCounts.map((assignment) => [assignment.roleId, assignment.assignedUserCount]),
+  );
 
   const roleMap = new Map<
     string,
@@ -535,6 +656,7 @@ export async function listManagedRoles() {
       isGlobal: boolean;
       isActive: boolean;
       permissions: string[];
+      assignedUserCount: number;
     }
   >();
   for (const row of rows) {
@@ -547,6 +669,7 @@ export async function listManagedRoles() {
       isGlobal: row.isGlobal,
       isActive: row.isActive,
       permissions: [],
+      assignedUserCount: assignedUserCounts.get(row.id) ?? 0,
     };
     if (row.permissionKey) item.permissions.push(row.permissionKey);
     roleMap.set(row.id, item);
@@ -572,18 +695,10 @@ export async function createManagedRole(actorId: string, input: unknown) {
     .limit(1);
   if (existing)
     throw new AppError(409, "ROLE_NAME_IN_USE", "A role with this name already exists.");
-  const permissionRows = data.permissions.length
-    ? await db
-        .select({ id: permissions.id, key: permissions.key })
-        .from(permissions)
-        .where(inArray(permissions.key, data.permissions))
-    : [];
-  if (permissionRows.length !== data.permissions.length) {
-    throw new AppError(400, "UNKNOWN_PERMISSION", "One or more permissions are unavailable.");
-  }
   const roleId = randomUUID();
 
   await db.transaction(async (tx) => {
+    const permissionRows = await resolvePermissionRows(tx, data.permissions);
     await tx.insert(roles).values({
       id: roleId,
       key,
@@ -614,6 +729,13 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
   const data = updateRoleSchema.parse(input);
   const [role] = await db.select().from(roles).where(eq(roles.id, roleId)).limit(1);
   if (!role) throw new AppError(404, "ROLE_NOT_FOUND", "Role not found.");
+  if (role.key === "super_admin") {
+    throw new AppError(
+      409,
+      "PROTECTED_ROLE",
+      "The Super Admin role is protected and cannot be modified.",
+    );
+  }
   if (data.permissions) assertCanGrant(access, data.permissions);
   let nextKey: string | undefined;
   if (data.name) {
@@ -635,18 +757,6 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
       throw new AppError(409, "ROLE_NAME_IN_USE", "A role with this name already exists.");
     }
   }
-  const permissionRows = data.permissions
-    ? data.permissions.length
-      ? await db
-          .select({ id: permissions.id, key: permissions.key })
-          .from(permissions)
-          .where(inArray(permissions.key, data.permissions))
-      : []
-    : undefined;
-  if (permissionRows && permissionRows.length !== data.permissions!.length) {
-    throw new AppError(400, "UNKNOWN_PERMISSION", "One or more permissions are unavailable.");
-  }
-
   await db.transaction(async (tx) => {
     if (role.isGlobal) {
       await tx
@@ -663,6 +773,10 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
       .limit(1)
       .for("update");
     if (!lockedRole) throw new AppError(404, "ROLE_NOT_FOUND", "Role not found.");
+    const permissionRows =
+      data.permissions === undefined
+        ? undefined
+        : await resolvePermissionRows(tx, data.permissions);
     if (data.isActive === false && lockedRole.kind === "custom") {
       const [assignment] = await tx
         .select({ id: userHotelRoles.id })
@@ -681,7 +795,7 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
     if (data.description !== undefined) updates.description = data.description || null;
     if (data.isActive !== undefined) updates.isActive = data.isActive;
     await tx.update(roles).set(updates).where(eq(roles.id, roleId));
-    if (permissionRows) {
+    if (permissionRows !== undefined) {
       await tx.delete(rolePermissions).where(eq(rolePermissions.roleId, roleId));
       if (permissionRows.length) {
         await tx
