@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Select } from "@/components/ui/select";
 import type { OtaExternalListing } from "@/lib/ota/types";
 import type { ChannelConnectionDTO } from "@/server/services/ota-channel-service";
 
@@ -484,48 +485,47 @@ export function RoomRateMappingClient({
       {/* Main Mapping Card */}
       <section
         aria-label="Category Mapping Table"
-        className="bg-surface-card border border-border rounded-card overflow-hidden"
+        className="bg-surface-card border border-border rounded-card"
       >
         <div className="p-gutter-lg border-b border-border flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center gap-gutter-sm">
             {hotels.length > 1 ? (
-              <select
+              <Select
                 aria-label="Select Hotel"
                 value={hotelId}
                 onChange={(e) =>
                   router.push(`/dashboard/room-rate-mapping?hotelId=${e.target.value}`)
                 }
-                className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                className="w-44 max-w-[180px] truncate"
               >
                 {hotels.map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : null}
 
-            {connections.length > 0 ? (
-              <select
+            {connections.length > 1 ? (
+              <Select
                 aria-label="Select OTA Channel"
                 value={selectedConnectionId}
                 onChange={(e) => setSelectedConnectionId(e.target.value)}
-                className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                className="max-w-[200px] truncate"
               >
-                {connections.length > 1 ? <option value="all">All Connected Channels</option> : null}
+                <option value="all">All Connected Channels</option>
                 {connections.map((conn) => (
                   <option key={conn.id} value={conn.id}>
                     {conn.channelName}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : null}
 
-            <select
+            <Select
               aria-label="Filter by Room Category"
               value={selectedCategoryId}
               onChange={(e) => setSelectedCategoryId(e.target.value)}
-              className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
               <option value="all">All Categories</option>
               {categories.map((cat) => (
@@ -533,19 +533,18 @@ export function RoomRateMappingClient({
                   {cat.name}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               aria-label="Filter by Mapping Status"
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
               <option value="all">All Statuses</option>
               <option value="mapped">Mapped</option>
               <option value="review_rate">Review Rate</option>
               <option value="disabled">Disabled</option>
-            </select>
+            </Select>
 
             {selectedCategoryId !== "all" || selectedStatus !== "all" ? (
               <button
@@ -810,18 +809,19 @@ export function RoomRateMappingClient({
                 <label className="font-label text-label-md text-on-surface">
                   V Convention Room Category
                 </label>
-                <select
+                <Select
                   value={formCategoryId}
                   disabled={Boolean(editingRow)}
                   onChange={(e) => setFormCategoryId(e.target.value)}
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md disabled:opacity-60"
+                  wrapperClassName="relative w-full"
+                  className="w-full"
                 >
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
-                      {cat.name} ({cat.code}) — ₹{cat.baseRate.toLocaleString()}
+                      {cat.name} ({cat.code}) — ₹{cat.baseRate.toLocaleString("en-IN")}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">

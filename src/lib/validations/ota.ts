@@ -98,3 +98,23 @@ export const autoMapRequestSchema = z.object({
   hotelId: uuidSchema.optional(),
   connectionId: uuidSchema.optional(),
 });
+
+export const availabilityControlSchema = z
+  .object({
+    hotelId: uuidSchema,
+    roomCategoryId: uuidSchema,
+    startDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD."),
+    endDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD."),
+    stopSell: z.boolean().default(false),
+    otaCap: z.coerce.number().int().min(0).max(500).optional().nullable(),
+  })
+  .refine((d) => d.endDate >= d.startDate, {
+    message: "End date must be on or after start date.",
+    path: ["endDate"],
+  });

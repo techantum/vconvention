@@ -394,7 +394,7 @@ export function SyncMonitorClient({
         {/* Sync Event Logs Table */}
         <section
           aria-label="Sync Event Logs"
-          className="overflow-hidden rounded-card border border-border bg-surface-card"
+          className="rounded-card border border-border bg-surface-card"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <input

@@ -2456,3 +2456,236 @@ export async function autoMapAuthorizedConnections(
     syncedConnections: syncedConnectionIds.length,
   };
 }
+
+/**
+ * Pushes targeted availability, an optional OTA cap, or a Stop-Sell (availability=0
+ * + stop_sell=true) for a specific room category and date range to all enabled
+ * Channex connections for the hotel.
+ */
+export async function pushCategoryAvailabilityControl(
+  userId: string,
+  input: {
+    hotelId: string;
+    roomCategoryId: string;
+    startDate: string;
+    endDate: string;
+    stopSell: boolean;
+    otaCap?: number | null;
+  },
+) {
+  const access = await requireActiveAccess(userId);
+  assertHotelOtaWrite(access, input.hotelId, "update");
+
+  const connections = (await listChannelConnectionsByHotelIds([input.hotelId])).filter(
+    (c) => c.isSyncEnabled && normalizeChannelStatus(c.status) !== "disabled",
+  );
+
+  if (connections.length === 0) {
+    throw new AppError(
+      400,
+      "NO_ACTIVE_CHANNELS",
+      "No active OTA channel connections are enabled for this hotel.",
+    );
+  }
+
+  const [categoryRooms, activeBlocks, activeAllocations, allMappings] = await Promise.all([
+    db
+      .select({
+        id: rooms.id,
+        categoryId: rooms.categoryId,
+        status: rooms.status,
+        isActive: rooms.isActive,
+      })
+      .from(rooms)
+      .where(and(eq(rooms.hotelId, input.hotelId), eq(rooms.categoryId, input.roomCategoryId))),
+    db
+      .select({
+        roomId: roomBlocks.roomId,
+        startDate: roomBlocks.startDate,
+        endDate: roomBlocks.endDate,
+        status: roomBlocks.status,
+      })
+      .from(roomBlocks)
+      .where(and(eq(roomBlocks.hotelId, input.hotelId), eq(roomBlocks.status, "active"))),
+    db
+      .select({
+        roomId: roomAllocations.roomId,
+        checkInDate: roomAllocations.checkInDate,
+        checkOutDate: roomAllocations.checkOutDate,
+        status: roomAllocations.status,
+      })
+      .from(roomAllocations)
+      .where(eq(roomAllocations.hotelId, input.hotelId)),
+    db
+      .select()
+      .from(otaRoomRateMappings)
+      .where(
+        and(
+          eq(otaRoomRateMappings.hotelId, input.hotelId),
+          eq(otaRoomRateMappings.roomCategoryId, input.roomCategoryId),
+          eq(otaRoomRateMappings.isActive, true),
+        ),
+      ),
+  ]);
+
+  const today = todayIsoDate();
+  const dates: string[] = [];
+  let cursor = input.startDate;
+  let guard = 0;
+  while (cursor <= input.endDate && guard < 90) {
+    dates.push(cursor);
+    cursor = addDaysIso(cursor, 1);
+    guard += 1;
+  }
+
+  const dailyCentral = dates.map((date) => {
+    const nextDate = addDaysIso(date, 1);
+    let avail = 0;
+    for (const room of categoryRooms) {
+      if (
+        computeRoomAvailabilityState(
+          room,
+          date,
+          nextDate,
+          activeAllocations,
+          activeBlocks,
+          today,
+        ) === "available"
+      ) {
+        avail += 1;
+      }
+    }
+    return { date, centralAvailable: avail };
+  });
+
+  let pushedChannels = 0;
+  let mode: "live" | "simulated" = "simulated";
+  const now = new Date();
+
+  for (const conn of connections) {
+    const connMappings = allMappings.filter((m) => m.channelConnectionId === conn.id);
+    if (connMappings.length === 0) continue;
+
+    const decryptedKey = decryptOtaSecret(conn.encryptedApiKey);
+    const propertyId = conn.channexPropertyId || conn.externalPropertyId;
+
+    const availUpdates: AvailabilityUpdateItem[] = [];
+    const restrictionUpdates: RateRestrictionUpdateItem[] = [];
+    const seenRoomTypes = new Set<string>();
+
+    for (const mapping of connMappings) {
+      if (!seenRoomTypes.has(mapping.externalRoomTypeId)) {
+        seenRoomTypes.add(mapping.externalRoomTypeId);
+        for (const day of dailyCentral) {
+          const effectiveAvail = input.stopSell
+            ? 0
+            : input.otaCap !== null && input.otaCap !== undefined
+              ? Math.min(day.centralAvailable, input.otaCap)
+              : day.centralAvailable;
+          availUpdates.push({
+            propertyId,
+            roomTypeId: mapping.externalRoomTypeId,
+            dateFrom: day.date,
+            dateTo: day.date,
+            availability: effectiveAvail,
+          });
+        }
+      }
+
+      if (mapping.externalRatePlanId) {
+        restrictionUpdates.push({
+          propertyId,
+          ratePlanId: mapping.externalRatePlanId,
+          dateFrom: input.startDate,
+          dateTo: input.endDate,
+          rate: "0.00",
+          stopSell: input.stopSell,
+        });
+      }
+    }
+
+    const availResult = await channexAdapter.pushAvailability({
+      updates: availUpdates,
+      apiKey: decryptedKey,
+    });
+    mode = availResult.mode;
+
+    // Only send stop_sell restriction flag when explicitly toggling stop-sell
+    if (input.stopSell && restrictionUpdates.length > 0) {
+      await channexAdapter
+        .pushRates({
+          updates: restrictionUpdates.map((u) => ({ ...u, rate: undefined as unknown as string })),
+          apiKey: decryptedKey,
+        })
+        .catch(() => undefined);
+    }
+
+    const firstDayAvail = dailyCentral[0]?.centralAvailable ?? 0;
+    const pushedFirstDay = input.stopSell
+      ? 0
+      : input.otaCap !== null && input.otaCap !== undefined
+        ? Math.min(firstDayAvail, input.otaCap)
+        : firstDayAvail;
+
+    await db
+      .update(otaChannelConnections)
+      .set({
+        lastSyncedAt: now,
+        status: availResult.ok ? "connected" : "sync_warning",
+        statusMessage: availResult.ok ? null : availResult.message,
+        updatedAt: now,
+      })
+      .where(eq(otaChannelConnections.id, conn.id));
+
+    await db.insert(otaSyncLogs).values({
+      hotelId: input.hotelId,
+      channelName: conn.channelName,
+      triggerEvent: input.stopSell
+        ? "availability_stop_sell_push"
+        : input.otaCap !== null && input.otaCap !== undefined
+          ? "availability_ota_cap_push"
+          : "availability_manual_push",
+      status: availResult.ok ? "success" : "failed",
+      affectedCategoryId: input.roomCategoryId,
+      centralAvailableCount: firstDayAvail,
+      otaReportedCount: pushedFirstDay,
+      conflictDetails: availResult.ok ? null : availResult.message,
+      triggeredBy: userId,
+      payload: {
+        provider: conn.provider,
+        mode: availResult.mode,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        stopSell: input.stopSell,
+        otaCap: input.otaCap ?? null,
+        updatesCount: availUpdates.length,
+      },
+    });
+
+    pushedChannels += 1;
+  }
+
+  await writeAuditLog({
+    userId,
+    hotelId: input.hotelId,
+    action: input.stopSell ? "ota_availability.stop_sell" : "ota_availability.pushed",
+    entityType: "room_category",
+    entityId: input.roomCategoryId,
+    metadata: {
+      startDate: input.startDate,
+      endDate: input.endDate,
+      stopSell: input.stopSell,
+      otaCap: input.otaCap ?? null,
+      pushedChannels,
+    },
+  });
+
+  return {
+    pushedChannels,
+    mode,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    stopSell: input.stopSell,
+    otaCap: input.otaCap ?? null,
+  };
+}

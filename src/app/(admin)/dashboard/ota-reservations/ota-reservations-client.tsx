@@ -517,7 +517,7 @@ export function OtaReservationsClient({
         </div>
 
         {/* Table Card */}
-        <div className="overflow-hidden rounded-card border border-border bg-surface-card">
+        <div className="rounded-card border border-border bg-surface-card">
           {/* Filters Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <input
