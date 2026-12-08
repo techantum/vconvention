@@ -594,6 +594,7 @@ function AddEditRatePlanInner({
   }
 
   return (
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       <AdminSidebar
         activeHref="/dashboard/room-pricing"
         mobileOpen={mobileSidebarOpen}
