@@ -65,6 +65,7 @@ export function RoomRateMappingClient({
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [pulling, setPulling] = useState(false);
   const [pushingCatalog, setPushingCatalog] = useState(false);
+  const [autoMapping, setAutoMapping] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [showAdvancedTools, setShowAdvancedTools] = useState(false);
   const [pulledListings, setPulledListings] = useState<OtaExternalListing[]>([]);
@@ -317,6 +318,47 @@ export function RoomRateMappingClient({
     }
   }
 
+  async function handleAutoMatchExisting() {
+    if (!hotelId) return;
+    setAutoMapping(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/ota/mappings/auto-map", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hotelId,
+          ...(selectedConnectionId !== "all" ? { connectionId: selectedConnectionId } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json?.error?.message ?? "Auto-matching OTA rooms failed.");
+      }
+      const d = json.data as {
+        mappedCreated: number;
+        alreadyMapped: number;
+        unmatchedCount: number;
+        unmatchedNames: string[];
+      };
+      setFeedback({
+        type: "success",
+        text: `Auto-mapped ${d.mappedCreated} new listing(s) (${d.alreadyMapped} already mapped${
+          d.unmatchedCount > 0 ? `, ${d.unmatchedCount} unmatched` : ""
+        }).`,
+      });
+      await refreshMappings();
+    } catch (error) {
+      setFeedback({
+        type: "error",
+        text: error instanceof Error ? error.message : "Auto-mapping failed.",
+      });
+    } finally {
+      setAutoMapping(false);
+    }
+  }
+
   async function handleDeleteMapping(row: MappingRow) {
     const res = await fetch(`/api/ota/mappings/${row.id}`, {
       method: "DELETE",
@@ -373,6 +415,16 @@ export function RoomRateMappingClient({
           >
             <span className="font-label text-label-md">
               {pushingCatalog ? "Mapping & Syncing..." : "Auto-Map & Sync All Rooms"}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={autoMapping || connections.length === 0 || categories.length === 0}
+            onClick={handleAutoMatchExisting}
+            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted disabled:opacity-50"
+          >
+            <span className="font-label text-label-md">
+              {autoMapping ? "Auto-Matching..." : "Auto-Match OTA Listings"}
             </span>
           </button>
           <button

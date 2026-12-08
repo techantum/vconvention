@@ -355,6 +355,30 @@ export class ChannexAdapter implements OtaProviderAdapter {
     return parseBookingRevisionData(input.revisionId, record);
   }
 
+  async fetchBookingRevisionsFeed(input: {
+    apiKey?: string | null;
+  } = {}): Promise<{ mode: "live" | "simulated"; revisions: OtaBookingRevisionPayload[] }> {
+    const { apiKey } = resolveApiConfig(input.apiKey);
+    if (!apiKey) {
+      return { mode: "simulated", revisions: [] };
+    }
+
+    const res = await channexFetch("/booking_revisions/feed", apiKey);
+    if (!res.ok || !res.data || typeof res.data !== "object") {
+      return { mode: "live", revisions: [] };
+    }
+
+    const items = (res.data as { data?: Array<Record<string, unknown>> }).data ?? [];
+    const revisions = items
+      .map((item) => {
+        const revId = typeof item.id === "string" ? item.id : "";
+        return parseBookingRevisionData(revId || `feed-${Date.now()}`, item);
+      })
+      .filter((r) => Boolean(r.propertyId && r.bookingId));
+
+    return { mode: "live", revisions };
+  }
+
   async acknowledgeBookingRevision(input: {
     revisionId: string;
     apiKey?: string | null;

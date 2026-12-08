@@ -815,6 +815,7 @@ export const otaReservations = pgTable(
     provider: text("provider").notNull().default("channex"),
     channelName: text("channel_name").notNull(),
     externalBookingId: text("external_booking_id").notNull(),
+    hotelBookingId: text("hotel_booking_id"),
     externalRevisionId: text("external_revision_id").notNull(),
     guestName: text("guest_name").notNull(),
     guestEmail: text("guest_email"),
@@ -850,6 +851,9 @@ export const otaReservations = pgTable(
       table.provider,
       table.externalBookingId,
     ),
+    uniqueIndex("ota_reservations_hotel_booking_id_unique")
+      .on(table.hotelId, table.hotelBookingId)
+      .where(sql`${table.hotelBookingId} is not null`),
     index("ota_reservations_hotel_dates_idx").on(
       table.hotelId,
       table.checkInDate,
