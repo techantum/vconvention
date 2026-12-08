@@ -1,10 +1,13 @@
+import { desc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
+import { db } from "@/lib/db/client";
+import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import { loadActiveHotels, loadInitialInspections } from "../room-inspections/inspection-data";
-import { MiscChargesClient } from "./misc-charges-client";
+import { MiscChargesClient, type MiscChargeRecord } from "./misc-charges-client";
 
 function initialsFor(name: string | null | undefined) {
   const parts = (name ?? "SA").trim().split(/\s+/).filter(Boolean);
@@ -13,11 +16,44 @@ function initialsFor(name: string | null | undefined) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+async function loadInitialMiscCharges(): Promise<MiscChargeRecord[]> {
+  const rows = await db
+    .select({
+      id: miscellaneousCharges.id,
+      chargeCode: miscellaneousCharges.chargeCode,
+      hotelId: miscellaneousCharges.hotelId,
+      hotelName: hotels.name,
+      hotelCode: hotels.code,
+      roomId: miscellaneousCharges.roomId,
+      roomNumber: miscellaneousCharges.roomNumber,
+      bookingRef: miscellaneousCharges.bookingRef,
+      guestName: miscellaneousCharges.guestName,
+      inspectionItemId: miscellaneousCharges.inspectionItemId,
+      chargeCategory: miscellaneousCharges.chargeCategory,
+      description: miscellaneousCharges.description,
+      quantity: miscellaneousCharges.quantity,
+      unitRate: miscellaneousCharges.unitRate,
+      gstRate: miscellaneousCharges.gstRate,
+      amount: miscellaneousCharges.amount,
+      folioStatus: miscellaneousCharges.folioStatus,
+      createdAt: miscellaneousCharges.createdAt,
+    })
+    .from(miscellaneousCharges)
+    .innerJoin(hotels, eq(miscellaneousCharges.hotelId, hotels.id))
+    .orderBy(desc(miscellaneousCharges.createdAt));
+
+  return rows.map((r) => ({
+    ...r,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
 async function MiscChargesContent() {
   const session = await requirePageSession();
-  const [branding, initialInspections, initialHotels] = await Promise.all([
+  const [branding, initialInspections, initialCharges, initialHotels] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
     loadInitialInspections().catch(() => []),
+    loadInitialMiscCharges().catch(() => []),
     loadActiveHotels().catch(() => []),
   ]);
 
@@ -30,6 +66,7 @@ async function MiscChargesContent() {
     >
       <MiscChargesClient
         initialInspections={initialInspections}
+        initialCharges={initialCharges}
         initialHotels={initialHotels}
       />
     </DashboardShell>

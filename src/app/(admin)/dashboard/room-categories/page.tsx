@@ -695,7 +695,7 @@ export default function RoomCategoriesPage() {
                 Room Categories
               </h1>
               <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                Configure room types, occupancy limits, bedding, and base tariffs for V Convention.
+                Configure room types, occupancy limits, bedding, and base tariffs across all properties.
               </p>
             </div>
             <Link

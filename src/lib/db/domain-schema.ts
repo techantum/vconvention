@@ -413,6 +413,7 @@ export const roomAllocations = pgTable(
     checkInDate: date("check_in_date").notNull(),
     checkOutDate: date("check_out_date").notNull(),
     status: allocationStatus("status").notNull().default("confirmed"),
+    actualCheckInAt: timestamp("actual_check_in_at", { withTimezone: true }),
     notes: text("notes"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -524,6 +525,7 @@ export const walkInBookings = pgTable(
     roomTariff: numeric("room_tariff", { precision: 12, scale: 2 }).notNull(),
     gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
     totalPayable: numeric("total_payable", { precision: 12, scale: 2 }).notNull(),
+    actualCheckInAt: timestamp("actual_check_in_at", { withTimezone: true }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -663,6 +665,37 @@ export const roomInspectionVerificationItems = pgTable(
   ],
 );
 
+/** M08 – Verified Guest Directory & KYC profiles linked to stay history. */
+export const guests = pgTable(
+  "guests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id").references(() => hotels.id, { onDelete: "set null" }),
+    guestCode: text("guest_code").notNull().unique(),
+    fullName: text("full_name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull(),
+    segment: text("segment").notNull().default("regular"),
+    idProofType: text("id_proof_type").notNull().default("aadhaar"),
+    idNumber: text("id_number"),
+    kycVerified: boolean("kyc_verified").notNull().default(false),
+    city: text("city"),
+    preferredCategory: text("preferred_category"),
+    status: text("status").notNull().default("active"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("guests_status_segment_idx").on(table.status, table.segment),
+    index("guests_phone_idx").on(table.phone),
+    index("guests_email_idx").on(table.email),
+    check("guests_segment_valid", sql`${table.segment} IN ('vip', 'corporate', 'repeat', 'regular')`),
+    check("guests_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
+    check("guests_status_valid", sql`${table.status} IN ('active', 'disabled')`),
+  ],
+);
+
 // ============================================================================
 // MODULE M13 – Channel Partners / OTA Connections, Room & Rate Mapping,
 // and Inbound OTA Reservations (Channex-first, provider-agnostic)
@@ -784,6 +817,7 @@ export const otaReservations = pgTable(
     provider: text("provider").notNull().default("channex"),
     channelName: text("channel_name").notNull(),
     externalBookingId: text("external_booking_id").notNull(),
+    hotelBookingId: text("hotel_booking_id"),
     externalRevisionId: text("external_revision_id").notNull(),
     guestName: text("guest_name").notNull(),
     guestEmail: text("guest_email"),
@@ -819,6 +853,9 @@ export const otaReservations = pgTable(
       table.provider,
       table.externalBookingId,
     ),
+    uniqueIndex("ota_reservations_hotel_booking_id_unique")
+      .on(table.hotelId, table.hotelBookingId)
+      .where(sql`${table.hotelBookingId} is not null`),
     index("ota_reservations_hotel_dates_idx").on(
       table.hotelId,
       table.checkInDate,
@@ -827,3 +864,29 @@ export const otaReservations = pgTable(
     index("ota_reservations_status_idx").on(table.hotelId, table.bookingStatus),
   ],
 );
+
+export const miscellaneousCharges = pgTable("miscellaneous_charges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  chargeCode: text("charge_code").notNull(),
+  hotelId: uuid("hotel_id")
+    .notNull()
+    .references(() => hotels.id, { onDelete: "cascade" }),
+  roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
+  roomNumber: text("room_number").notNull(),
+  bookingRef: text("booking_ref"),
+  guestName: text("guest_name"),
+  inspectionItemId: uuid("inspection_item_id").references(
+    () => roomInspectionVerificationItems.id,
+    { onDelete: "set null" },
+  ),
+  chargeCategory: text("charge_category").notNull(),
+  description: text("description").notNull(),
+  quantity: integer("quantity").default(1).notNull(),
+  unitRate: integer("unit_rate").default(0).notNull(),
+  gstRate: integer("gst_rate").default(18).notNull(),
+  amount: integer("amount").default(0).notNull(),
+  folioStatus: text("folio_status").default("Unpaid").notNull(),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

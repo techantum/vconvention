@@ -70,3 +70,31 @@ export const channexWebhookPayloadSchema = z.object({
   revision_id: z.string().nullish(),
   booking_id: z.string().nullish(),
 });
+
+export const pullOtaBookingsSchema = z.object({
+  hotelId: uuidSchema.optional(),
+});
+
+export const assignOtaReservationRoomSchema = z.object({
+  roomId: uuidSchema,
+  notes: z
+    .string()
+    .trim()
+    .max(400)
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+});
+
+export const autoSyncRequestSchema = z.object({
+  hotelId: uuidSchema.optional(),
+  daysAhead: z.coerce.number().int().min(1).max(365).default(30),
+  includeRates: z.boolean().default(true),
+  pullBookings: z.boolean().default(true),
+  onlyStaleSeconds: z.coerce.number().int().min(0).max(86400).optional(),
+});
+
+export const autoMapRequestSchema = z.object({
+  hotelId: uuidSchema.optional(),
+  connectionId: uuidSchema.optional(),
+});
