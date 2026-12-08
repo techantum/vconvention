@@ -244,7 +244,7 @@ export function Select({
                 disabled={opt.disabled}
                 onMouseEnter={() => setHighlightedIndex(idx)}
                 onClick={() => commitSelection(opt)}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left font-body text-body-md transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-body text-body-md transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
                   isSelected
                     ? "bg-primary-container text-primary font-medium"
                     : isHighlighted
