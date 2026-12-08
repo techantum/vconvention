@@ -22,6 +22,7 @@ export type AdminSidebarProps = {
 
 const COLLAPSE_STORAGE_KEY = "vconvention-admin-sidebar-collapsed";
 const COLLAPSE_CHANGE_EVENT = "vconvention-admin-sidebar-collapse-change";
+const DENIED_ACCESS: SidebarAccessProfile = { isSuperAdmin: false, permissions: [] };
 
 function subscribeSidebarCollapsed(callback: () => void): () => void {
   if (typeof window === "undefined") return () => {};
@@ -57,40 +58,25 @@ function setSidebarCollapsed(next: boolean) {
   window.dispatchEvent(new Event(COLLAPSE_CHANGE_EVENT));
 }
 
-let cachedClientAccess: SidebarAccessProfile | null = null;
-let inflightAccessPromise: Promise<SidebarAccessProfile | null> | null = null;
+async function fetchClientAccess(): Promise<SidebarAccessProfile> {
+  const response = await fetch("/api/me", {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Unable to load navigation permissions.");
+  const body = (await response.json()) as {
+    ok?: boolean;
+    data?: {
+      isSuperAdmin?: boolean;
+      permissions?: string[];
+    };
+  };
 
-async function fetchClientAccess(): Promise<SidebarAccessProfile | null> {
-  if (cachedClientAccess) return cachedClientAccess;
-  if (inflightAccessPromise) return inflightAccessPromise;
-
-  inflightAccessPromise = fetch("/api/me", { credentials: "same-origin" })
-    .then(async (res) => {
-      if (!res.ok) return null;
-      const body = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        data?: {
-          globalAccess?: boolean;
-          permissions?: string[];
-          roles?: Array<{ key: string }>;
-        };
-      } | null;
-
-      if (!body?.ok || !body.data) return null;
-      const profile: SidebarAccessProfile = {
-        globalAccess: Boolean(body.data.globalAccess),
-        permissions: Array.isArray(body.data.permissions) ? body.data.permissions : [],
-        roleKeys: Array.isArray(body.data.roles) ? body.data.roles.map((r) => r.key) : [],
-      };
-      cachedClientAccess = profile;
-      return profile;
-    })
-    .catch(() => null)
-    .finally(() => {
-      inflightAccessPromise = null;
-    });
-
-  return inflightAccessPromise;
+  if (!body.ok || !body.data) throw new Error("Navigation permissions response is invalid.");
+  return {
+    isSuperAdmin: Boolean(body.data.isSuperAdmin),
+    permissions: Array.isArray(body.data.permissions) ? body.data.permissions : [],
+  };
 }
 
 export function AdminSidebar({
@@ -111,23 +97,41 @@ export function AdminSidebar({
     getSidebarCollapsedServerSnapshot,
   );
   const [clientAccess, setClientAccess] = useState<SidebarAccessProfile | null>(
-    () => providedAccess ?? cachedClientAccess,
+    () => providedAccess ?? null,
   );
+  const [accessError, setAccessError] = useState(false);
 
   useEffect(() => {
     if (providedAccess !== undefined) return;
     let mounted = true;
-    void fetchClientAccess().then((profile) => {
-      if (mounted && profile) {
-        setClientAccess(profile);
-      }
-    });
+    let latestRequest = 0;
+    const refreshAccess = () => {
+      const requestId = ++latestRequest;
+      void fetchClientAccess()
+        .then((profile) => {
+          if (mounted && requestId === latestRequest) {
+            setAccessError(false);
+            setClientAccess(profile);
+          }
+        })
+        .catch((error: unknown) => {
+          console.error("Failed to refresh dashboard permissions.", error);
+          if (mounted && requestId === latestRequest) {
+            setAccessError(true);
+            setClientAccess({ isSuperAdmin: false, permissions: [] });
+          }
+        });
+    };
+    refreshAccess();
+    window.addEventListener("focus", refreshAccess);
     return () => {
       mounted = false;
+      window.removeEventListener("focus", refreshAccess);
     };
-  }, [providedAccess]);
+  }, [pathname, providedAccess]);
 
-  const effectiveAccess = providedAccess !== undefined ? providedAccess : clientAccess;
+  const effectiveAccess =
+    providedAccess !== undefined ? (providedAccess ?? DENIED_ACCESS) : clientAccess;
 
   const { groups, standalone, settingsGroup } = useMemo(
     () => filterAllNavigationByAccess(effectiveAccess),
@@ -356,39 +360,52 @@ export function AdminSidebar({
             collapsed ? "px-gutter-md lg:px-2" : "px-gutter-md"
           }`}
         >
-          {groups.map(renderGroup)}
+          {accessError ? (
+            <p role="alert" className="px-gutter-md py-gutter-sm text-xs text-on-error-container">
+              Unable to refresh navigation permissions.
+            </p>
+          ) : null}
+          {effectiveAccess === null ? (
+            <p role="status" className="px-gutter-md py-gutter-sm text-xs text-on-surface-muted">
+              Loading navigation permissions...
+            </p>
+          ) : (
+            <>
+              {groups.map(renderGroup)}
 
-          {standalone.map((item) => {
-            const isActive = item.href === resolvedHref;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                prefetch={false}
-                title={collapsed ? item.label : undefined}
-                aria-current={isActive ? "page" : undefined}
-                onClick={onMobileClose}
-                className={`${
-                  isActive
-                    ? "w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
-                    : "w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
-                } ${collapsed ? "lg:justify-center lg:px-0" : ""}`}
-              >
-                <SidebarIcon
-                  name={item.icon}
-                  className={`w-4 h-4 shrink-0 ${isActive ? "text-primary" : "text-on-surface-muted"}`}
-                />
-                <span
-                  data-design-text-token="label-md"
-                  className={`font-label text-label-md truncate ${collapsed ? "lg:hidden" : ""}`}
-                >
-                  {item.label}
-                </span>
-              </Link>
-            );
-          })}
+              {standalone.map((item) => {
+                const isActive = item.href === resolvedHref;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    prefetch={false}
+                    title={collapsed ? item.label : undefined}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={onMobileClose}
+                    className={`${
+                      isActive
+                        ? "w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
+                        : "w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change"
+                    } ${collapsed ? "lg:justify-center lg:px-0" : ""}`}
+                  >
+                    <SidebarIcon
+                      name={item.icon}
+                      className={`w-4 h-4 shrink-0 ${isActive ? "text-primary" : "text-on-surface-muted"}`}
+                    />
+                    <span
+                      data-design-text-token="label-md"
+                      className={`font-label text-label-md truncate ${collapsed ? "lg:hidden" : ""}`}
+                    >
+                      {item.label}
+                    </span>
+                  </Link>
+                );
+              })}
 
-          {settingsGroup ? renderGroup(settingsGroup) : null}
+              {settingsGroup ? renderGroup(settingsGroup) : null}
+            </>
+          )}
         </nav>
       </aside>
     </>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 export type InspectionChecklistItem = {
   id: string;
@@ -238,27 +239,32 @@ export function RoomInspectionsClient({
             Verify room readiness, category-assigned assets, and guest amenities before check-in or after checkout.
           </p>
         </div>
-        <Link
-          href={
-            selectedHotelId !== "all"
-              ? `/dashboard/schedule-edit-inspection?hotelId=${encodeURIComponent(selectedHotelId)}`
-              : "/dashboard/schedule-edit-inspection"
-          }
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
+        <PermissionGate
+          permission="room_operations_audits.create"
+          hotelId={selectedHotelId === "all" ? null : selectedHotelId}
         >
-          <svg
-            className="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
+          <Link
+            href={
+              selectedHotelId !== "all"
+                ? `/dashboard/schedule-edit-inspection?hotelId=${encodeURIComponent(selectedHotelId)}`
+                : "/dashboard/schedule-edit-inspection"
+            }
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
           >
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-          <span>Schedule Inspection</span>
-        </Link>
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span>Schedule Inspection</span>
+          </Link>
+        </PermissionGate>
       </div>
 
       <section
@@ -492,12 +498,17 @@ export function RoomInspectionsClient({
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
-                        <Link
-                          href={`/dashboard/schedule-edit-inspection?id=${encodeURIComponent(row.id)}`}
-                          className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                        <PermissionGate
+                          permission="room_operations_audits.update"
+                          hotelId={row.hotelId}
                         >
-                          Edit
-                        </Link>
+                          <Link
+                            href={`/dashboard/schedule-edit-inspection?id=${encodeURIComponent(row.id)}`}
+                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                          >
+                            Edit
+                          </Link>
+                        </PermissionGate>
                         {row.overallStatus !== "Approved" ? (
                           <button
                             type="button"

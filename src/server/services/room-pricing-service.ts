@@ -43,12 +43,7 @@ function canManageHotelPricing(access: AccessContext, hotelId: string): boolean 
     return true;
   }
 
-  return access.assignments.some(
-    (assignment) =>
-      (assignment.hotelId === null && assignment.isGlobalRole) ||
-      (assignment.hotelId === hotelId &&
-        (assignment.roleKey === "super_admin" || assignment.roleKey === "booking_manager")),
-  );
+  return false;
 }
 
 function assertCanViewHotel(access: AccessContext, hotelId: string) {

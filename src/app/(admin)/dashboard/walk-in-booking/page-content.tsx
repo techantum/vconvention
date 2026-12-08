@@ -1136,31 +1136,15 @@ export function WalkInBookingContent() {
                 >
                   Children
                 </label>
-                <div className="relative">
-                  <select
-                    ref={childrenRef}
-                    id="children-count"
-                    aria-invalid={Boolean(fieldErrors.children)}
-                    value={children}
-                    style={{ backgroundImage: "none" }}
-                    onChange={(e) => {
-                      setOpenDropdown(null);
-                      clearFieldError("children");
-                      setChildren(e.target.value);
-                    }}
-                    {...selectHandlers("children")}
-                    className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.children))}
-                  >
-                    <option value="">Select children</option>
-                    {childOptions.map((count) => (
-                      <option key={count} value={String(count)}>
-                        {count === 1 ? "1 Child" : `${count} Children`}
-                      </option>
-                    ))}
-                  </select>
-                  <SelectChevron isOpen={openDropdown === "children"} />
-                </div>
-                {renderFieldError(fieldErrors.children, "err-walkin-children")}
+                <select
+                  id="children-count"
+                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  defaultValue="0"
+                >
+                  <option value="0">{"0 Children"}</option>
+                  <option value="1">{"1 Child"}</option>
+                  <option value="2">{"2 Children"}</option>
+                </select>
               </div>
             </div>
           </section>

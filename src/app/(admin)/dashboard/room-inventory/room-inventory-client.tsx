@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   FALLBACK_HOTELS,
   INITIAL_ROOM_INVENTORY,
@@ -1037,13 +1038,15 @@ export function RoomInventoryClient({
                               >
                                 View
                               </button>
-                              <Link
-                                href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
-                                prefetch={false}
-                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                              >
-                                Edit
-                              </Link>
+                              <PermissionGate permission="rooms.update" hotelId={room.hotelId}>
+                                <Link
+                                  href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
+                                  prefetch={false}
+                                  className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                                >
+                                  Edit
+                                </Link>
+                              </PermissionGate>
                             </div>
                           </td>
                         </tr>
@@ -1318,13 +1321,15 @@ export function RoomInventoryClient({
             </div>
 
             <div className="px-gutter-xl py-gutter-md border-t border-border flex items-center justify-end gap-gutter-md shrink-0">
-              <Link
-                href={`/dashboard/edit-room?id=${encodeURIComponent(detailsRoom.id)}`}
-                prefetch={false}
-                className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                Edit Room
-              </Link>
+              <PermissionGate permission="rooms.update" hotelId={detailsRoom.hotelId}>
+                <Link
+                  href={`/dashboard/edit-room?id=${encodeURIComponent(detailsRoom.id)}`}
+                  prefetch={false}
+                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                >
+                  Edit Room
+                </Link>
+              </PermissionGate>
               <button
                 type="button"
                 onClick={() => setDetailsRoomId(null)}

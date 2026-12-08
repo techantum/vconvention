@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   FALLBACK_HOTELS,
   HOUSEKEEPING_STATUSES,
@@ -731,19 +732,21 @@ export function AddEditRoomClient({
               <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
                 {!fixedMode ? (
                   <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-                    <button
-                      type="button"
-                      onClick={switchToEditMode}
-                      className={
-                        mode === "edit"
-                          ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                          : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-                      }
-                    >
-                      <span data-design-text-token="label-md">
-                        {editingRoom ? `Edit: Room ${editingRoom.roomNumber}` : "Edit Room"}
-                      </span>
-                    </button>
+                    <PermissionGate permission="rooms.update" hotelId={editingRoom?.hotelId ?? form.hotelId}>
+                      <button
+                        type="button"
+                        onClick={switchToEditMode}
+                        className={
+                          mode === "edit"
+                            ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                            : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                        }
+                      >
+                        <span data-design-text-token="label-md">
+                          {editingRoom ? `Edit: Room ${editingRoom.roomNumber}` : "Edit Room"}
+                        </span>
+                      </button>
+                    </PermissionGate>
                     <button
                       type="button"
                       onClick={switchToAddMode}
@@ -765,17 +768,22 @@ export function AddEditRoomClient({
                 >
                   Cancel
                 </Link>
-                <button
-                  type="submit"
-                  form="add-edit-room-form"
-                  disabled={hotelsLoading}
-                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md shadow-sm"
+                <PermissionGate
+                  permission={mode === "edit" ? "rooms.update" : "rooms.create"}
+                  hotelId={editingRoom?.hotelId ?? form.hotelId}
                 >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span>{mode === "edit" ? "Update Room" : "Save Room"}</span>
-                </button>
+                  <button
+                    type="submit"
+                    form="add-edit-room-form"
+                    disabled={hotelsLoading}
+                    className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md shadow-sm"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                    <span>{mode === "edit" ? "Update Room" : "Save Room"}</span>
+                  </button>
+                </PermissionGate>
               </div>
             </div>
           </div>
@@ -1072,16 +1080,23 @@ export function AddEditRoomClient({
               >
                 <span data-design-text-token="label-md">Cancel</span>
               </Link>
-              <button
-                type="submit"
-                disabled={hotelsLoading}
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
+              <PermissionGate
+                permission={mode === "edit" ? "rooms.update" : "rooms.create"}
+                hotelId={editingRoom?.hotelId ?? form.hotelId}
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-                <span data-design-text-token="label-md">Save Room</span>
-              </button>
+                <button
+                  type="submit"
+                  disabled={hotelsLoading}
+                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span data-design-text-token="label-md">
+                    {mode === "edit" ? "Update Room" : "Save Room"}
+                  </span>
+                </button>
+              </PermissionGate>
             </footer>
           </form>
         </main>

@@ -22,7 +22,7 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     disableSignUp: true,
-    minPasswordLength: 12,
+    minPasswordLength: 8,
     maxPasswordLength: 128,
     autoSignIn: true,
   },
@@ -82,6 +82,7 @@ export const auth = betterAuth({
               action: "auth.session_created",
               entityType: "session",
               entityId: sessionData.id,
+              createdAt: sessionData.createdAt,
             });
           } catch (error) {
             console.error(`Audit log failed: ${sanitizeErrorMessage(error)}`);

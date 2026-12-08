@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import type { HotelRecord } from "@/server/repositories/hotel-repository";
 
 export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord[] }) {
@@ -189,22 +190,24 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
                           className="px-4 py-3 text-right whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <Link
-                              href={`/dashboard/hotels-organisations/edit/${encodeURIComponent(hotel.id)}`}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                            >
-                              Edit
-                            </Link>
-                            <button
-                              type="button"
-                              disabled={busyId === hotel.id}
-                              onClick={() => void toggleStatus(hotel)}
-                              className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
-                            >
-                              {isActive ? "Disable" : "Enable"}
-                            </button>
-                          </div>
+                          <PermissionGate permission="hotels.update" hotelId={hotel.id}>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Link
+                                href={`/dashboard/hotels-organisations/edit/${encodeURIComponent(hotel.id)}`}
+                                className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                              >
+                                Edit
+                              </Link>
+                              <button
+                                type="button"
+                                disabled={busyId === hotel.id}
+                                onClick={() => void toggleStatus(hotel)}
+                                className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                              >
+                                {isActive ? "Disable" : "Enable"}
+                              </button>
+                            </div>
+                          </PermissionGate>
                         </td>
                       </tr>
                       {isExpanded ? (
