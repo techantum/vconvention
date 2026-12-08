@@ -658,3 +658,34 @@ export const roomInspectionVerificationItems = pgTable(
     index("room_inspection_items_verification_idx").on(table.verificationId),
   ],
 );
+
+/** M08 – Verified Guest Directory & KYC profiles linked to stay history. */
+export const guests = pgTable(
+  "guests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id").references(() => hotels.id, { onDelete: "set null" }),
+    guestCode: text("guest_code").notNull().unique(),
+    fullName: text("full_name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull(),
+    segment: text("segment").notNull().default("regular"),
+    idProofType: text("id_proof_type").notNull().default("aadhaar"),
+    idNumber: text("id_number"),
+    kycVerified: boolean("kyc_verified").notNull().default(false),
+    city: text("city"),
+    preferredCategory: text("preferred_category"),
+    status: text("status").notNull().default("active"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("guests_status_segment_idx").on(table.status, table.segment),
+    index("guests_phone_idx").on(table.phone),
+    index("guests_email_idx").on(table.email),
+    check("guests_segment_valid", sql`${table.segment} IN ('vip', 'corporate', 'repeat', 'regular')`),
+    check("guests_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
+    check("guests_status_valid", sql`${table.status} IN ('active', 'disabled')`),
+  ],
+);
