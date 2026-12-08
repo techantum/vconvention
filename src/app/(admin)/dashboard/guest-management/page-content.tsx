@@ -108,6 +108,7 @@ function kycBadgeClass(kycVerified: boolean): string {
     ? "inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"
     : "inline-flex items-center px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm";
 }
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 export function GuestManagementContent() {
   const router = useRouter();
@@ -423,16 +424,14 @@ export function GuestManagementContent() {
                 paginatedGuests.map((guest) => {
                   const isDisabled = guest.status === "disabled";
                   const subtitle = guest.city ? `${guest.guestCode} • ${guest.city}` : guest.guestCode;
-                  const staysLabel = `${guest.staysCount} ${guest.staysCount === 1 ? "stay" : "stays"}${
-                    guest.preferredCategory ? ` • ${guest.preferredCategory}` : ""
-                  }`;
+                  const staysLabel = `${guest.staysCount} ${guest.staysCount === 1 ? "stay" : "stays"}${guest.preferredCategory ? ` • ${guest.preferredCategory}` : ""
+                    }`;
 
                   return (
                     <tr
                       key={guest.id}
-                      className={`hover:bg-surface transition-colors duration-state-change ${
-                        isDisabled ? "opacity-75" : ""
-                      }`}
+                      className={`hover:bg-surface transition-colors duration-state-change ${isDisabled ? "opacity-75" : ""
+                        }`}
                     >
                       <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                         <p className="font-label text-label-md text-on-surface">{guest.fullName}</p>
@@ -481,11 +480,10 @@ export function GuestManagementContent() {
                           <button
                             type="button"
                             onClick={() => setToggleTarget(guest)}
-                            className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm cursor-pointer ${
-                              isDisabled
+                            className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm cursor-pointer ${isDisabled
                                 ? "text-on-success-container hover:bg-success-container"
                                 : "text-on-error-container hover:bg-error-container"
-                            }`}
+                              }`}
                           >
                             {isDisabled ? "Enable" : "Disable"}
                           </button>
@@ -545,11 +543,10 @@ export function GuestManagementContent() {
                 type="button"
                 disabled={isToggling}
                 onClick={() => void handleConfirmToggle()}
-                className={`h-9 px-gutter-md rounded-control font-label text-label-md disabled:opacity-60 ${
-                  toggleTarget.status === "disabled"
+                className={`h-9 px-gutter-md rounded-control font-label text-label-md disabled:opacity-60 ${toggleTarget.status === "disabled"
                     ? "bg-primary text-on-primary hover:bg-primary-hover"
                     : "bg-error text-on-primary hover:opacity-90"
-                }`}
+                  }`}
               >
                 {isToggling
                   ? "Updating..."
@@ -571,16 +568,15 @@ export function GuestManagementContent() {
             toast.isError
               ? undefined
               : {
-                  backgroundColor: "#DCFCE7",
-                  color: "#166534",
-                  borderColor: "#86EFAC",
-                }
+                backgroundColor: "#DCFCE7",
+                color: "#166534",
+                borderColor: "#86EFAC",
+              }
           }
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md flex items-center gap-2 ${
-            toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md flex items-center gap-2 ${toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : ""
-          }`}
+            }`}
         >
           {!toast.isError ? (
             <svg

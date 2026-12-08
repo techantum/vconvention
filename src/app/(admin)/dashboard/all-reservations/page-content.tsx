@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 export type SmartSelectOption = {
   value: string;
@@ -1101,12 +1102,17 @@ export function AllReservationsContent() {
                         </td>
                         <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
                           <div className="inline-flex items-center justify-center gap-gutter-xs">
-                            <Link
-                              href={`/dashboard/add-edit-reservation?id=${encodeURIComponent(item.id)}`}
-                              className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                            <PermissionGate
+                              permission="all_reservations.update"
+                              hotelId={item.hotelId}
                             >
-                              {"Edit"}
-                            </Link>
+                              <Link
+                                href={`/dashboard/add-edit-reservation?id=${encodeURIComponent(item.id)}`}
+                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                              >
+                                {"Edit"}
+                              </Link>
+                            </PermissionGate>
                             <button
                               type="button"
                               disabled={cancelDisabled}

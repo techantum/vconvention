@@ -9,6 +9,7 @@ type AuditLogInput = {
   entityType: string;
   entityId?: string | null;
   metadata?: Record<string, unknown>;
+  createdAt?: Date;
 };
 
 export async function writeAuditLog(input: AuditLogInput) {
@@ -19,5 +20,6 @@ export async function writeAuditLog(input: AuditLogInput) {
     entityType: input.entityType,
     entityId: input.entityId ?? null,
     metadata: sanitizeMetadata(input.metadata),
+    ...(input.createdAt ? { createdAt: input.createdAt } : {}),
   });
 }

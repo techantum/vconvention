@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   formatIdNumberInput,
   validateIdNumberForType,
@@ -78,11 +79,10 @@ async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 function inputClass(hasError: boolean, extra = ""): string {
-  return `h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border font-body text-body-md focus:outline-none ${extra} ${
-    hasError
+  return `h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border font-body text-body-md focus:outline-none ${extra} ${hasError
       ? "border-error focus:border-error focus:ring-2 focus:ring-error/20"
       : "border-border focus:border-primary focus:ring-2 focus:ring-primary/20"
-  }`;
+    }`;
 }
 
 export function AddEditGuestContent() {
@@ -317,18 +317,18 @@ export function AddEditGuestContent() {
 
       const res = isAddMode
         ? await apiJson<{ guest: GuestDetailDto }>("/api/guests", {
-            method: "POST",
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        })
+        : await apiJson<{ guest: GuestDetailDto }>(
+          `/api/guests/${encodeURIComponent(guest!.id)}`,
+          {
+            method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
-          })
-        : await apiJson<{ guest: GuestDetailDto }>(
-            `/api/guests/${encodeURIComponent(guest!.id)}`,
-            {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            },
-          );
+          },
+        );
 
       const successMessage = isAddMode
         ? `Guest ${res.guest.fullName} added successfully.`
@@ -397,22 +397,26 @@ export function AddEditGuestContent() {
           <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
             {!isAddMode ? (
               <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-                <button
-                  type="button"
-                  aria-current="page"
-                  className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md cursor-pointer"
-                >
-                  <span data-design-text-token="label-md">
-                    {guest ? `Edit: ${guest.fullName}` : "Edit"}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => router.push("/dashboard/add-edit-guest?mode=add")}
-                  className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer"
-                >
-                  <span data-design-text-token="label-md">{"Add Guest"}</span>
-                </button>
+                <PermissionGate permission="guest_management.update">
+                  <button
+                    type="button"
+                    aria-current="page"
+                    className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md cursor-pointer"
+                  >
+                    <span data-design-text-token="label-md">
+                      {guest ? `Edit: ${guest.fullName}` : "Edit"}
+                    </span>
+                  </button>
+                </PermissionGate>
+                <PermissionGate permission="guest_management.create">
+                  <button
+                    type="button"
+                    onClick={() => router.push("/dashboard/add-edit-guest?mode=add")}
+                    className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer"
+                  >
+                    <span data-design-text-token="label-md">{"Add Guest"}</span>
+                  </button>
+                </PermissionGate>
               </div>
             ) : null}
             <button
@@ -426,9 +430,8 @@ export function AddEditGuestContent() {
               type="submit"
               form="guest-form"
               disabled={loading || (!isAddMode && !guest) || isSaving}
-              className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60 cursor-pointer ${
-                isSaving ? "cursor-wait" : ""
-              }`}
+              className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60 cursor-pointer ${isSaving ? "cursor-wait" : ""
+                }`}
             >
               <svg
                 className="w-4 h-4"
@@ -483,11 +486,10 @@ export function AddEditGuestContent() {
             </div>
             {!isAddMode && guest ? (
               <span
-                className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                  guest.status === "disabled"
+                className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${guest.status === "disabled"
                     ? "bg-surface-muted text-on-surface-muted"
                     : "bg-success-container text-on-success-container"
-                }`}
+                  }`}
               >
                 <span data-design-text-token="supporting-sm">
                   {guest.status === "disabled" ? "Disabled" : "Active"}
@@ -691,12 +693,16 @@ export function AddEditGuestContent() {
           >
             <span data-design-text-token="label-md">{"Cancel"}</span>
           </button>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
-          >
-            <span data-design-text-token="label-md">{"Save Guest"}</span>
-          </button>
+          <PermissionGate permission="guest_management.update">
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+            >
+              {" "}
+              <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <span data-design-text-token="label-md">{"Save Guest"}</span>{" "}
+            </button>
+          </PermissionGate>
         </footer> */}
       </form>
 

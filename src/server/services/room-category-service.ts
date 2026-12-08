@@ -40,12 +40,7 @@ function canManageHotelCategories(access: AccessContext, hotelId: string): boole
     return true;
   }
 
-  return access.assignments.some(
-    (assignment) =>
-      (assignment.hotelId === null && assignment.isGlobalRole) ||
-      (assignment.hotelId === hotelId &&
-        (assignment.roleKey === "super_admin" || assignment.roleKey === "booking_manager")),
-  );
+  return false;
 }
 
 function assertCanManageHotel(access: AccessContext, hotelId: string) {

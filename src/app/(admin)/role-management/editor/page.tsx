@@ -45,10 +45,10 @@ export default async function RoleEditorPage({ searchParams }: RoleEditorPagePro
   return (
     <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
       <RoleForm
+        key={selectedRole?.id ?? "create"}
         initialRole={selectedRole ?? null}
         loadError={loadError}
         permissions={permissions}
-        roleOptions={roles}
       />
     </RoleManagementShell>
   );

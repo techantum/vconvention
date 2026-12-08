@@ -7,4 +7,5 @@ export type ManagedRole = {
   isGlobal: boolean;
   isActive: boolean;
   permissions: string[];
+  assignedUserCount: number;
 };

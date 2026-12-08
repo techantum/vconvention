@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { countSubcategoryViewPermissions } from "@/lib/permissions/catalog";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import type { ApiResponse } from "@/types/api";
 import type { ManagedRole } from "./role-management-types";
 
@@ -38,6 +38,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
   });
 
   async function toggleRole(role: ManagedRole) {
+    if (role.key === "super_admin") return;
     const isActive = !role.isActive;
     const confirmationMessage =
       role.kind === "system" && !isActive
@@ -161,31 +162,37 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                       className="whitespace-nowrap px-4 py-3 text-center text-[13px] leading-[18px] tabular-nums text-on-surface"
                       style={{ textAlign: "center" }}
                     >
-                      {countSubcategoryViewPermissions(role.permissions)}
+                      {role.assignedUserCount}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={role.isActive}
-                          disabled={pendingRoleId !== null}
-                          title={`${role.isActive ? "Disable" : "Enable"} ${role.name}`}
-                          aria-label={`${role.isActive ? "Disable" : "Enable"} ${role.name}`}
-                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 ${
-                            role.isActive
-                              ? "border-primary bg-primary"
-                              : "border-border bg-surface-muted"
-                          }`}
-                          onClick={() => void toggleRole(role)}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`pointer-events-none inline-block size-5 rounded-full bg-white shadow transition-transform ${
-                              role.isActive ? "translate-x-5" : "translate-x-0.5"
+                        <PermissionGate permission="roles.update">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={role.isActive}
+                            disabled={pendingRoleId !== null || role.key === "super_admin"}
+                            title={
+                              role.key === "super_admin"
+                                ? "Super Admin is a protected system role."
+                                : `${role.isActive ? "Disable" : "Enable"} ${role.name}`
+                            }
+                            aria-label={`${role.isActive ? "Disable" : "Enable"} ${role.name}`}
+                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 ${
+                              role.isActive
+                                ? "border-primary bg-primary"
+                                : "border-border bg-surface-muted"
                             }`}
-                          />
-                        </button>
+                            onClick={() => void toggleRole(role)}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`pointer-events-none inline-block size-5 rounded-full bg-white shadow transition-transform ${
+                                role.isActive ? "translate-x-5" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        </PermissionGate>
                         <span className="text-xs text-on-surface-muted">
                           {pendingRoleId === role.id
                             ? "Saving..."
@@ -196,14 +203,27 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <Link
-                        href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
-                        title={`Edit ${role.name}`}
-                        aria-label={`Edit ${role.name}`}
-                        className={`${buttonClassName} text-on-surface`}
-                      >
-                        Edit
-                      </Link>
+                      {role.key === "super_admin" ? (
+                        <Link
+                          href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
+                          title={`View ${role.name}`}
+                          aria-label={`View ${role.name}`}
+                          className={`${buttonClassName} text-on-surface`}
+                        >
+                          View
+                        </Link>
+                      ) : (
+                        <PermissionGate permission="roles.update">
+                          <Link
+                            href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
+                            title={`Edit ${role.name}`}
+                            aria-label={`Edit ${role.name}`}
+                            className={`${buttonClassName} text-on-surface`}
+                          >
+                            Edit
+                          </Link>
+                        </PermissionGate>
+                      )}
                     </td>
                   </tr>
                 ))
