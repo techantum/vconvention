@@ -5,6 +5,8 @@ import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { db } from "@/lib/db/client";
 import {
+  dropdownGroups,
+  dropdownOptions,
   hotels,
   roomAssetsAmenities,
   roomCategories,
@@ -27,46 +29,67 @@ function initialsFor(name: string | null | undefined) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+async function loadInspectionTypeOptions(): Promise<string[]> {
+  const [group] = await db
+    .select({ id: dropdownGroups.id })
+    .from(dropdownGroups)
+    .where(eq(dropdownGroups.key, "inspection_type"))
+    .limit(1);
+
+  if (!group) return [];
+
+  const rows = await db
+    .select()
+    .from(dropdownOptions)
+    .where(eq(dropdownOptions.groupId, group.id))
+    .orderBy(asc(dropdownOptions.sortOrder), asc(dropdownOptions.label));
+
+  return rows.filter((r) => r.isActive).map((r) => r.label);
+}
+
 async function loadFormOptions(): Promise<{
   hotelsList: InspectionHotelOption[];
   roomsList: InspectionRoomOption[];
   catalogList: InspectionCatalogItem[];
   serviceAssignmentsList: InspectionServiceAssignment[];
+  inspectionTypesList: string[];
 }> {
-  const [hotelsList, roomsList, catalogRows, serviceAssignmentsList] = await Promise.all([
-    db
-      .select({ id: hotels.id, code: hotels.code, name: hotels.name })
-      .from(hotels)
-      .where(eq(hotels.status, "active"))
-      .orderBy(asc(hotels.name)),
-    db
-      .select({
-        id: rooms.id,
-        hotelId: rooms.hotelId,
-        roomNumber: rooms.roomNumber,
-        floor: rooms.floor,
-        categoryName: roomCategories.name,
-      })
-      .from(rooms)
-      .innerJoin(roomCategories, eq(rooms.categoryId, roomCategories.id))
-      .orderBy(asc(rooms.roomNumber)),
-    db
-      .select()
-      .from(roomAssetsAmenities)
-      .where(eq(roomAssetsAmenities.isActive, true))
-      .orderBy(asc(roomAssetsAmenities.kind), asc(roomAssetsAmenities.name)),
-    db
-      .select({
-        id: serviceAssignments.id,
-        hotelId: serviceAssignments.hotelId,
-        managerName: serviceAssignments.managerName,
-        role: serviceAssignments.role,
-        floor: serviceAssignments.floor,
-      })
-      .from(serviceAssignments)
-      .where(eq(serviceAssignments.onDuty, true))
-      .orderBy(asc(serviceAssignments.managerName)),
-  ]);
+  const [hotelsList, roomsList, catalogRows, serviceAssignmentsList, inspectionTypesList] =
+    await Promise.all([
+      db
+        .select({ id: hotels.id, code: hotels.code, name: hotels.name })
+        .from(hotels)
+        .where(eq(hotels.status, "active"))
+        .orderBy(asc(hotels.name)),
+      db
+        .select({
+          id: rooms.id,
+          hotelId: rooms.hotelId,
+          roomNumber: rooms.roomNumber,
+          floor: rooms.floor,
+          categoryName: roomCategories.name,
+        })
+        .from(rooms)
+        .innerJoin(roomCategories, eq(rooms.categoryId, roomCategories.id))
+        .orderBy(asc(rooms.roomNumber)),
+      db
+        .select()
+        .from(roomAssetsAmenities)
+        .where(eq(roomAssetsAmenities.isActive, true))
+        .orderBy(asc(roomAssetsAmenities.kind), asc(roomAssetsAmenities.name)),
+      db
+        .select({
+          id: serviceAssignments.id,
+          hotelId: serviceAssignments.hotelId,
+          managerName: serviceAssignments.managerName,
+          role: serviceAssignments.role,
+          floor: serviceAssignments.floor,
+        })
+        .from(serviceAssignments)
+        .where(eq(serviceAssignments.onDuty, true))
+        .orderBy(asc(serviceAssignments.managerName)),
+      loadInspectionTypeOptions(),
+    ]);
 
   const catalogList: InspectionCatalogItem[] = catalogRows.map((row) => ({
     id: row.id,
@@ -79,7 +102,13 @@ async function loadFormOptions(): Promise<{
     isActive: row.isActive,
   }));
 
-  return { hotelsList, roomsList, catalogList, serviceAssignmentsList };
+  return {
+    hotelsList,
+    roomsList,
+    catalogList,
+    serviceAssignmentsList,
+    inspectionTypesList,
+  };
 }
 
 async function ScheduleEditInspectionContent() {
@@ -91,6 +120,7 @@ async function ScheduleEditInspectionContent() {
       roomsList: [],
       catalogList: [],
       serviceAssignmentsList: [],
+      inspectionTypesList: [],
     })),
   ]);
 
@@ -106,6 +136,7 @@ async function ScheduleEditInspectionContent() {
         initialRooms={options.roomsList}
         initialCatalog={options.catalogList}
         initialServiceAssignments={options.serviceAssignmentsList}
+        initialInspectionTypes={options.inspectionTypesList}
         defaultActorName={session.user.name ?? "Super Admin"}
       />
     </DashboardShell>

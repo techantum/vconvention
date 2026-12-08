@@ -6,12 +6,18 @@ import { dropdownGroups, dropdownOptions } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
 
 const ITEM_TYPE_KEY = "item_type";
+const INSPECTION_TYPE_KEY = "inspection_type";
 
-async function ensureItemTypeGroup() {
+async function ensureGroup(
+  key: string,
+  name: string,
+  description: string,
+  defaults: Array<{ label: string; value: string; sortOrder: number }>,
+) {
   const [existing] = await db
     .select()
     .from(dropdownGroups)
-    .where(eq(dropdownGroups.key, ITEM_TYPE_KEY))
+    .where(eq(dropdownGroups.key, key))
     .limit(1);
 
   if (existing) return existing;
@@ -19,9 +25,9 @@ async function ensureItemTypeGroup() {
   const [created] = await db
     .insert(dropdownGroups)
     .values({
-      key: ITEM_TYPE_KEY,
-      name: "Item Type",
-      description: "Item types selectable in Add / Edit Asset & Amenity.",
+      key,
+      name,
+      description,
       isActive: true,
     })
     .onConflictDoNothing({ target: dropdownGroups.key })
@@ -33,12 +39,12 @@ async function ensureItemTypeGroup() {
       await db
         .select()
         .from(dropdownGroups)
-        .where(eq(dropdownGroups.key, ITEM_TYPE_KEY))
+        .where(eq(dropdownGroups.key, key))
         .limit(1)
     )[0];
 
   if (!group) {
-    throw new AppError(500, "DROPDOWN_INIT_FAILED", "Could not initialize Item Type dropdown.");
+    throw new AppError(500, "DROPDOWN_INIT_FAILED", `Could not initialize ${name} dropdown.`);
   }
 
   const existingOptions = await db
@@ -47,29 +53,48 @@ async function ensureItemTypeGroup() {
     .where(eq(dropdownOptions.groupId, group.id))
     .limit(1);
 
-  if (existingOptions.length === 0) {
+  if (existingOptions.length === 0 && defaults.length > 0) {
     await db
       .insert(dropdownOptions)
-      .values([
-        {
+      .values(
+        defaults.map((d) => ({
           groupId: group.id,
-          label: "Guest Amenity",
-          value: "amenity",
-          sortOrder: 1,
+          label: d.label,
+          value: d.value,
+          sortOrder: d.sortOrder,
           isActive: true,
-        },
-        {
-          groupId: group.id,
-          label: "Room Hardware / Fixed Asset",
-          value: "asset",
-          sortOrder: 2,
-          isActive: true,
-        },
-      ])
+        })),
+      )
       .onConflictDoNothing();
   }
 
   return group;
+}
+
+async function ensureDefaultGroups() {
+  const [itemTypeGroup, inspectionTypeGroup] = await Promise.all([
+    ensureGroup(
+      ITEM_TYPE_KEY,
+      "Item Type",
+      "Item types selectable in Add / Edit Asset & Amenity.",
+      [
+        { label: "Guest Amenity", value: "amenity", sortOrder: 1 },
+        { label: "Room Hardware / Fixed Asset", value: "asset", sortOrder: 2 },
+      ],
+    ),
+    ensureGroup(
+      INSPECTION_TYPE_KEY,
+      "Inspection Type",
+      "Inspection types selectable in Schedule / Edit Inspection.",
+      [
+        { label: "Check-in Readiness", value: "check_in_readiness", sortOrder: 1 },
+        { label: "Checkout Audit", value: "checkout_audit", sortOrder: 2 },
+        { label: "Routine Inspection", value: "routine_inspection", sortOrder: 3 },
+        { label: "Maintenance Clearance", value: "maintenance_clearance", sortOrder: 4 },
+      ],
+    ),
+  ]);
+  return { itemTypeGroup, inspectionTypeGroup };
 }
 
 const createOptionSchema = z.object({
@@ -90,40 +115,44 @@ const createOptionSchema = z.object({
 export async function GET(request: Request) {
   try {
     await requireSession(request.headers);
-    const group = await ensureItemTypeGroup();
+    const { itemTypeGroup, inspectionTypeGroup } = await ensureDefaultGroups();
     const url = new URL(request.url);
     const activeOnly = url.searchParams.get("activeOnly") === "true";
+    const keyParam = url.searchParams.get("key") ?? ITEM_TYPE_KEY;
 
-    const rows = await db
+    const groups = [itemTypeGroup, inspectionTypeGroup];
+    const allRows = await db
       .select()
       .from(dropdownOptions)
-      .where(eq(dropdownOptions.groupId, group.id))
       .orderBy(asc(dropdownOptions.sortOrder), asc(dropdownOptions.label));
 
-    const options = rows
-      .filter((row) => (activeOnly ? row.isActive : true))
-      .map((row) => ({
-        id: row.id,
-        label: row.label,
-        value: row.value,
-        itemType: row.itemType ?? "",
-        description: "",
-        status: row.isActive ? ("Active" as const) : ("Inactive" as const),
-        sortOrder: row.sortOrder,
-      }));
+    const mapOption = (row: (typeof allRows)[number]) => ({
+      id: row.id,
+      label: row.label,
+      value: row.value,
+      itemType: row.itemType ?? "",
+      description: "",
+      status: row.isActive ? ("Active" as const) : ("Inactive" as const),
+      sortOrder: row.sortOrder,
+    });
+
+    const categories = groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      key: g.key,
+      module: g.key === INSPECTION_TYPE_KEY ? "Room Operations" : "Room Assets & Amenities",
+      description: g.description ?? "",
+      options: allRows
+        .filter((row) => row.groupId === g.id && (activeOnly ? row.isActive : true))
+        .map(mapOption),
+    }));
+
+    const targetGroup =
+      categories.find((c) => c.key === keyParam) ?? categories[0];
 
     return apiSuccess({
-      categories: [
-        {
-          id: group.id,
-          name: group.name,
-          key: group.key,
-          module: "Room Assets & Amenities",
-          description: group.description ?? "",
-          options,
-        },
-      ],
-      options,
+      categories,
+      options: targetGroup?.options ?? [],
     });
   } catch (error) {
     return toErrorResponse(error);
@@ -133,8 +162,21 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await requireSession(request.headers);
-    const group = await ensureItemTypeGroup();
+    const { itemTypeGroup } = await ensureDefaultGroups();
     const body = createOptionSchema.parse(await request.json());
+
+    let targetGroupId = itemTypeGroup.id;
+    if (body.groupId) {
+      const [requestedGroup] = await db
+        .select({ id: dropdownGroups.id })
+        .from(dropdownGroups)
+        .where(eq(dropdownGroups.id, body.groupId))
+        .limit(1);
+      if (!requestedGroup) {
+        throw new AppError(404, "GROUP_NOT_FOUND", "Dropdown category not found.");
+      }
+      targetGroupId = requestedGroup.id;
+    }
 
     const resolvedValue =
       body.value ||
@@ -151,7 +193,7 @@ export async function POST(request: Request) {
     const existing = await db
       .select({ id: dropdownOptions.id, value: dropdownOptions.value })
       .from(dropdownOptions)
-      .where(eq(dropdownOptions.groupId, group.id));
+      .where(eq(dropdownOptions.groupId, targetGroupId));
 
     if (existing.some((opt) => opt.value.toLowerCase() === resolvedValue.toLowerCase())) {
       throw new AppError(409, "OPTION_EXISTS", "An option with this value already exists.");
@@ -160,7 +202,7 @@ export async function POST(request: Request) {
     const [created] = await db
       .insert(dropdownOptions)
       .values({
-        groupId: group.id,
+        groupId: targetGroupId,
         label: body.label,
         value: resolvedValue,
         itemType: body.itemType ?? null,
