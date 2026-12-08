@@ -1,0 +1,586 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { Select } from "@/components/ui/select";
+import type { MiscChargeRecord } from "../misc-charges/misc-charges-client";
+
+export type BookingRoomOption = {
+  key: string;
+  hotelId: string;
+  hotelName: string;
+  roomId: string;
+  roomNumber: string;
+  bookingRef: string | null;
+  guestName: string | null;
+  label: string;
+};
+
+export type PrefilledInspectionCharge = {
+  inspectionItemId: string;
+  hotelId: string;
+  roomId: string;
+  roomNumber: string;
+  guestName: string | null;
+  bookingRef: string | null;
+  itemName: string;
+  conditionStatus: string;
+  quantity: number;
+  unitRate: number;
+  remarks: string | null;
+};
+
+const CHARGE_CATEGORIES = [
+  "Minibar Consumption",
+  "Laundry",
+  "Extra Bed",
+  "Airport Pickup",
+  "Damage / Missing Item",
+  "Late Checkout",
+  "Other Incidental",
+] as const;
+
+const GST_SLABS = [
+  { value: 0, label: "0% GST" },
+  { value: 5, label: "5% GST" },
+  { value: 12, label: "12% GST" },
+  { value: 18, label: "18% GST" },
+] as const;
+
+const FOLIO_STATUSES = ["Draft", "Unpaid", "Posted to Folio"] as const;
+
+type DraftLineItem = {
+  chargeCategory: string;
+  quantity: number;
+  unitRate: number;
+  gstRate: number;
+  amount: number;
+  description: string;
+  inspectionItemId?: string | null;
+};
+
+function computeTotal(quantity: number, unitRate: number, gstRate: number): number {
+  const base = Math.max(1, quantity) * Math.max(0, unitRate);
+  return Math.round(base + (base * gstRate) / 100);
+}
+
+export function AddEditMiscChargeClient({
+  bookingRoomOptions,
+  existingCharges,
+  inspectionItems,
+}: {
+  bookingRoomOptions: BookingRoomOption[];
+  existingCharges: MiscChargeRecord[];
+  inspectionItems: PrefilledInspectionCharge[];
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryId = searchParams.get("id");
+  const queryInspectionItemId = searchParams.get("inspectionItemId");
+  const queryHotelId = searchParams.get("hotelId");
+
+  const editingCharge = useMemo(
+    () => (queryId ? existingCharges.find((c) => c.id === queryId) ?? null : null),
+    [existingCharges, queryId],
+  );
+
+  const prefilledInspection = useMemo(
+    () =>
+      !editingCharge && queryInspectionItemId
+        ? inspectionItems.find((i) => i.inspectionItemId === queryInspectionItemId) ?? null
+        : null,
+    [editingCharge, inspectionItems, queryInspectionItemId],
+  );
+
+  const isEditing = Boolean(editingCharge);
+
+  const initialOptionKey = useMemo(() => {
+    if (editingCharge) {
+      const matchedBooking = bookingRoomOptions.find(
+        (o) =>
+          (editingCharge.bookingRef && o.bookingRef === editingCharge.bookingRef) ||
+          (editingCharge.roomId && o.roomId === editingCharge.roomId),
+      );
+      if (matchedBooking) return matchedBooking.key;
+    }
+    if (prefilledInspection) {
+      const matched = bookingRoomOptions.find(
+        (o) => o.roomId === prefilledInspection.roomId,
+      );
+      if (matched) return matched.key;
+    }
+    if (queryHotelId) {
+      const matchedHotel = bookingRoomOptions.find((o) => o.hotelId === queryHotelId);
+      if (matchedHotel) return matchedHotel.key;
+    }
+    return bookingRoomOptions[0]?.key ?? "";
+  }, [bookingRoomOptions, editingCharge, prefilledInspection, queryHotelId]);
+
+  const [selectedKey, setSelectedKey] = useState(initialOptionKey);
+  const [folioStatus, setFolioStatus] = useState<string>(
+    editingCharge?.folioStatus ?? "Posted to Folio",
+  );
+  const [lineItems, setLineItems] = useState<DraftLineItem[]>(() => {
+    if (editingCharge) {
+      return [
+        {
+          chargeCategory: editingCharge.chargeCategory,
+          quantity: editingCharge.quantity,
+          unitRate: editingCharge.unitRate,
+          gstRate: editingCharge.gstRate,
+          amount: editingCharge.amount,
+          description: editingCharge.description,
+          inspectionItemId: editingCharge.inspectionItemId,
+        },
+      ];
+    }
+    if (prefilledInspection) {
+      const qty = prefilledInspection.quantity;
+      const rate = prefilledInspection.unitRate;
+      const descParts = [
+        `${prefilledInspection.itemName} (${prefilledInspection.conditionStatus})`,
+        prefilledInspection.remarks,
+      ].filter(Boolean);
+      return [
+        {
+          chargeCategory: "Damage / Missing Item",
+          quantity: qty,
+          unitRate: rate,
+          gstRate: 0,
+          amount: computeTotal(qty, rate, 0),
+          description: descParts.join(" — "),
+          inspectionItemId: prefilledInspection.inspectionItemId,
+        },
+      ];
+    }
+    return [
+      {
+        chargeCategory: CHARGE_CATEGORIES[0],
+        quantity: 1,
+        unitRate: 0,
+        gstRate: 18,
+        amount: 0,
+        description: "",
+        inspectionItemId: null,
+      },
+    ];
+  });
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const selectedBookingRoom = useMemo(
+    () => bookingRoomOptions.find((o) => o.key === selectedKey) ?? null,
+    [bookingRoomOptions, selectedKey],
+  );
+
+  const grandTotal = useMemo(
+    () => lineItems.reduce((sum, item) => sum + (Number.isFinite(item.amount) ? item.amount : 0), 0),
+    [lineItems],
+  );
+
+  function updateLineItem(idx: number, patch: Partial<DraftLineItem>, recalc = false) {
+    setLineItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const next = { ...item, ...patch };
+        if (recalc) {
+          next.amount = computeTotal(next.quantity, next.unitRate, next.gstRate);
+        }
+        return next;
+      }),
+    );
+  }
+
+  function addLineItem() {
+    setLineItems((prev) => [
+      ...prev,
+      {
+        chargeCategory: CHARGE_CATEGORIES[0],
+        quantity: 1,
+        unitRate: 0,
+        gstRate: 18,
+        amount: 0,
+        description: "",
+        inspectionItemId: null,
+      },
+    ]);
+  }
+
+  function removeLineItem(idx: number) {
+    setLineItems((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
+  }
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    if (!selectedBookingRoom) {
+      setError("Select a booking or room.");
+      return;
+    }
+
+    for (let i = 0; i < lineItems.length; i += 1) {
+      if (!lineItems[i].description.trim()) {
+        setError(`Description is required for charge #${i + 1}.`);
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      if (isEditing && editingCharge) {
+        const item = lineItems[0];
+        const response = await fetch(`/api/misc-charges/${encodeURIComponent(editingCharge.id)}`, {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hotelId: selectedBookingRoom.hotelId,
+            roomId: selectedBookingRoom.roomId,
+            roomNumber: selectedBookingRoom.roomNumber,
+            bookingRef: selectedBookingRoom.bookingRef,
+            guestName: selectedBookingRoom.guestName,
+            chargeCategory: item.chargeCategory,
+            description: item.description.trim(),
+            quantity: item.quantity,
+            unitRate: item.unitRate,
+            gstRate: item.gstRate,
+            amount: item.amount,
+            folioStatus,
+          }),
+        });
+        const body = (await response.json()) as {
+          ok?: boolean;
+          error?: { message?: string };
+        };
+        if (!response.ok || !body.ok) {
+          throw new Error(body.error?.message ?? "Failed to update charge.");
+        }
+      } else {
+        const response = await fetch("/api/misc-charges", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hotelId: selectedBookingRoom.hotelId,
+            roomId: selectedBookingRoom.roomId,
+            roomNumber: selectedBookingRoom.roomNumber,
+            bookingRef: selectedBookingRoom.bookingRef,
+            guestName: selectedBookingRoom.guestName,
+            items: lineItems.map((item) => ({
+              chargeCategory: item.chargeCategory,
+              description: item.description.trim(),
+              quantity: item.quantity,
+              unitRate: item.unitRate,
+              gstRate: item.gstRate,
+              amount: item.amount,
+              folioStatus,
+              inspectionItemId: item.inspectionItemId ?? null,
+            })),
+          }),
+        });
+        const body = (await response.json()) as {
+          ok?: boolean;
+          error?: { message?: string };
+        };
+        if (!response.ok || !body.ok) {
+          throw new Error(body.error?.message ?? "Failed to save charge.");
+        }
+      }
+
+      router.push("/dashboard/misc-charges");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save charge.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
+      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-3 border-b border-border bg-surface px-4 py-4 sm:-mx-6 sm:-mt-6 sm:px-6">
+        <Link
+          href="/dashboard/misc-charges"
+          className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-on-surface-muted hover:text-primary"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5" />
+          </svg>
+          <span>Back to Miscellaneous Charges</span>
+        </Link>
+
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
+              Add / Edit Miscellaneous Charge
+            </h1>
+            <p className="text-sm leading-5 text-on-surface-muted">
+              Post or adjust minibar, laundry, extra bed, airport pickup, or damage charges to a guest folio.
+            </p>
+          </div>
+
+          {isEditing && editingCharge ? (
+            <div className="inline-flex rounded-control border border-border bg-surface-muted p-1">
+              <span className="rounded-control bg-surface-card px-3 py-1.5 text-xs font-medium text-on-surface shadow-sm">
+                Edit: #{editingCharge.chargeCode}
+              </span>
+              <Link
+                href="/dashboard/add-edit-miscellaneous-charge"
+                className="rounded-control px-3 py-1.5 text-xs font-medium text-on-surface-muted hover:text-on-surface"
+              >
+                Post New Charge
+              </Link>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <form
+        id="misc-charge-form"
+        onSubmit={onSubmit}
+        className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+          <div>
+            <h2 className="text-[18px] leading-6 font-semibold tracking-[-0.2px] text-on-surface">
+              Charge Details
+            </h2>
+            <p className="mt-0.5 text-xs text-on-surface-muted">
+              Automatically linked to the guest&apos;s active room folio.
+            </p>
+          </div>
+          <span className="inline-flex items-center rounded-full bg-info-container px-3 py-1 text-xs font-medium text-on-info-container">
+            {folioStatus}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mc-booking-room" className="text-[13px] leading-[18px] font-medium text-on-surface">
+              Booking / Room *
+            </label>
+            <Select
+              id="mc-booking-room"
+              value={selectedKey}
+              onChange={(e) => setSelectedKey(e.target.value)}
+              wrapperClassName="relative flex w-full items-center"
+              className="w-full"
+            >
+              <option value="">Select booking or room</option>
+              {bookingRoomOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mc-folio-status" className="text-[13px] leading-[18px] font-medium text-on-surface">
+              Folio Status
+            </label>
+            <Select
+              id="mc-folio-status"
+              value={folioStatus}
+              onChange={(e) => setFolioStatus(e.target.value)}
+              wrapperClassName="relative flex w-full items-center"
+              className="w-full"
+            >
+              {FOLIO_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          {lineItems.map((item, idx) => (
+            <div
+              key={idx}
+              className="flex flex-col gap-4 rounded-control border border-border bg-surface/40 p-4"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-on-surface-muted">
+                  Charge Item #{idx + 1}
+                </span>
+                {!isEditing && lineItems.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => removeLineItem(idx)}
+                    className="text-xs font-medium text-error hover:underline"
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                <div className="flex flex-col gap-1.5 lg:col-span-2">
+                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    Charge Category
+                  </label>
+                  <Select
+                    value={item.chargeCategory}
+                    onChange={(e) =>
+                      updateLineItem(idx, { chargeCategory: e.target.value })
+                    }
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full"
+                  >
+                    {CHARGE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={item.quantity}
+                    onChange={(e) =>
+                      updateLineItem(
+                        idx,
+                        { quantity: Math.max(1, Number.parseInt(e.target.value || "1", 10)) },
+                        true,
+                      )
+                    }
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    Unit Rate (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={item.unitRate}
+                    onChange={(e) =>
+                      updateLineItem(
+                        idx,
+                        { unitRate: Math.max(0, Number.parseInt(e.target.value || "0", 10)) },
+                        true,
+                      )
+                    }
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={item.amount}
+                    onChange={(e) =>
+                      updateLineItem(idx, {
+                        amount: Math.max(0, Number.parseInt(e.target.value || "0", 10)),
+                      })
+                    }
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm font-medium text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    GST Slab
+                  </label>
+                  <Select
+                    value={String(item.gstRate)}
+                    onChange={(e) =>
+                      updateLineItem(
+                        idx,
+                        { gstRate: Number.parseInt(e.target.value, 10) },
+                        true,
+                      )
+                    }
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full"
+                  >
+                    {GST_SLABS.map((slab) => (
+                      <option key={slab.value} value={String(slab.value)}>
+                        {slab.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="flex flex-col gap-1.5 lg:col-span-2">
+                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    Description / Itemized Note *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={400}
+                    value={item.description}
+                    onChange={(e) =>
+                      updateLineItem(idx, { description: e.target.value })
+                    }
+                    placeholder="e.g. 2x Sparkling Water, 1x Cold Brew, 1x Cashew Tin"
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {!isEditing ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={addLineItem}
+                className="inline-flex h-9 items-center gap-1.5 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
+              >
+                <span>+ Add Another Charge</span>
+              </button>
+              <span className="text-sm font-semibold text-on-surface tabular-nums">
+                Total: ₹{grandTotal.toLocaleString("en-IN")}
+              </span>
+            </div>
+          ) : null}
+        </div>
+
+        {error ? (
+          <p role="alert" className="rounded-control bg-error-container px-3 py-2 text-xs text-on-error-container">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
+          <Link
+            href="/dashboard/misc-charges"
+            className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
+          >
+            Cancel
+          </Link>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-5 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M20 6 9 17l-5-5" />
+            </svg>
+            <span>{submitting ? "Saving..." : "Save Charge"}</span>
+          </button>
+        </div>
+      </form>
+    </main>
+  );
+}

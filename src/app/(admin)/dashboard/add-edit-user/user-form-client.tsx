@@ -213,7 +213,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
         hasFieldError = true;
       }
     }
-    if (hasFieldError) return;
+    if (hasFieldError || !selectedRole) return;
 
     const payload: {
       name: string;

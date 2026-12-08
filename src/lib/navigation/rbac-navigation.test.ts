@@ -46,9 +46,7 @@ describe("rbac-navigation", () => {
 
     expect(restricted.groups).toHaveLength(1);
     expect(restricted.groups[0]?.id).toBe("hotel-management");
-    expect(restricted.groups[0]?.items.map((i) => i.href)).toEqual([
-      "/dashboard/room-inventory",
-    ]);
+    expect(restricted.groups[0]?.items.map((i) => i.href)).toEqual(["/dashboard/room-inventory"]);
 
     // Branding hidden without branding.view
     expect(restricted.standalone).toHaveLength(0);
@@ -108,8 +106,11 @@ describe("rbac-navigation", () => {
     );
     expect(resolveActiveNavHref("/dashboard/add-edit-user")).toBe("/dashboard/all-users");
     expect(resolveActiveNavHref("/dashboard/users/create")).toBe("/dashboard/all-users");
-    expect(resolveActiveNavHref("/dashboard/users/user-123/edit")).toBe(
-      "/dashboard/all-users",
+    expect(resolveActiveNavHref("/dashboard/users/user-123/edit")).toBe("/dashboard/all-users");
+    expect(resolveActiveNavHref("/dashboard/record-payment")).toBe(
+      "/dashboard/payment-transactions",
     );
+    expect(resolveActiveNavHref("/dashboard/edit-invoice")).toBe("/dashboard/invoices");
+    expect(resolveActiveNavHref("/dashboard/generate-invoice")).toBe("/dashboard/invoices");
   });
 });

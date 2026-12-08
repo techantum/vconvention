@@ -18,6 +18,7 @@ import {
 } from "@/server/repositories/room-pricing-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { autoSyncHotelChannels } from "@/server/services/ota-channel-service";
 
 async function requireActiveAccess(userId: string): Promise<AccessContext> {
   const access = await loadAccessContext(userId);
@@ -145,6 +146,13 @@ export async function createAuthorizedRatePlan(userId: string, input: RatePlanPa
     },
   });
 
+  await autoSyncHotelChannels({
+    hotelId: created.hotelId,
+    triggerEvent: "rate_plan_created_auto_sync",
+    triggeredBy: userId,
+    includeRates: true,
+  });
+
   return created;
 }
 
@@ -219,6 +227,13 @@ export async function updateAuthorizedRatePlan(userId: string, id: string, input
     },
   });
 
+  await autoSyncHotelChannels({
+    hotelId: updated.hotelId,
+    triggerEvent: "rate_plan_updated_auto_sync",
+    triggeredBy: userId,
+    includeRates: true,
+  });
+
   return updated;
 }
 
@@ -255,6 +270,14 @@ export async function setAuthorizedRatePlanStatus(userId: string, id: string, st
       planName: updated.planName,
       status: updated.status,
     },
+  });
+
+  await autoSyncHotelChannels({
+    hotelId: updated.hotelId,
+    triggerEvent:
+      status === "active" ? "rate_plan_enabled_auto_sync" : "rate_plan_disabled_auto_sync",
+    triggeredBy: userId,
+    includeRates: true,
   });
 
   return updated;

@@ -817,6 +817,7 @@ export const otaReservations = pgTable(
     provider: text("provider").notNull().default("channex"),
     channelName: text("channel_name").notNull(),
     externalBookingId: text("external_booking_id").notNull(),
+    hotelBookingId: text("hotel_booking_id"),
     externalRevisionId: text("external_revision_id").notNull(),
     guestName: text("guest_name").notNull(),
     guestEmail: text("guest_email"),
@@ -852,6 +853,9 @@ export const otaReservations = pgTable(
       table.provider,
       table.externalBookingId,
     ),
+    uniqueIndex("ota_reservations_hotel_booking_id_unique")
+      .on(table.hotelId, table.hotelBookingId)
+      .where(sql`${table.hotelBookingId} is not null`),
     index("ota_reservations_hotel_dates_idx").on(
       table.hotelId,
       table.checkInDate,
@@ -860,3 +864,29 @@ export const otaReservations = pgTable(
     index("ota_reservations_status_idx").on(table.hotelId, table.bookingStatus),
   ],
 );
+
+export const miscellaneousCharges = pgTable("miscellaneous_charges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  chargeCode: text("charge_code").notNull(),
+  hotelId: uuid("hotel_id")
+    .notNull()
+    .references(() => hotels.id, { onDelete: "cascade" }),
+  roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
+  roomNumber: text("room_number").notNull(),
+  bookingRef: text("booking_ref"),
+  guestName: text("guest_name"),
+  inspectionItemId: uuid("inspection_item_id").references(
+    () => roomInspectionVerificationItems.id,
+    { onDelete: "set null" },
+  ),
+  chargeCategory: text("charge_category").notNull(),
+  description: text("description").notNull(),
+  quantity: integer("quantity").default(1).notNull(),
+  unitRate: integer("unit_rate").default(0).notNull(),
+  gstRate: integer("gst_rate").default(18).notNull(),
+  amount: integer("amount").default(0).notNull(),
+  folioStatus: text("folio_status").default("Unpaid").notNull(),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

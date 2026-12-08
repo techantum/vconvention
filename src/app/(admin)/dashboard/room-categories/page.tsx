@@ -585,7 +585,7 @@ export default function RoomCategoriesPage() {
 
   return (
     <div className="min-h-screen flex bg-surface overflow-x-clip">
-      
+
 
       {/* Fixed Left Sidebar (260px on desktop, slide-over drawer on mobile) */}
       <AdminSidebar activeHref="/dashboard/room-categories" mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
@@ -701,7 +701,7 @@ export default function RoomCategoriesPage() {
                 Room Categories
               </h1>
               <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                {`Configure room types, occupancy limits, bedding, and base tariffs for ${activePropertyName}.`}
+                Configure room types, occupancy limits, bedding, and base tariffs across all properties.
               </p>
             </div>
             <Link
@@ -793,11 +793,10 @@ export default function RoomCategoriesPage() {
                       ? "relative inline-flex items-center w-full sm:w-auto shrink-0"
                       : "relative inline-flex items-center w-full sm:w-auto min-w-0"
                   }
-                  className={`w-full sm:w-auto pl-3 pr-9 ${
-                    filter.key === "property"
+                  className={`w-full sm:w-auto pl-3 pr-9 ${filter.key === "property"
                       ? ""
                       : "sm:max-w-[165px] xl:max-w-[195px] truncate"
-                  }`}
+                    }`}
                   iconClassName="w-4 h-4 right-3"
                 >
                   {filter.options.map((opt) => (
@@ -851,11 +850,10 @@ export default function RoomCategoriesPage() {
                           </p>
                         </div>
                         <span
-                          className={`shrink-0 inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                            isActive
+                          className={`shrink-0 inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${isActive
                               ? "bg-success-container text-on-success-container"
                               : "bg-surface-muted text-on-surface-muted"
-                          }`}
+                            }`}
                         >
                           <span data-design-text-token="supporting-sm">{isActive ? "Active" : "Inactive"}</span>
                         </span>
@@ -897,11 +895,10 @@ export default function RoomCategoriesPage() {
                             data-action="toggle-status"
                             data-id={cat.id}
                             onClick={() => setConfirmTarget(cat)}
-                            className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${
-                              isActive
+                            className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${isActive
                                 ? "text-on-error-container hover:bg-error-container"
                                 : "text-on-success-container hover:bg-success-container"
-                            }`}
+                              }`}
                           >
                             {isActive ? "Disable" : "Enable"}
                           </button>
@@ -977,9 +974,8 @@ export default function RoomCategoriesPage() {
                 type="button"
                 disabled={isToggling}
                 onClick={handleConfirmToggle}
-                className={`inline-flex items-center justify-center h-10 px-gutter-lg rounded-control text-on-primary font-label text-label-md disabled:opacity-60 ${
-                  disablingTarget ? "bg-error hover:opacity-90" : "bg-primary hover:bg-primary-hover"
-                }`}
+                className={`inline-flex items-center justify-center h-10 px-gutter-lg rounded-control text-on-primary font-label text-label-md disabled:opacity-60 ${disablingTarget ? "bg-error hover:opacity-90" : "bg-primary hover:bg-primary-hover"
+                  }`}
               >
                 {disablingTarget ? "Disable" : "Enable"}
               </button>
@@ -993,11 +989,10 @@ export default function RoomCategoriesPage() {
         <div
           id="vc-preview-toast"
           role="status"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${
-            toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : "bg-success-container text-on-success-container border-success/30"
-          }`}
+            }`}
         >
           {toast.message}
         </div>

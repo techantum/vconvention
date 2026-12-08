@@ -122,6 +122,13 @@
       "when": 1796637400000,
       "tag": "0017_ota_channex_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796710800000,
+      "tag": "0018_ota_hotel_booking_id",
+      "breakpoints": true
     }
   ]
 }

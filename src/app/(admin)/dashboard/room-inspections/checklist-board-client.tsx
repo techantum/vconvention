@@ -15,6 +15,23 @@ const CONDITION_OPTIONS = [
   "Not Applicable",
 ] as const;
 
+function formatLastChecked(updatedAt: string, managerName: string | null): string {
+  const d = new Date(updatedAt);
+  let dateLabel = "—";
+  if (!Number.isNaN(d.getTime())) {
+    const now = new Date();
+    const isSameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    dateLabel = isSameDay
+      ? "Today"
+      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }
+  const staff = managerName?.trim();
+  return staff ? `${dateLabel} • ${staff}` : dateLabel;
+}
+
 function conditionBadgeClass(status: string): string {
   switch (status) {
     case "Verified":
@@ -98,6 +115,9 @@ export function ChecklistBoardClient({
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
   const [selectedHotelId, setSelectedHotelId] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -140,11 +160,26 @@ export function ChecklistBoardClient({
   const groupedInspections = useMemo(() => {
     const q = search.trim().toLowerCase();
     return inspections
-      .filter((insp) => selectedHotelId === "all" || insp.hotelId === selectedHotelId)
+      .filter((insp) => {
+        if (selectedHotelId !== "all" && insp.hotelId !== selectedHotelId) return false;
+        if (mode === "Asset" && (fromDate || toDate)) {
+          const d = new Date(insp.createdAt);
+          if (Number.isNaN(d.getTime())) return false;
+          const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          if (fromDate && dateKey < fromDate) return false;
+          if (toDate && dateKey > toDate) return false;
+        }
+        return true;
+      })
       .map((insp) => {
-        const items = insp.items.filter((item) =>
-          mode === "Asset" ? item.kind === "Asset" : item.kind !== "Asset",
-        );
+        const items = insp.items.filter((item) => {
+          const matchesKind = mode === "Asset" ? item.kind === "Asset" : item.kind !== "Asset";
+          if (!matchesKind) return false;
+          if (mode === "Asset" && statusFilter !== "all") {
+            return item.conditionStatus === statusFilter;
+          }
+          return true;
+        });
         return { inspection: insp, items };
       })
       .filter(({ inspection, items }) => {
@@ -157,7 +192,7 @@ export function ChecklistBoardClient({
           items.some((item) => item.itemName.toLowerCase().includes(q))
         );
       });
-  }, [inspections, selectedHotelId, search, mode]);
+  }, [inspections, selectedHotelId, statusFilter, fromDate, toDate, search, mode]);
 
   const totalPages = Math.max(1, Math.ceil(groupedInspections.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -257,21 +292,78 @@ export function ChecklistBoardClient({
             />
           </div>
 
-          <AlignedFilterSelect
-            ariaLabel="Filter by Hotel"
-            value={selectedHotelId}
-            onChange={(val) => {
-              setSelectedHotelId(val);
-              setPage(1);
-            }}
-          >
-            <option value="all">All Hotels</option>
-            {hotels.map((hotel) => (
-              <option key={hotel.id} value={hotel.id}>
-                {hotel.name} ({hotel.code})
-              </option>
-            ))}
-          </AlignedFilterSelect>
+          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+            <AlignedFilterSelect
+              ariaLabel="Filter by Hotel"
+              value={selectedHotelId}
+              onChange={(val) => {
+                setSelectedHotelId(val);
+                setPage(1);
+              }}
+            >
+              <option value="all">All Hotels</option>
+              {hotels.map((hotel) => (
+                <option key={hotel.id} value={hotel.id}>
+                  {hotel.name} ({hotel.code})
+                </option>
+              ))}
+            </AlignedFilterSelect>
+
+            {mode === "Asset" ? (
+              <>
+                <AlignedFilterSelect
+                  ariaLabel="Filter by Condition Status"
+                  value={statusFilter}
+                  widthClass="sm:w-44"
+                  onChange={(val) => {
+                    setStatusFilter(val);
+                    setPage(1);
+                  }}
+                >
+                  <option value="all">All Statuses</option>
+                  {CONDITION_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </AlignedFilterSelect>
+
+                <input
+                  type="date"
+                  aria-label="Filter from date"
+                  value={fromDate}
+                  onChange={(e) => {
+                    setFromDate(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-9 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
+                />
+                <input
+                  type="date"
+                  aria-label="Filter to date"
+                  value={toDate}
+                  onChange={(e) => {
+                    setToDate(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-9 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
+                />
+                {fromDate || toDate ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFromDate("");
+                      setToDate("");
+                      setPage(1);
+                    }}
+                    className="h-9 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+                  >
+                    Clear Dates
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex flex-col divide-y divide-border">
@@ -369,12 +461,20 @@ export function ChecklistBoardClient({
                             <th scope="col" className="px-6 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                               {mode === "Asset" ? "Asset Name" : "Amenity Name"}
                             </th>
-                            <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                              Expected Qty
-                            </th>
-                            <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                              Observed Qty
-                            </th>
+                            {mode === "Asset" ? (
+                              <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                Last Checked
+                              </th>
+                            ) : (
+                              <>
+                                <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                  Expected Qty
+                                </th>
+                                <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                  Observed Qty
+                                </th>
+                              </>
+                            )}
                             <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                               Status
                             </th>
@@ -403,34 +503,45 @@ export function ChecklistBoardClient({
                                   </span>
                                 </div>
                               </td>
-                              <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
-                                {item.expectedQuantity}
-                              </td>
-                              <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  disabled={busyKey === item.id}
-                                  aria-label={`Observed quantity for ${item.itemName}`}
-                                  value={item.observedQuantity}
-                                  onChange={(e) =>
-                                    void updateChecklistItems(
-                                      inspection,
-                                      [
-                                        {
-                                          id: item.id,
-                                          observedQuantity: Math.max(
-                                            0,
-                                            Number.parseInt(e.target.value || "0", 10),
-                                          ),
-                                        },
-                                      ],
-                                      item.id,
-                                    )
-                                  }
-                                  className="h-9 w-20 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none disabled:opacity-60"
-                                />
-                              </td>
+                              {mode === "Asset" ? (
+                                <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
+                                  {formatLastChecked(
+                                    inspection.updatedAt,
+                                    inspection.inspectedByName,
+                                  )}
+                                </td>
+                              ) : (
+                                <>
+                                  <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
+                                    {item.expectedQuantity}
+                                  </td>
+                                  <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      disabled={busyKey === item.id}
+                                      aria-label={`Observed quantity for ${item.itemName}`}
+                                      value={item.observedQuantity}
+                                      onChange={(e) =>
+                                        void updateChecklistItems(
+                                          inspection,
+                                          [
+                                            {
+                                              id: item.id,
+                                              observedQuantity: Math.max(
+                                                0,
+                                                Number.parseInt(e.target.value || "0", 10),
+                                              ),
+                                            },
+                                          ],
+                                          item.id,
+                                        )
+                                      }
+                                      className="h-9 w-20 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none disabled:opacity-60"
+                                    />
+                                  </td>
+                                </>
+                              )}
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <span
                                   className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${conditionBadgeClass(

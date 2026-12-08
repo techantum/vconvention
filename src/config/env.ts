@@ -22,6 +22,7 @@ const serverSchema = z.object({
   CHANNEX_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   CHANNEX_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   OTA_CREDENTIALS_ENCRYPTION_KEY: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+  OTA_AUTO_SYNC_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;
