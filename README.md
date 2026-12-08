@@ -166,6 +166,11 @@ The seed uses Better Auth's password hasher and internal account API. It does no
 
 Authorization is enforced in the hotel service. A Super Admin assignment with no hotel id can view every hotel. Any other assignment can view only its own hotel, and only when that role includes `hotels.view`.
 
+Non-production payment test APIs are available at `POST /api/test/payments`,
+`GET /api/test/payments/:paymentId`, and `POST /api/test/payments/:paymentId/refund`. They require
+authentication and hotel-scoped payment permissions and keep transient in-memory state; they never
+contact a payment provider.
+
 User and role management screens are available at `/dashboard/all-users` and `/dashboard/roles-permissions`. Only users with the corresponding global permission can load the management data. Staff invitations create a seven-day, one-use setup link; copy and share it with the invitee manually. Its token is carried in the URL fragment (not sent to the server in the page request), stored as a SHA-256 digest, and never written to audit logs. Pending invitations can be resent, which invalidates the previous link. Until an invitee sets a password, their account remains `invited` and cannot sign in or be activated by an administrator. Suspending an account revokes its active sessions. System roles cannot be edited, custom roles cannot be deactivated while assigned, and the final active Super Admin cannot be suspended or reassigned.
 
 ## Folder structure
@@ -188,6 +193,12 @@ public/images, public/icons
 ```
 
 Business rules stay in `src/server` and `src/lib`. User and access management uses the approved Stitch screens; other pages remain placeholders until their modules are implemented.
+
+## Payment documentation
+
+See [EDC and Payment Dashboard - End-to-End](/D:/vconvention/docs/EDC-PAYMENT-DASHBOARD-END-TO-END.md)
+for the current payment status, target architecture, required provider details, database plan,
+mock test API usage, API design, security requirements, and implementation stages.
 
 ## Google Stitch
 

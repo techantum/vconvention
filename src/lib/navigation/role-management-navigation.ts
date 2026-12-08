@@ -163,11 +163,11 @@ export const navigationGroups = [
         resource: "cash_collections",
       },
       { label: "Invoices", href: "/dashboard/invoices", resource: "invoices" },
-      {
-        label: "Outstanding Payments",
-        href: "/dashboard/outstanding-payments",
-        resource: "outstanding_payments",
-      },
+      // {
+      //   label: "Outstanding Payments",
+      //   href: "/dashboard/outstanding-payments",
+      //   resource: "outstanding_payments",
+      // },
     ],
   },
   {
