@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 type HotelOptionDto = {
   id: string;
@@ -172,12 +174,6 @@ function AddEditRatePlanInner({
   const [openDropdown, setOpenDropdown] = useState<"hotel" | "category" | "meal" | null>(null);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    dashboard: false,
-    "hotel-management": true,
-    reservations: false,
-    ota: false,
-  });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -598,176 +594,11 @@ function AddEditRatePlanInner({
   }
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-clip">
-      {mobileSidebarOpen ? (
-        <div
-          id="mobile-sidebar-backdrop"
-          onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-on-surface/40 lg:hidden"
-        />
-      ) : null}
-
-      {/* Fixed Left Sidebar (260px on desktop, drawer on mobile) */}
-      <aside
-        id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 w-[260px] shrink-0 bg-surface-card border-r border-border min-h-screen flex flex-col transform transition-transform duration-200 lg:static lg:translate-x-0 ${
-          mobileSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="h-16 px-gutter-xl flex items-center justify-between border-b border-border shrink-0">
-          <Link
-            href="/dashboard"
-            prefetch={false}
-            className="flex items-center gap-gutter-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
-            <span data-design-text-token="section-heading" className="font-section text-section-heading tracking-tight text-on-surface">
-              VCONVENTION
-            </span>
-          </Link>
-          <button
-            id="mobile-sidebar-close"
-            type="button"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileSidebarOpen(false)}
-            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <nav aria-label="Main Navigation" className="flex-1 overflow-y-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-xs">
-          <div className="nav-group" data-open={openGroups.dashboard ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, dashboard: !p.dashboard }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups.dashboard}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect width="7" height="9" x="3" y="3" rx="1" />
-                  <rect width="7" height="5" x="14" y="3" rx="1" />
-                  <rect width="7" height="9" x="14" y="12" rx="1" />
-                  <rect width="7" height="5" x="3" y="16" rx="1" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Dashboard</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups.dashboard ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups.dashboard ? "" : "hidden"}`}>
-              <Link href="/dashboard" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Overview Dashboard</span>
-              </Link>
-            </div>
-          </div>
-
-          <div className="nav-group" data-open={openGroups["hotel-management"] ? "true" : "false"}>
-            <button
-              type="button"
-              onClick={() => setOpenGroups((p) => ({ ...p, "hotel-management": !p["hotel-management"] }))}
-              className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted"
-              aria-expanded={openGroups["hotel-management"]}
-            >
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
-                  <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
-                  <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-                  <path d="M10 6h4" />
-                  <path d="M10 10h4" />
-                  <path d="M10 14h4" />
-                  <path d="M10 18h4" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Hotel Management</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {openGroups["hotel-management"] ? <path d="m6 9 6 6 6-6" /> : <path d="m9 18 6-6-6-6" />}
-              </svg>
-            </button>
-            <div className={`nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs ${openGroups["hotel-management"] ? "" : "hidden"}`}>
-              <Link href="/dashboard/hotels-organisations" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Hotels / Organisations</span>
-              </Link>
-              <Link href="/dashboard/room-categories" className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Categories</span>
-              </Link>
-              <Link href="/dashboard/room-pricing" className="flex items-center px-gutter-md py-gutter-sm rounded-control bg-primary-container text-primary">
-                <span data-design-text-token="label-md" className="font-label text-label-md whitespace-nowrap">Room Pricing</span>
-              </Link>
-              <Link href="/dashboard/room-inventory" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Inventory</span>
-              </Link>
-              <Link href="/dashboard/room-availability" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Availability</span>
-              </Link>
-              <Link href="/dashboard/room-assets-amenities" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Room Assets &amp; Amenities</span>
-              </Link>
-              <Link href="/dashboard/service-manager-assignments" prefetch={false} className="flex items-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface hover:bg-surface-muted">
-                <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm">Service Manager Assignments</span>
-              </Link>
-            </div>
-          </div>
-
-          {[
-            { label: "Reservations", icon: <><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /></> },
-            { label: "Channel Partners / OTA", icon: <><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></> },
-            { label: "Room Operations", icon: <><rect width="8" height="4" x="8" y="2" rx="1" ry="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="m9 14 2 2 4-4" /></> },
-            { label: "Payments & Billing", icon: <><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /></> },
-            { label: "Users & Access", icon: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></> },
-            { label: "Reports & Analytics", icon: <><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></> },
-          ].map((item) => (
-            <div key={item.label} className="nav-group" data-open="false">
-              <button type="button" className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
-                <span className="flex items-center gap-gutter-md">
-                  <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    {item.icon}
-                  </svg>
-                  <span data-design-text-token="label-md" className="font-label text-label-md">{item.label}</span>
-                </span>
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            </div>
-          ))}
-
-          <Link
-            href="/dashboard/branding"
-            prefetch={false}
-            className="w-full flex items-center gap-gutter-md px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
-          >
-            <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-              <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-              <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-              <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-              <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-            </svg>
-            <span data-design-text-token="label-md" className="font-label text-label-md">Branding</span>
-          </Link>
-
-          <div className="nav-group" data-open="false">
-            <button type="button" className="nav-group-toggle w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded-control text-on-surface hover:bg-surface-muted" aria-expanded="false">
-              <span className="flex items-center gap-gutter-md">
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Settings</span>
-              </span>
-              <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m9 18 6-6-6-6" />
-              </svg>
-            </button>
-          </div>
-        </nav>
-      </aside>
+      <AdminSidebar
+        activeHref="/dashboard/room-pricing"
+        mobileOpen={mobileSidebarOpen}
+        onMobileClose={() => setMobileSidebarOpen(false)}
+      />
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -871,26 +702,35 @@ function AddEditRatePlanInner({
               </div>
               <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
                 {isEditMode ? (
-                  <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-                    <button
-                      id="mode-edit-tab"
-                      type="button"
-                      onClick={() => loadWorkspaceAndPlan(editingId || queryId || "", true)}
-                      className={ACTIVE_TAB_CLASS}
-                    >
-                      <span data-design-text-token="label-md">
-                        {editingLabel ? `Edit: ${editingLabel}` : "Edit Rate Plan"}
-                      </span>
-                    </button>
-                    <button
-                      id="mode-add-tab"
-                      type="button"
-                      onClick={applyAddMode}
-                      className={INACTIVE_TAB_CLASS}
-                    >
-                      <span data-design-text-token="label-md">New Rate Rule</span>
-                    </button>
-                  </div>
+                  <PermissionGate
+                    permission={[
+                      "hotels.update",
+                      "room_pricing.update",
+                      "room_categories.update",
+                    ]}
+                    hotelId={form.hotelId}
+                  >
+                    <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                      <button
+                        id="mode-edit-tab"
+                        type="button"
+                        onClick={() => loadWorkspaceAndPlan(editingId || queryId || "", true)}
+                        className={ACTIVE_TAB_CLASS}
+                      >
+                        <span data-design-text-token="label-md">
+                          {editingLabel ? `Edit: ${editingLabel}` : "Edit Rate Plan"}
+                        </span>
+                      </button>
+                      <button
+                        id="mode-add-tab"
+                        type="button"
+                        onClick={applyAddMode}
+                        className={INACTIVE_TAB_CLASS}
+                      >
+                        <span data-design-text-token="label-md">New Rate Rule</span>
+                      </button>
+                    </div>
+                  </PermissionGate>
                 ) : null}
                 <Link
                   href="/dashboard/room-pricing"
@@ -898,17 +738,26 @@ function AddEditRatePlanInner({
                 >
                   <span data-design-text-token="label-md">Cancel</span>
                 </Link>
-                <button
-                  type="submit"
-                  form="rate-plan-form"
-                  disabled={isSaving}
-                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
+                <PermissionGate
+                  permission={
+                    isEditMode
+                      ? ["hotels.update", "room_pricing.update", "room_categories.update"]
+                      : ["hotels.update", "room_pricing.create", "room_categories.create"]
+                  }
+                  hotelId={form.hotelId}
                 >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
-                </button>
+                  <button
+                    type="submit"
+                    form="rate-plan-form"
+                    disabled={isSaving}
+                    className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                    <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
+                  </button>
+                </PermissionGate>
               </div>
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
@@ -927,17 +776,26 @@ function AddEditRatePlanInner({
                 >
                   <span data-design-text-token="label-md">Cancel</span>
                 </Link>
-                <button
-                  type="submit"
-                  form="rate-plan-form"
-                  disabled={isSaving}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap disabled:opacity-50"
+                <PermissionGate
+                  permission={
+                    isEditMode
+                      ? ["hotels.update", "room_pricing.update", "room_categories.update"]
+                      : ["hotels.update", "room_pricing.create", "room_categories.create"]
+                  }
+                  hotelId={form.hotelId}
                 >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
-                </button>
+                  <button
+                    type="submit"
+                    form="rate-plan-form"
+                    disabled={isSaving}
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap disabled:opacity-50"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                    <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
+                  </button>
+                </PermissionGate>
               </div>
             </div>
           </div>

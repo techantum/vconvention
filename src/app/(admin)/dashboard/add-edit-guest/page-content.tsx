@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 export function AddEditGuestContent() {
   return (
@@ -31,18 +32,22 @@ export function AddEditGuestContent() {
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
             <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-              <button
-                type="button"
-                className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-              >
-                <span data-design-text-token="label-md">{"Edit: Rohan Deshmukh"}</span>
-              </button>
-              <button
-                type="button"
-                className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-              >
-                <span data-design-text-token="label-md">{"Add Guest"}</span>
-              </button>
+              <PermissionGate permission="guest_management.update">
+                <button
+                  type="button"
+                  className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                >
+                  <span data-design-text-token="label-md">{"Edit: Rohan Deshmukh"}</span>
+                </button>
+              </PermissionGate>
+              <PermissionGate permission="guest_management.create">
+                <button
+                  type="button"
+                  className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                >
+                  <span data-design-text-token="label-md">{"Add Guest"}</span>
+                </button>
+              </PermissionGate>
             </div>
             <Link
               href="/dashboard/guest-management"
@@ -50,15 +55,17 @@ export function AddEditGuestContent() {
             >
               <span data-design-text-token="label-md">{"Cancel"}</span>
             </Link>
-            <button
-              type="submit"
-              form="guest-form"
-              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
-            >
-              {" "}
-              <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
-              <span data-design-text-token="label-md">{"Save Guest"}</span>{" "}
-            </button>
+            <PermissionGate permission="guest_management.update">
+              <button
+                type="submit"
+                form="guest-form"
+                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+              >
+                {" "}
+                <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
+                <span data-design-text-token="label-md">{"Save Guest"}</span>{" "}
+              </button>
+            </PermissionGate>
           </div>
         </div>
       </div>
@@ -224,14 +231,16 @@ export function AddEditGuestContent() {
           >
             <span data-design-text-token="label-md">{"Cancel"}</span>
           </Link>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
-          >
-            {" "}
-            <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
-            <span data-design-text-token="label-md">{"Save Guest"}</span>{" "}
-          </button>
+          <PermissionGate permission="guest_management.update">
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+            >
+              {" "}
+              <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
+              <span data-design-text-token="label-md">{"Save Guest"}</span>{" "}
+            </button>
+          </PermissionGate>
         </footer>
       </form>
     </main>

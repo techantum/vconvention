@@ -63,8 +63,6 @@ export default async function RolesPermissionsPage({ searchParams }: RolesPermis
         initialRole={selectedRole ?? null}
         loadError={loadError}
         permissions={permissions}
-        roleOptions={roles}
-        editorHref="/dashboard/roles-permissions"
         backHref="/dashboard/roles-permissions?view=list"
       />
     </RoleManagementShell>

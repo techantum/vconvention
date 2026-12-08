@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type AddEditServiceAssignmentClientProps = {
@@ -351,19 +352,24 @@ export function AddEditServiceAssignmentClient({
                 </p>
               </div>
               <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
-                <button
-                  type="button"
-                  aria-pressed={!isNew}
-                  onClick={() => selectAssignmentMode(false)}
-                  disabled={!savedAssignment}
-                  className={`px-gutter-md py-1.5 rounded-control font-label text-label-md ${
-                    !isNew
-                      ? "bg-surface-card text-on-surface border border-border shadow-sm"
-                      : "text-on-surface-muted hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-50"
-                  }`}
+                <PermissionGate
+                  permission="service_manager_assignments.update"
+                  hotelId={form.hotelId}
                 >
-                  <span>{`Edit: ${savedAssignment?.managerName ?? "Assignment"}`}</span>
-                </button>
+                  <button
+                    type="button"
+                    aria-pressed={!isNew}
+                    onClick={() => selectAssignmentMode(false)}
+                    disabled={!savedAssignment}
+                    className={`px-gutter-md py-1.5 rounded-control font-label text-label-md ${
+                      !isNew
+                        ? "bg-surface-card text-on-surface border border-border shadow-sm"
+                        : "text-on-surface-muted hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-50"
+                    }`}
+                  >
+                    <span>{`Edit: ${savedAssignment?.managerName ?? "Assignment"}`}</span>
+                  </button>
+                </PermissionGate>
                 <button
                   type="button"
                   aria-pressed={isNew}
@@ -572,29 +578,38 @@ export function AddEditServiceAssignmentClient({
               >
                 Cancel
               </Link>
-              <button
-                type="submit"
-                disabled={
-                  isSaving ||
-                  assignmentLoading ||
-                  (Boolean(assignmentError) && !isNew) ||
-                  organizationsLoading ||
-                  organizations.length === 0
+              <PermissionGate
+                permission={
+                  isNew
+                    ? "service_manager_assignments.create"
+                    : "service_manager_assignments.update"
                 }
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                hotelId={form.hotelId}
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="w-4 h-4"
-                  aria-hidden="true"
+                <button
+                  type="submit"
+                  disabled={
+                    isSaving ||
+                    assignmentLoading ||
+                    (Boolean(assignmentError) && !isNew) ||
+                    organizationsLoading ||
+                    organizations.length === 0
+                  }
+                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
                 >
-                  <path d="m20 6-11 11-5-5" />
-                </svg>
-                {isSaving ? "Saving..." : "Save Assignment"}
-              </button>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="w-4 h-4"
+                    aria-hidden="true"
+                  >
+                    <path d="m20 6-11 11-5-5" />
+                  </svg>
+                  {isSaving ? "Saving..." : "Save Assignment"}
+                </button>
+              </PermissionGate>
             </footer>
           </form>
         </main>

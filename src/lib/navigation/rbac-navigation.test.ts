@@ -7,11 +7,10 @@ import {
 } from "./rbac-navigation";
 
 describe("rbac-navigation", () => {
-  it("grants full sidebar access to globalAccess / super_admin users", () => {
+  it("grants full sidebar access only to Super Admin users", () => {
     const result = filterAllNavigationByAccess({
-      globalAccess: true,
+      isSuperAdmin: true,
       permissions: [],
-      roleKeys: ["super_admin"],
     });
     expect(result.groups.length).toBeGreaterThanOrEqual(8);
     expect(result.standalone).toHaveLength(1);
@@ -20,26 +19,35 @@ describe("rbac-navigation", () => {
     );
     expect(
       getAllowedHrefSet({
-        globalAccess: true,
+        isSuperAdmin: true,
         permissions: [],
-        roleKeys: ["super_admin"],
       }),
     ).toBeNull();
   });
 
-  it("filters sidebar groups, items, standalone Branding, and Settings by .view permissions", () => {
+  it("keeps global roles limited to their assigned permissions", () => {
+    const access = {
+      isSuperAdmin: false,
+      permissions: ["room_categories.view"],
+    };
+
+    const result = filterAllNavigationByAccess(access);
+    expect(result.groups.flatMap((group) => group.items.map((item) => item.href))).toEqual([
+      "/dashboard/room-categories",
+    ]);
+    expect(getAllowedHrefSet(access)).toEqual(new Set(["/dashboard/room-categories"]));
+  });
+
+  it("keeps legacy inventory and availability permissions scoped to their matching modules", () => {
     const restricted = filterAllNavigationByAccess({
-      globalAccess: false,
+      isSuperAdmin: false,
       permissions: ["rooms.view", "dropdown_settings.view"],
-      roleKeys: ["front_desk"],
     });
 
-    // Only Hotel Management (Room Inventory + Room Availability via legacy rooms.view alias) should appear
     expect(restricted.groups).toHaveLength(1);
     expect(restricted.groups[0]?.id).toBe("hotel-management");
     expect(restricted.groups[0]?.items.map((i) => i.href)).toEqual([
       "/dashboard/room-inventory",
-      "/dashboard/room-availability",
     ]);
 
     // Branding hidden without branding.view
@@ -52,17 +60,37 @@ describe("rbac-navigation", () => {
 
     expect(
       canViewNavResource("users", {
-        globalAccess: false,
+        isSuperAdmin: false,
         permissions: ["rooms.view"],
       }),
     ).toBe(false);
   });
 
+  it("shows Room Availability only for its own permission or legacy room-block permission", () => {
+    expect(
+      canViewNavResource("room_availability", {
+        isSuperAdmin: false,
+        permissions: ["rooms.view"],
+      }),
+    ).toBe(false);
+    expect(
+      canViewNavResource("room_availability", {
+        isSuperAdmin: false,
+        permissions: ["room_blocks.view"],
+      }),
+    ).toBe(true);
+    expect(
+      canViewNavResource("room_availability", {
+        isSuperAdmin: false,
+        permissions: ["room_availability.view"],
+      }),
+    ).toBe(true);
+  });
+
   it("hides all groups when user has no view permissions", () => {
     const none = filterAllNavigationByAccess({
-      globalAccess: false,
+      isSuperAdmin: false,
       permissions: [],
-      roleKeys: ["guest"],
     });
     expect(none.groups).toHaveLength(0);
     expect(none.standalone).toHaveLength(0);
@@ -79,5 +107,9 @@ describe("rbac-navigation", () => {
       "/dashboard/room-categories",
     );
     expect(resolveActiveNavHref("/dashboard/add-edit-user")).toBe("/dashboard/all-users");
+    expect(resolveActiveNavHref("/dashboard/users/create")).toBe("/dashboard/all-users");
+    expect(resolveActiveNavHref("/dashboard/users/user-123/edit")).toBe(
+      "/dashboard/all-users",
+    );
   });
 });

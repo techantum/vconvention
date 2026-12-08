@@ -5,10 +5,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Pagination } from "@/components/ui/pagination";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type ServiceAssignment = {
   id: string;
+  hotelId: string;
   hotelName: string;
   managerName: string;
   role: string;
@@ -291,22 +293,24 @@ export function ServiceManagerAssignmentsClient({
                 room categories.
               </p>
             </div>
-            <Link
-              href="/dashboard/add-edit-service-assignment?mode=add"
-              className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="w-4 h-4"
-                aria-hidden="true"
+            <PermissionGate permission="service_manager_assignments.create">
+              <Link
+                href="/dashboard/add-edit-service-assignment?mode=add"
+                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
               >
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M22 11h-6" />
-              </svg>
-              <span className="font-label text-label-md">Assign Manager</span>
-            </Link>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="w-4 h-4"
+                  aria-hidden="true"
+                >
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M22 11h-6" />
+                </svg>
+                <span className="font-label text-label-md">Assign Manager</span>
+              </Link>
+            </PermissionGate>
           </div>
 
           <section
@@ -459,24 +463,31 @@ export function ServiceManagerAssignmentsClient({
                       </td>
                       <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-gutter-xs">
-                          <Link
-                            href={`/dashboard/add-edit-service-assignment?id=${encodeURIComponent(assignment.id)}`}
-                            className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                          <PermissionGate
+                            permission="service_manager_assignments.update"
+                            hotelId={assignment.hotelId}
                           >
-                            Edit
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => void toggleDuty(assignment)}
-                            disabled={pendingDutyIds.has(assignment.id)}
-                            className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
-                          >
-                            {pendingDutyIds.has(assignment.id)
-                              ? "Saving..."
-                              : assignment.onDuty
-                                ? "Disable"
-                                : "Enable"}
-                          </button>
+                            <>
+                              <Link
+                                href={`/dashboard/add-edit-service-assignment?id=${encodeURIComponent(assignment.id)}`}
+                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                              >
+                                Edit
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => void toggleDuty(assignment)}
+                                disabled={pendingDutyIds.has(assignment.id)}
+                                className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
+                              >
+                                {pendingDutyIds.has(assignment.id)
+                                  ? "Saving..."
+                                  : assignment.onDuty
+                                    ? "Disable"
+                                    : "Enable"}
+                              </button>
+                            </>
+                          </PermissionGate>
                         </div>
                       </td>
                     </tr>
