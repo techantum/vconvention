@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Select } from "@/components/ui/select";
 
 type RoomCategoryDto = {
   id: string;
@@ -19,6 +20,7 @@ type RoomCategoryDto = {
   maxChildren: number;
   totalRooms: number;
   amenitiesCount: number;
+  assetsCount?: number;
   status: "active" | "inactive";
   createdAt: string;
   updatedAt: string;
@@ -340,7 +342,6 @@ export default function RoomCategoriesPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPrice, setFilterPrice] = useState("all");
-  const [openDropdown, setOpenDropdown] = useState<"property" | "cat" | "status" | "price" | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<RoomCategoryDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
@@ -481,6 +482,11 @@ export default function RoomCategoriesPage() {
     }
     return defaultPropertyId;
   }, [filterProperty, propertyOptions, defaultPropertyId]);
+
+  const activePropertyName = useMemo(() => {
+    const match = propertyOptions.find((hotel) => hotel.id === activePropertyId);
+    return match?.name ?? "V Convention";
+  }, [propertyOptions, activePropertyId]);
 
   const propertyCategories = useMemo(() => {
     return categories.filter((cat) => !activePropertyId || cat.hotelId === activePropertyId);
@@ -695,7 +701,7 @@ export default function RoomCategoriesPage() {
                 Room Categories
               </h1>
               <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                Configure room types, occupancy limits, bedding, and base tariffs for V Convention.
+                {`Configure room types, occupancy limits, bedding, and base tariffs for ${activePropertyName}.`}
               </p>
             </div>
             <Link
@@ -776,46 +782,30 @@ export default function RoomCategoriesPage() {
                   ],
                 },
               ].map((filter) => (
-                <div
+                <Select
                   key={filter.id}
-                  className={
+                  id={filter.id}
+                  aria-label={filter.ariaLabel}
+                  value={filter.value}
+                  onChange={(e) => filter.onValueChange(e.target.value)}
+                  wrapperClassName={
                     filter.key === "property"
                       ? "relative inline-flex items-center w-full sm:w-auto shrink-0"
                       : "relative inline-flex items-center w-full sm:w-auto min-w-0"
                   }
+                  className={`w-full sm:w-auto pl-3 pr-9 ${
+                    filter.key === "property"
+                      ? ""
+                      : "sm:max-w-[165px] xl:max-w-[195px] truncate"
+                  }`}
+                  iconClassName="w-4 h-4 right-3"
                 >
-                  <select
-                    id={filter.id}
-                    aria-label={filter.ariaLabel}
-                    aria-expanded={openDropdown === filter.key}
-                    value={filter.value}
-                    onMouseDown={() => setOpenDropdown((p) => (p === filter.key ? null : filter.key))}
-                    onKeyDown={(e) => {
-                      if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown(filter.key);
-                      else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                    }}
-                    onChange={(e) => {
-                      setOpenDropdown(null);
-                      filter.onValueChange(e.target.value);
-                    }}
-                    onBlur={() => setOpenDropdown(null)}
-                    style={{ backgroundImage: "none" }}
-                    className={`appearance-none w-full sm:w-auto ${
-                      filter.key === "property"
-                        ? ""
-                        : "sm:max-w-[155px] xl:max-w-[190px] truncate "
-                    }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
-                  >
-                    {filter.options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === filter.key ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </div>
+                  {filter.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
               ))}
             </div>
 
@@ -895,7 +885,7 @@ export default function RoomCategoriesPage() {
 
                     <footer className="flex flex-col sm:flex-row sm:items-center justify-between pt-gutter-md border-t border-border gap-gutter-sm">
                       <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
-                        {cat.amenitiesCount ?? 0} Amenities linked
+                        {`${cat.amenitiesCount ?? 0} Amenities • ${cat.assetsCount ?? 0} Assets linked`}
                       </span>
                       <PermissionGate
                         permission={["hotels.update", "room_categories.update"]}

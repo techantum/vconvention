@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { hotels, roomCategories } from "@/lib/db/domain-schema";
+import { hotels, roomAssetsAmenities, roomCategories, rooms } from "@/lib/db/domain-schema";
 
 export type RoomCategoryRecord = {
   id: string;
@@ -15,6 +15,7 @@ export type RoomCategoryRecord = {
   maxChildren: number;
   totalRooms: number;
   amenitiesCount: number;
+  assetsCount: number;
   status: "active" | "inactive";
   createdAt: string;
   updatedAt: string;
@@ -38,7 +39,10 @@ type SelectedRow = {
   updatedAt: Date;
 };
 
-function mapRoomCategoryRow(row: SelectedRow): RoomCategoryRecord {
+function mapRoomCategoryRow(
+  row: SelectedRow,
+  counts?: { amenitiesCount: number; assetsCount: number; totalRooms: number },
+): RoomCategoryRecord {
   return {
     id: row.id,
     hotelId: row.hotelId,
@@ -50,12 +54,91 @@ function mapRoomCategoryRow(row: SelectedRow): RoomCategoryRecord {
     baseRate: Number(row.baseRate),
     maxAdults: row.maxAdults,
     maxChildren: row.maxChildren,
-    totalRooms: row.totalRooms,
-    amenitiesCount: row.amenitiesCount,
+    totalRooms: counts ? counts.totalRooms : row.totalRooms,
+    amenitiesCount: counts ? counts.amenitiesCount : row.amenitiesCount,
+    assetsCount: counts ? counts.assetsCount : 0,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+async function computeChecklistCountsByCategory(
+  rows: Array<{ id: string; hotelId: string; name: string }>,
+): Promise<Map<string, { amenitiesCount: number; assetsCount: number; totalRooms: number }>> {
+  const countsMap = new Map<
+    string,
+    { amenitiesCount: number; assetsCount: number; totalRooms: number }
+  >();
+  if (rows.length === 0) return countsMap;
+
+  const categoryIds = rows.map((r) => r.id);
+  const hotelIds = Array.from(new Set(rows.map((r) => r.hotelId)));
+
+  const [items, inventoryRooms] = await Promise.all([
+    db
+      .select({
+        hotelId: roomAssetsAmenities.hotelId,
+        kind: roomAssetsAmenities.kind,
+        roomCategories: roomAssetsAmenities.roomCategories,
+      })
+      .from(roomAssetsAmenities)
+      .where(eq(roomAssetsAmenities.isActive, true)),
+    db
+      .select({
+        hotelId: rooms.hotelId,
+        categoryId: rooms.categoryId,
+      })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.isActive, true),
+          inArray(rooms.hotelId, hotelIds),
+          inArray(rooms.categoryId, categoryIds),
+        ),
+      ),
+  ]);
+
+  const roomCountByPair = new Map<string, number>();
+  for (const r of inventoryRooms) {
+    const key = `${r.hotelId}::${r.categoryId}`;
+    roomCountByPair.set(key, (roomCountByPair.get(key) ?? 0) + 1);
+  }
+
+  for (const row of rows) {
+    const targetName = row.name.trim().toLowerCase();
+    const targetId = row.id.toLowerCase();
+    let amenitiesCount = 0;
+    let assetsCount = 0;
+
+    for (const item of items) {
+      if (item.hotelId && item.hotelId !== row.hotelId) continue;
+      const linkedCats = Array.isArray(item.roomCategories) ? item.roomCategories : [];
+      const matchesCategory = linkedCats.some((catLabel) => {
+        const normalized = String(catLabel ?? "").trim().toLowerCase();
+        return (
+          normalized === targetName ||
+          normalized === targetId ||
+          normalized === "all categories"
+        );
+      });
+      if (!matchesCategory) continue;
+
+      if (String(item.kind ?? "").trim().toLowerCase() === "asset") {
+        assetsCount += 1;
+      } else {
+        amenitiesCount += 1;
+      }
+    }
+
+    countsMap.set(row.id, {
+      amenitiesCount,
+      assetsCount,
+      totalRooms: roomCountByPair.get(`${row.hotelId}::${row.id}`) ?? 0,
+    });
+  }
+
+  return countsMap;
 }
 
 const roomCategorySelection = {
@@ -93,7 +176,8 @@ export async function listRoomCategories(filter: {
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(roomCategories.createdAt), asc(roomCategories.name));
 
-  return rows.map(mapRoomCategoryRow);
+  const countsMap = await computeChecklistCountsByCategory(rows);
+  return rows.map((row) => mapRoomCategoryRow(row, countsMap.get(row.id)));
 }
 
 export async function findRoomCategoryById(id: string): Promise<RoomCategoryRecord | null> {
@@ -104,7 +188,9 @@ export async function findRoomCategoryById(id: string): Promise<RoomCategoryReco
     .where(eq(roomCategories.id, id))
     .limit(1);
 
-  return row ? mapRoomCategoryRow(row) : null;
+  if (!row) return null;
+  const countsMap = await computeChecklistCountsByCategory([row]);
+  return mapRoomCategoryRow(row, countsMap.get(row.id));
 }
 
 export async function findRoomCategoryByHotelAndCode(
@@ -183,7 +269,8 @@ export async function insertRoomCategory(
     .returning(returningColumns);
 
   if (!created) throw new Error("Room category could not be loaded after creation.");
-  return mapRoomCategoryRow({ ...created, hotelName });
+  const countsMap = await computeChecklistCountsByCategory([created]);
+  return mapRoomCategoryRow({ ...created, hotelName }, countsMap.get(created.id));
 }
 
 export async function updateRoomCategoryById(
@@ -218,7 +305,9 @@ export async function updateRoomCategoryById(
     .where(eq(roomCategories.id, id))
     .returning(returningColumns);
 
-  return updated ? mapRoomCategoryRow({ ...updated, hotelName }) : null;
+  if (!updated) return null;
+  const countsMap = await computeChecklistCountsByCategory([updated]);
+  return mapRoomCategoryRow({ ...updated, hotelName }, countsMap.get(updated.id));
 }
 
 export async function updateRoomCategoryStatusById(
@@ -235,5 +324,7 @@ export async function updateRoomCategoryStatusById(
     .where(eq(roomCategories.id, id))
     .returning(returningColumns);
 
-  return updated ? mapRoomCategoryRow({ ...updated, hotelName }) : null;
+  if (!updated) return null;
+  const countsMap = await computeChecklistCountsByCategory([updated]);
+  return mapRoomCategoryRow({ ...updated, hotelName }, countsMap.get(updated.id));
 }

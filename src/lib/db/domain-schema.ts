@@ -296,7 +296,7 @@ export const roomRatePlans = pgTable(
     check("room_rate_plans_weekend_non_negative", sql`${table.weekendRate} >= 0`),
     check("room_rate_plans_corporate_non_negative", sql`${table.corporateRate} >= 0`),
     check("room_rate_plans_extra_non_negative", sql`${table.extraAdultCharge} >= 0`),
-    check("room_rate_plans_meal_plan_valid", sql`${table.defaultMealPlan} IN ('cp', 'ep', 'map')`),
+    check("room_rate_plans_meal_plan_valid", sql`char_length(trim(${table.defaultMealPlan})) > 0`),
     check("room_rate_plans_dates_valid", sql`${table.effectiveUntil} >= ${table.effectiveFrom}`),
   ],
 );
