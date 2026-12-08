@@ -663,6 +663,39 @@ export const roomInspectionVerificationItems = pgTable(
   ],
 );
 
+export const miscellaneousCharges = pgTable(
+  "miscellaneous_charges",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    chargeCode: text("charge_code").notNull(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
+    roomNumber: text("room_number").notNull(),
+    bookingRef: text("booking_ref"),
+    guestName: text("guest_name"),
+    inspectionItemId: uuid("inspection_item_id").references(
+      () => roomInspectionVerificationItems.id,
+      { onDelete: "set null" },
+    ),
+    chargeCategory: text("charge_category").notNull(),
+    description: text("description").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    unitRate: integer("unit_rate").notNull().default(0),
+    gstRate: integer("gst_rate").notNull().default(18),
+    amount: integer("amount").notNull().default(0),
+    folioStatus: text("folio_status").notNull().default("Unpaid"),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("miscellaneous_charges_hotel_status_idx").on(table.hotelId, table.folioStatus),
+    index("miscellaneous_charges_booking_idx").on(table.bookingRef),
+  ],
+);
+
 // ============================================================================
 // MODULE M13 – Channel Partners / OTA Connections, Room & Rate Mapping,
 // and Inbound OTA Reservations (Channex-first, provider-agnostic)

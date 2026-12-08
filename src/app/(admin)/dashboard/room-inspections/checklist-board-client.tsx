@@ -15,6 +15,23 @@ const CONDITION_OPTIONS = [
   "Not Applicable",
 ] as const;
 
+function formatLastChecked(updatedAt: string, managerName: string | null): string {
+  const d = new Date(updatedAt);
+  let dateLabel = "—";
+  if (!Number.isNaN(d.getTime())) {
+    const now = new Date();
+    const isSameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    dateLabel = isSameDay
+      ? "Today"
+      : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }
+  const staff = managerName?.trim();
+  return staff ? `${dateLabel} • ${staff}` : dateLabel;
+}
+
 function conditionBadgeClass(status: string): string {
   switch (status) {
     case "Verified":
@@ -369,12 +386,20 @@ export function ChecklistBoardClient({
                             <th scope="col" className="px-6 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                               {mode === "Asset" ? "Asset Name" : "Amenity Name"}
                             </th>
-                            <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                              Expected Qty
-                            </th>
-                            <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                              Observed Qty
-                            </th>
+                            {mode === "Asset" ? (
+                              <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                Last Checked
+                              </th>
+                            ) : (
+                              <>
+                                <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                  Expected Qty
+                                </th>
+                                <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                  Observed Qty
+                                </th>
+                              </>
+                            )}
                             <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                               Status
                             </th>
@@ -403,34 +428,45 @@ export function ChecklistBoardClient({
                                   </span>
                                 </div>
                               </td>
-                              <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
-                                {item.expectedQuantity}
-                              </td>
-                              <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  disabled={busyKey === item.id}
-                                  aria-label={`Observed quantity for ${item.itemName}`}
-                                  value={item.observedQuantity}
-                                  onChange={(e) =>
-                                    void updateChecklistItems(
-                                      inspection,
-                                      [
-                                        {
-                                          id: item.id,
-                                          observedQuantity: Math.max(
-                                            0,
-                                            Number.parseInt(e.target.value || "0", 10),
-                                          ),
-                                        },
-                                      ],
-                                      item.id,
-                                    )
-                                  }
-                                  className="h-9 w-20 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none disabled:opacity-60"
-                                />
-                              </td>
+                              {mode === "Asset" ? (
+                                <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
+                                  {formatLastChecked(
+                                    inspection.updatedAt,
+                                    inspection.inspectedByName,
+                                  )}
+                                </td>
+                              ) : (
+                                <>
+                                  <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
+                                    {item.expectedQuantity}
+                                  </td>
+                                  <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      disabled={busyKey === item.id}
+                                      aria-label={`Observed quantity for ${item.itemName}`}
+                                      value={item.observedQuantity}
+                                      onChange={(e) =>
+                                        void updateChecklistItems(
+                                          inspection,
+                                          [
+                                            {
+                                              id: item.id,
+                                              observedQuantity: Math.max(
+                                                0,
+                                                Number.parseInt(e.target.value || "0", 10),
+                                              ),
+                                            },
+                                          ],
+                                          item.id,
+                                        )
+                                      }
+                                      className="h-9 w-20 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none disabled:opacity-60"
+                                    />
+                                  </td>
+                                </>
+                              )}
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <span
                                   className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${conditionBadgeClass(
