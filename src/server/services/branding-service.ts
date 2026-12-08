@@ -14,12 +14,11 @@ import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 
 const LOGO_DIR = path.join(process.cwd(), "public", "uploads", "branding");
-const BRANDING_CACHE_TTL_MS = 60_000;
 type BrandingRow = Awaited<ReturnType<typeof ensureBrandingSettings>>;
-let cachedBranding: { value: BrandingRow; expiresAt: number } | null = null;
+let cachedBranding: BrandingRow | null = null;
 
 function setBrandingCache(value: BrandingRow) {
-  cachedBranding = { value, expiresAt: Date.now() + BRANDING_CACHE_TTL_MS };
+  cachedBranding = value;
   return value;
 }
 
@@ -171,8 +170,8 @@ export async function saveBrandingFavicon(userId: string, file: File) {
 }
 
 export async function getBrandingForTheme() {
-  if (cachedBranding && cachedBranding.expiresAt > Date.now()) {
-    return cachedBranding.value;
+  if (cachedBranding) {
+    return cachedBranding;
   }
   const value = (await findBrandingSettings()) ?? (await ensureBrandingSettings());
   return setBrandingCache(value);

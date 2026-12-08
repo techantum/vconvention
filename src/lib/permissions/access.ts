@@ -1,3 +1,5 @@
+import { permissionKeyAliases } from "./catalog";
+
 export type AccountStatus = "active" | "suspended" | "invited";
 
 export type AccessAssignment = {
@@ -14,6 +16,24 @@ export type AccessContext = {
   assignments: AccessAssignment[];
 };
 
+export type PublicAccessAssignment = Pick<
+  AccessAssignment,
+  "hotelId" | "roleKey" | "isGlobalRole" | "permissions"
+>;
+
+export type PublicAccessContext = {
+  accountStatus: AccountStatus;
+  isSuperAdmin: boolean;
+  assignments: PublicAccessAssignment[];
+  roles: {
+    key: string;
+    name: string;
+    scope: "global" | "hotel";
+    hotelId: string | null;
+  }[];
+  permissions: string[];
+};
+
 export type AccessRow = {
   accountStatus: string | null;
   hotelId: string | null;
@@ -22,6 +42,10 @@ export type AccessRow = {
   isGlobalRole: boolean | null;
   permissionKey: string | null;
 };
+
+function assignmentHasPermission(assignment: AccessAssignment, permission: string) {
+  return permissionKeyAliases(permission).some((key) => assignment.permissions.includes(key));
+}
 
 export function normalizeAccountStatus(status: string | null | undefined): AccountStatus {
   if (status === "active" || status === "suspended" || status === "invited") return status;
@@ -61,7 +85,7 @@ export function hasGlobalPermission(context: AccessContext, permission: string) 
     (assignment) =>
       assignment.hotelId === null &&
       assignment.isGlobalRole &&
-      (assignment.roleKey === "super_admin" || assignment.permissions.includes(permission)),
+      (assignment.roleKey === "super_admin" || assignmentHasPermission(assignment, permission)),
   );
 }
 
@@ -70,7 +94,8 @@ export function hasPermission(context: AccessContext, permission: string, hotelI
   if (hasGlobalPermission(context, permission)) return true;
   if (!hotelId) return false;
   return context.assignments.some(
-    (assignment) => assignment.hotelId === hotelId && assignment.permissions.includes(permission),
+    (assignment) =>
+      assignment.hotelId === hotelId && assignmentHasPermission(assignment, permission),
   );
 }
 
@@ -83,9 +108,64 @@ export function hotelIdsForPermission(
 
   const ids = new Set<string>();
   for (const assignment of context.assignments) {
-    if (assignment.hotelId && assignment.permissions.includes(permission)) {
+    if (assignment.hotelId && assignmentHasPermission(assignment, permission)) {
       ids.add(assignment.hotelId);
     }
   }
   return [...ids];
+}
+
+export function toPublicAccess(context: AccessContext) {
+  const isActive = context.accountStatus === "active";
+  const permissionKeys = isActive
+    ? [...new Set(context.assignments.flatMap((assignment) => assignment.permissions))].sort()
+    : [];
+
+  return {
+    accountStatus: context.accountStatus,
+    isSuperAdmin:
+      isActive &&
+      context.assignments.some(
+        (assignment) =>
+          assignment.hotelId === null &&
+          assignment.isGlobalRole &&
+          assignment.roleKey === "super_admin",
+      ),
+    assignments: isActive
+      ? context.assignments.map(({ hotelId, roleKey, isGlobalRole, permissions }) => ({
+          hotelId,
+          roleKey,
+          isGlobalRole,
+          permissions,
+        }))
+      : [],
+    roles: isActive
+      ? context.assignments.map((assignment) => ({
+          key: assignment.roleKey,
+          name: assignment.roleName,
+          scope: assignment.hotelId === null ? ("global" as const) : ("hotel" as const),
+          hotelId: assignment.hotelId,
+        }))
+      : [],
+    permissions: permissionKeys,
+  };
+}
+
+export function hasPublicPermission(
+  context: PublicAccessContext | null,
+  permission: string,
+  hotelId?: string | null,
+) {
+  if (!context || context.accountStatus !== "active") return false;
+  if (context.isSuperAdmin) return true;
+
+  const keys = permissionKeyAliases(permission);
+  return context.assignments.some((assignment) => {
+    const matchesScope =
+      hotelId === undefined || hotelId === null
+        ? assignment.hotelId === null && assignment.isGlobalRole
+        : assignment.hotelId === hotelId ||
+          (assignment.hotelId === null && assignment.isGlobalRole);
+    return matchesScope && keys.some((key) => assignment.permissions.includes(key));
+  });
 }

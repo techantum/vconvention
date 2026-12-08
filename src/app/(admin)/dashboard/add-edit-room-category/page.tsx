@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 type RoomCategoryDto = {
   id: string;
@@ -486,7 +487,7 @@ function AddEditRoomCategoryInner({
 
   return (
     <div className="min-h-screen flex bg-surface overflow-x-clip">
-      
+
 
       {/* Fixed Left Sidebar (260px on desktop, slide-over drawer on mobile) */}
       <AdminSidebar activeHref="/dashboard/room-categories" mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
@@ -614,25 +615,60 @@ function AddEditRoomCategoryInner({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+                {isEditMode ? (
+                  <PermissionGate
+                    permission={["hotels.update", "room_categories.update"]}
+                    hotelId={form.hotelId}
+                  >
+                    <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                      <button
+                        id="mode-edit-tab"
+                        type="button"
+                        onClick={() => loadEditCategory(editingId || queryId || "")}
+                        className={ACTIVE_TAB_CLASS}
+                      >
+                        <span data-design-text-token="label-md">
+                          {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
+                        </span>
+                      </button>
+                      <button
+                        id="mode-add-tab"
+                        type="button"
+                        onClick={applyAddMode}
+                        className={INACTIVE_TAB_CLASS}
+                      >
+                        <span data-design-text-token="label-md">New Category</span>
+                      </button>
+                    </div>
+                  </PermissionGate>
+                ) : null}
                 <Link
                   href="/dashboard/room-categories"
                   className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Cancel
                 </Link>
-                <button
-                  type="submit"
-                  form="room-category-form"
-                  disabled={isSaving}
-                  className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md shadow-sm ${
-                    isSaving ? "opacity-60 cursor-not-allowed" : ""
-                  }`}
+                <PermissionGate
+                  permission={
+                    isEditMode
+                      ? ["hotels.update", "room_categories.update"]
+                      : ["hotels.update", "room_categories.create"]
+                  }
+                  hotelId={form.hotelId}
                 >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span>{isSaving ? "Saving..." : isEditMode ? "Update Category" : "Save Category"}</span>
-                </button>
+                  <button
+                    type="submit"
+                    form="room-category-form"
+                    disabled={isSaving}
+                    className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md shadow-sm ${isSaving ? "opacity-60 cursor-not-allowed" : ""
+                      }`}
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                    <span>{isSaving ? "Saving..." : isEditMode ? "Update Category" : "Save Category"}</span>
+                  </button>
+                </PermissionGate>
               </div>
             </div>
           </div>
@@ -656,11 +692,10 @@ function AddEditRoomCategoryInner({
                 </div>
                 <span
                   id="category-status-badge"
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                    form.isActive
+                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${form.isActive
                       ? "bg-success-container text-on-success-container"
                       : "bg-surface-muted text-on-surface-muted"
-                  }`}
+                    }`}
                 >
                   <span data-design-text-token="supporting-sm">{form.isActive ? "Active" : "Inactive"}</span>
                 </span>
@@ -886,11 +921,10 @@ function AddEditRoomCategoryInner({
         <div
           id="vc-preview-toast"
           role="status"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${
-            toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : "bg-success-container text-on-success-container border-success/30"
-          }`}
+            }`}
         >
           {toast.message}
         </div>

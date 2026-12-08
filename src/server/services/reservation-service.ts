@@ -115,11 +115,8 @@ function resolveHotelScopeForReservations(access: AccessContext): "all" | string
 
 function canEditReservationForHotel(access: AccessContext, hotelId: string): boolean {
   return (
-    hasPermission(access, "all_reservations.edit", hotelId) ||
-    hasPermission(access, "all_reservations.create", hotelId) ||
-    hasPermission(access, "walk_in_booking.create", hotelId) ||
-    hasPermission(access, "reservations_check_in.create", hotelId) ||
-    hasPermission(access, "room_availability.create", hotelId)
+    hasPermission(access, "all_reservations.update", hotelId) ||
+    hasPermission(access, "all_reservations.edit", hotelId)
   );
 }
 

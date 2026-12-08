@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 
 type RoomCategoryDto = {
   id: string;
@@ -896,30 +897,35 @@ export default function RoomCategoriesPage() {
                       <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
                         {cat.amenitiesCount ?? 0} Amenities linked
                       </span>
-                      <div className="flex items-center gap-gutter-xs w-full sm:w-auto">
-                        <button
-                          type="button"
-                          data-action="toggle-status"
-                          data-id={cat.id}
-                          onClick={() => setConfirmTarget(cat)}
-                          className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${
-                            isActive
-                              ? "text-on-error-container hover:bg-error-container"
-                              : "text-on-success-container hover:bg-success-container"
-                          }`}
-                        >
-                          {isActive ? "Disable" : "Enable"}
-                        </button>
-                        <Link
-                          href={`/dashboard/add-edit-room-category?mode=edit&id=${encodeURIComponent(cat.id)}`}
-                          prefetch={false}
-                          data-action="edit-category"
-                          data-id={cat.id}
-                          className="inline-flex items-center justify-center flex-1 sm:flex-initial h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-                        >
-                          Edit Category
-                        </Link>
-                      </div>
+                      <PermissionGate
+                        permission={["hotels.update", "room_categories.update"]}
+                        hotelId={cat.hotelId}
+                      >
+                        <div className="flex items-center gap-gutter-xs w-full sm:w-auto">
+                          <button
+                            type="button"
+                            data-action="toggle-status"
+                            data-id={cat.id}
+                            onClick={() => setConfirmTarget(cat)}
+                            className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${
+                              isActive
+                                ? "text-on-error-container hover:bg-error-container"
+                                : "text-on-success-container hover:bg-success-container"
+                            }`}
+                          >
+                            {isActive ? "Disable" : "Enable"}
+                          </button>
+                          <Link
+                            href={`/dashboard/add-edit-room-category?mode=edit&id=${encodeURIComponent(cat.id)}`}
+                            prefetch={false}
+                            data-action="edit-category"
+                            data-id={cat.id}
+                            className="inline-flex items-center justify-center flex-1 sm:flex-initial h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                          >
+                            Edit Category
+                          </Link>
+                        </div>
+                      </PermissionGate>
                     </footer>
                   </article>
                 );

@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { countSubcategoryViewPermissions } from "@/lib/permissions/catalog";
+import { normalizeLegacyPermissionKeys } from "@/lib/permissions/catalog";
 
-describe("countSubcategoryViewPermissions", () => {
-  it("counts only selected view permissions for visible subcategories", () => {
+describe("permission catalog", () => {
+  it("converts hidden legacy room keys to the visible permission modules", () => {
     expect(
-      countSubcategoryViewPermissions([
-        "hotels.view",
-        "all_reservations.view",
-        "audit_logs.view",
-        "all_reservations.update",
+      normalizeLegacyPermissionKeys([
         "rooms.view",
-        "room_operations_audits.view",
+        "rooms.update",
+        "room_blocks.view",
+        "room_blocks.create",
+        "ota_sync.view",
       ]),
-    ).toBe(3);
+    ).toEqual(
+      new Set([
+        "room_inventory.view",
+        "room_inventory.update",
+        "room_availability.view",
+        "room_availability.create",
+        "ota_sync.view",
+      ]),
+    );
   });
 });

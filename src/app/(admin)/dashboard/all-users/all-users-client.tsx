@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createUserSlugMap } from "@/lib/users/user-slug";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type ManagedUser = {
@@ -9,8 +11,10 @@ type ManagedUser = {
   name: string;
   email: string;
   status: string;
+  lastLoginAt: string | null;
   assignments: {
     roleId: string;
+    roleKey: string;
     roleName: string;
     hotelName: string | null;
   }[];
@@ -21,10 +25,14 @@ type ManagedRole = {
   name: string;
 };
 
-type Invitation = {
-  email: string;
-  url: string;
-};
+function formatLastLogin(lastLoginAt: string | null) {
+  if (!lastLoginAt) return "Never";
+  const date = new Date(lastLoginAt);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+  }).format(date);
+}
 
 async function fetchUsersAndRoles() {
   const responses = await Promise.all([fetch("/api/users"), fetch("/api/roles")]);
@@ -42,8 +50,6 @@ export function AllUsersClient() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [notice, setNotice] = useState("");
-  const [invitation, setInvitation] = useState<Invitation | null>(null);
-  const [invitationCopied, setInvitationCopied] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
@@ -100,8 +106,15 @@ export function AllUsersClient() {
       return matchesSearch && matchesRole && matchesStatus;
     });
   }, [roleFilter, search, statusFilter, users]);
+  const userSlugById = useMemo(() => createUserSlugMap(users), [users]);
 
   async function toggleUserStatus(user: ManagedUser) {
+    if (
+      user.status === "active" &&
+      user.assignments.some((assignment) => assignment.roleKey === "super_admin")
+    ) {
+      return;
+    }
     const nextStatus = user.status === "active" ? "suspended" : "active";
     const action = nextStatus === "active" ? "Enable" : "Disable";
     if (!window.confirm(`${action} ${user.name}?`)) return;
@@ -125,34 +138,6 @@ export function AllUsersClient() {
     }
   }
 
-  async function resendInvitation(user: ManagedUser) {
-    setPendingUserId(user.id);
-    setNotice("");
-    setInvitation(null);
-    try {
-      const result = await readApiData<{ invitationUrl: string }>(
-        await fetch(`/api/users/${encodeURIComponent(user.id)}/invitation`, { method: "POST" }),
-        "Unable to resend invitation.",
-      );
-      setInvitation({ email: user.email, url: result.invitationUrl });
-      setInvitationCopied(false);
-    } catch (error) {
-      setNotice(getErrorMessage(error, "Unable to resend invitation."));
-    } finally {
-      setPendingUserId(null);
-    }
-  }
-
-  async function copyInvitation() {
-    if (!invitation) return;
-    try {
-      await navigator.clipboard.writeText(invitation.url);
-      setInvitationCopied(true);
-    } catch (error) {
-      setNotice(getErrorMessage(error, "Unable to copy the invitation link."));
-    }
-  }
-
   return (
     <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -165,10 +150,10 @@ export function AllUsersClient() {
           </p>
         </div>
         <Link
-          href="/dashboard/add-edit-user?mode=invite"
+          href="/dashboard/users/create"
           className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         >
-          Invite User
+          Create User
         </Link>
       </div>
 
@@ -179,27 +164,6 @@ export function AllUsersClient() {
         >
           {notice}
         </p>
-      ) : null}
-
-      {invitation ? (
-        <div className="rounded-control border border-success bg-success-container p-4 text-on-success-container">
-          <p className="font-medium">
-            New invitation link for {invitation.email}. The previous link is no longer valid.
-          </p>
-          <input
-            readOnly
-            value={invitation.url}
-            aria-label="Invitation link"
-            className="mt-3 h-10 w-full rounded-control border border-border bg-white px-3 text-sm text-on-surface"
-          />
-          <button
-            type="button"
-            onClick={() => void copyInvitation()}
-            className="mt-3 rounded-control bg-primary px-4 py-2 text-sm font-medium text-on-primary"
-          >
-            {invitationCopied ? "Copied" : "Copy invitation link"}
-          </button>
-        </div>
       ) : null}
 
       <section
@@ -237,7 +201,6 @@ export function AllUsersClient() {
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
-              <option value="invited">Invited</option>
               <option value="suspended">Suspended</option>
             </select>
           </div>
@@ -263,7 +226,7 @@ export function AllUsersClient() {
                   scope="col"
                   className="whitespace-nowrap px-4 py-3 text-sm font-medium text-on-surface-muted"
                 >
-                  Last Active
+                  Last Login
                 </th>
                 <th
                   scope="col"
@@ -295,6 +258,9 @@ export function AllUsersClient() {
               ) : filteredUsers.length ? (
                 filteredUsers.map((user) => {
                   const assignment = user.assignments[0];
+                  const isSuperAdmin = user.assignments.some(
+                    (item) => item.roleKey === "super_admin",
+                  );
                   const isEnabled = user.status === "active";
                   return (
                     <tr key={user.id} className="hover:bg-surface">
@@ -311,22 +277,37 @@ export function AllUsersClient() {
                         ) : null}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-sm text-on-surface-muted">
-                        —
+                        {user.lastLoginAt ? (
+                          <time dateTime={user.lastLoginAt}>
+                            {formatLastLogin(user.lastLoginAt)}
+                          </time>
+                        ) : (
+                          "Never"
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
-                        {user.status === "invited" ? (
-                          <span className="inline-flex items-center rounded-full bg-warning-container px-2.5 py-1 text-xs text-on-warning-container">
-                            Invited
-                          </span>
-                        ) : (
-                          <div className="inline-flex items-center gap-2">
+                        <div className="inline-flex items-center gap-2">
                             <button
                               type="button"
                               role="switch"
                               aria-checked={isEnabled}
-                              aria-label={`${isEnabled ? "Disable" : "Enable"} ${user.name}`}
-                              title={`${isEnabled ? "Disable" : "Enable"} ${user.name}`}
-                              disabled={pendingUserId === user.id}
+                              aria-label={
+                                isSuperAdmin
+                                  ? isEnabled
+                                    ? "Super Admin account cannot be disabled"
+                                    : "Enable Super Admin account"
+                                  : `${isEnabled ? "Disable" : "Enable"} ${user.name}`
+                              }
+                              title={
+                                isSuperAdmin
+                                  ? isEnabled
+                                    ? "Super Admin account cannot be disabled"
+                                    : "Enable Super Admin account"
+                                  : `${isEnabled ? "Disable" : "Enable"} ${user.name}`
+                              }
+                              disabled={
+                                pendingUserId === user.id || (isSuperAdmin && isEnabled)
+                              }
                               onClick={() => void toggleUserStatus(user)}
                               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 ${
                                 isEnabled
@@ -341,30 +322,27 @@ export function AllUsersClient() {
                                 }`}
                               />
                             </button>
-                            <span className="text-xs text-on-surface-muted">
-                              {isEnabled ? "Enabled" : "Disabled"}
-                            </span>
-                          </div>
-                        )}
+                          <span className="text-xs text-on-surface-muted">
+                            {isSuperAdmin && isEnabled
+                              ? "Protected"
+                              : isEnabled
+                                ? "Enabled"
+                                : isSuperAdmin
+                                  ? "Enable Required"
+                                  : "Disabled"}
+                          </span>
+                        </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
-                          <Link
-                            href={`/dashboard/add-edit-user?userId=${encodeURIComponent(user.id)}`}
-                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                          >
-                            Edit
-                          </Link>
-                          {user.status === "invited" ? (
-                            <button
-                              type="button"
-                              disabled={pendingUserId === user.id}
-                              onClick={() => void resendInvitation(user)}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                          <PermissionGate permission="users.update">
+                            <Link
+                              href={`/dashboard/users/${encodeURIComponent(userSlugById.get(user.id) ?? user.id)}/edit`}
+                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
                             >
-                              {pendingUserId === user.id ? "Sending..." : "Resend invite"}
-                            </button>
-                          ) : null}
+                              Edit
+                            </Link>
+                          </PermissionGate>
                         </div>
                       </td>
                     </tr>

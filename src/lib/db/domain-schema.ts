@@ -663,36 +663,34 @@ export const roomInspectionVerificationItems = pgTable(
   ],
 );
 
-export const miscellaneousCharges = pgTable(
-  "miscellaneous_charges",
+/** M08 – Verified Guest Directory & KYC profiles linked to stay history. */
+export const guests = pgTable(
+  "guests",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    chargeCode: text("charge_code").notNull(),
-    hotelId: uuid("hotel_id")
-      .notNull()
-      .references(() => hotels.id, { onDelete: "cascade" }),
-    roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
-    roomNumber: text("room_number").notNull(),
-    bookingRef: text("booking_ref"),
-    guestName: text("guest_name"),
-    inspectionItemId: uuid("inspection_item_id").references(
-      () => roomInspectionVerificationItems.id,
-      { onDelete: "set null" },
-    ),
-    chargeCategory: text("charge_category").notNull(),
-    description: text("description").notNull(),
-    quantity: integer("quantity").notNull().default(1),
-    unitRate: integer("unit_rate").notNull().default(0),
-    gstRate: integer("gst_rate").notNull().default(18),
-    amount: integer("amount").notNull().default(0),
-    folioStatus: text("folio_status").notNull().default("Unpaid"),
-    createdBy: text("created_by"),
+    hotelId: uuid("hotel_id").references(() => hotels.id, { onDelete: "set null" }),
+    guestCode: text("guest_code").notNull().unique(),
+    fullName: text("full_name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull(),
+    segment: text("segment").notNull().default("regular"),
+    idProofType: text("id_proof_type").notNull().default("aadhaar"),
+    idNumber: text("id_number"),
+    kycVerified: boolean("kyc_verified").notNull().default(false),
+    city: text("city"),
+    preferredCategory: text("preferred_category"),
+    status: text("status").notNull().default("active"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index("miscellaneous_charges_hotel_status_idx").on(table.hotelId, table.folioStatus),
-    index("miscellaneous_charges_booking_idx").on(table.bookingRef),
+    index("guests_status_segment_idx").on(table.status, table.segment),
+    index("guests_phone_idx").on(table.phone),
+    index("guests_email_idx").on(table.email),
+    check("guests_segment_valid", sql`${table.segment} IN ('vip', 'corporate', 'repeat', 'regular')`),
+    check("guests_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
+    check("guests_status_valid", sql`${table.status} IN ('active', 'disabled')`),
   ],
 );
 
