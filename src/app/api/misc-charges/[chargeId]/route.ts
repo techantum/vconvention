@@ -1,0 +1,122 @@
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { requireSession } from "@/lib/auth/session";
+import { db } from "@/lib/db/client";
+import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
+import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+
+const patchChargeSchema = z
+  .object({
+    hotelId: z.uuid().optional(),
+    roomId: z.uuid().nullable().optional(),
+    roomNumber: z.string().trim().min(1).max(32).optional(),
+    bookingRef: z.string().trim().max(80).nullable().optional(),
+    guestName: z.string().trim().max(120).nullable().optional(),
+    chargeCategory: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().min(1).max(400).optional(),
+    quantity: z.number().int().min(1).max(1000).optional(),
+    unitRate: z.number().int().min(0).max(10_000_000).optional(),
+    gstRate: z.number().int().min(0).max(100).optional(),
+    amount: z.number().int().min(0).max(100_000_000).optional(),
+    folioStatus: z.enum(["Draft", "Unpaid", "Posted to Folio", "Voided"]).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, "At least one field must be provided.");
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ chargeId: string }> },
+) {
+  try {
+    await requireSession(request.headers);
+    const { chargeId } = await context.params;
+    const validId = z.uuid().parse(chargeId);
+
+    const [row] = await db
+      .select({
+        id: miscellaneousCharges.id,
+        chargeCode: miscellaneousCharges.chargeCode,
+        hotelId: miscellaneousCharges.hotelId,
+        hotelName: hotels.name,
+        hotelCode: hotels.code,
+        roomId: miscellaneousCharges.roomId,
+        roomNumber: miscellaneousCharges.roomNumber,
+        bookingRef: miscellaneousCharges.bookingRef,
+        guestName: miscellaneousCharges.guestName,
+        inspectionItemId: miscellaneousCharges.inspectionItemId,
+        chargeCategory: miscellaneousCharges.chargeCategory,
+        description: miscellaneousCharges.description,
+        quantity: miscellaneousCharges.quantity,
+        unitRate: miscellaneousCharges.unitRate,
+        gstRate: miscellaneousCharges.gstRate,
+        amount: miscellaneousCharges.amount,
+        folioStatus: miscellaneousCharges.folioStatus,
+        createdBy: miscellaneousCharges.createdBy,
+        createdAt: miscellaneousCharges.createdAt,
+        updatedAt: miscellaneousCharges.updatedAt,
+      })
+      .from(miscellaneousCharges)
+      .innerJoin(hotels, eq(miscellaneousCharges.hotelId, hotels.id))
+      .where(eq(miscellaneousCharges.id, validId))
+      .limit(1);
+
+    if (!row) {
+      throw new AppError(404, "CHARGE_NOT_FOUND", "Miscellaneous charge not found.");
+    }
+
+    return apiSuccess({
+      charge: {
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ chargeId: string }> },
+) {
+  try {
+    await requireSession(request.headers);
+    const { chargeId } = await context.params;
+    const validId = z.uuid().parse(chargeId);
+    const body = patchChargeSchema.parse(await request.json());
+
+    const [updated] = await db
+      .update(miscellaneousCharges)
+      .set({
+        ...(body.hotelId !== undefined ? { hotelId: body.hotelId } : {}),
+        ...(body.roomId !== undefined ? { roomId: body.roomId } : {}),
+        ...(body.roomNumber !== undefined ? { roomNumber: body.roomNumber } : {}),
+        ...(body.bookingRef !== undefined ? { bookingRef: body.bookingRef } : {}),
+        ...(body.guestName !== undefined ? { guestName: body.guestName } : {}),
+        ...(body.chargeCategory !== undefined ? { chargeCategory: body.chargeCategory } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.quantity !== undefined ? { quantity: body.quantity } : {}),
+        ...(body.unitRate !== undefined ? { unitRate: body.unitRate } : {}),
+        ...(body.gstRate !== undefined ? { gstRate: body.gstRate } : {}),
+        ...(body.amount !== undefined ? { amount: body.amount } : {}),
+        ...(body.folioStatus !== undefined ? { folioStatus: body.folioStatus } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(miscellaneousCharges.id, validId))
+      .returning();
+
+    if (!updated) {
+      throw new AppError(404, "CHARGE_NOT_FOUND", "Miscellaneous charge not found.");
+    }
+
+    return apiSuccess({
+      charge: {
+        ...updated,
+        createdAt: updated.createdAt.toISOString(),
+        updatedAt: updated.updatedAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    return toErrorResponse(error);
+  }
+}

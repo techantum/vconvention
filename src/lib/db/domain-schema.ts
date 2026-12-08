@@ -864,3 +864,29 @@ export const otaReservations = pgTable(
     index("ota_reservations_status_idx").on(table.hotelId, table.bookingStatus),
   ],
 );
+
+export const miscellaneousCharges = pgTable("miscellaneous_charges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  chargeCode: text("charge_code").notNull(),
+  hotelId: uuid("hotel_id")
+    .notNull()
+    .references(() => hotels.id, { onDelete: "cascade" }),
+  roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
+  roomNumber: text("room_number").notNull(),
+  bookingRef: text("booking_ref"),
+  guestName: text("guest_name"),
+  inspectionItemId: uuid("inspection_item_id").references(
+    () => roomInspectionVerificationItems.id,
+    { onDelete: "set null" },
+  ),
+  chargeCategory: text("charge_category").notNull(),
+  description: text("description").notNull(),
+  quantity: integer("quantity").default(1).notNull(),
+  unitRate: integer("unit_rate").default(0).notNull(),
+  gstRate: integer("gst_rate").default(18).notNull(),
+  amount: integer("amount").default(0).notNull(),
+  folioStatus: text("folio_status").default("Unpaid").notNull(),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

@@ -12,6 +12,7 @@ const PERSISTENT_SHELL_PREFIXES = [
   "/dashboard/amenity-checklists",
   "/dashboard/room-readiness",
   "/dashboard/misc-charges",
+  "/dashboard/add-edit-miscellaneous-charge",
   "/dashboard/schedule-edit-inspection",
   "/dashboard/room-inspection-form",
 ] as const;
@@ -25,6 +26,9 @@ function resolveActiveHref(pathname: string): string {
   }
   if (pathname.startsWith("/dashboard/room-assets-amenities")) {
     return "/dashboard/room-assets-amenities";
+  }
+  if (pathname.startsWith("/dashboard/add-edit-miscellaneous-charge")) {
+    return "/dashboard/misc-charges";
   }
   if (pathname.startsWith("/dashboard/hotels-organisations")) {
     return "/dashboard/hotels-organisations";
