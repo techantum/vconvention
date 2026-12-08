@@ -189,6 +189,12 @@ public/images, public/icons
 
 Business rules stay in `src/server` and `src/lib`. User and access management uses the approved Stitch screens; other pages remain placeholders until their modules are implemented.
 
+## Payment documentation
+
+See [EDC and Payment Dashboard - End-to-End](/D:/vconvention/docs/EDC-PAYMENT-DASHBOARD-END-TO-END.md)
+for the current payment status, target architecture, required provider details, database plan,
+API design, security requirements, and implementation stages.
+
 ## Google Stitch
 
 Tailwind is installed and global CSS only imports Tailwind. No component library, color system, or application shell has been added. `.cursor/mcp.json` is present for the local Stitch connection and is gitignored because it contains a credential. Do not commit that file or change its credentials.

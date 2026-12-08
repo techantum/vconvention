@@ -341,6 +341,7 @@ export function DropdownSettingsClient({
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            groupId: selectedCategory.id,
             label: trimmedLabel,
             value: resolvedValue,
             ...(optionForm.itemType ? { itemType: optionForm.itemType } : {}),
@@ -696,11 +697,13 @@ export function DropdownSettingsClient({
                       <thead className="bg-surface border-b border-border">
                         <tr>
                           <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                            Item Type
+                            {selectedCategory.key === "item_type" ? "Item Type" : selectedCategory.name}
                           </th>
-                          <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                            Value Key
-                          </th>
+                          {selectedCategory.key === "item_type" ? (
+                            <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
+                              Value Key
+                            </th>
+                          ) : null}
                           <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                             Status
                           </th>
@@ -713,7 +716,7 @@ export function DropdownSettingsClient({
                         {filteredOptions.length === 0 ? (
                           <tr>
                             <td
-                              colSpan={4}
+                              colSpan={selectedCategory.key === "item_type" ? 4 : 3}
                               className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
                             >
                               No options found in this category.
@@ -742,16 +745,18 @@ export function DropdownSettingsClient({
                                   </span>
                                 ) : null}
                               </td>
-                              <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                                <code className="px-2 py-0.5 rounded bg-surface-muted text-on-surface font-supporting text-supporting-sm">
-                                  {opt.itemType ||
-                                    (opt.value === "asset"
-                                      ? "Asset"
-                                      : opt.value === "amenity"
-                                        ? "Amenity"
-                                        : opt.value)}
-                                </code>
-                              </td>
+                              {selectedCategory.key === "item_type" ? (
+                                <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
+                                  <code className="px-2 py-0.5 rounded bg-surface-muted text-on-surface font-supporting text-supporting-sm">
+                                    {opt.itemType ||
+                                      (opt.value === "asset"
+                                        ? "Asset"
+                                        : opt.value === "amenity"
+                                          ? "Amenity"
+                                          : opt.value)}
+                                  </code>
+                                </td>
+                              ) : null}
                               <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                                 <span
                                   className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
@@ -978,27 +983,30 @@ export function DropdownSettingsClient({
             </div>
 
             <form onSubmit={handleOptionSubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
-                  Value Key
-                </label>
-                <select
-                  id="opt-item-type"
-                  value={optionForm.itemType ?? ""}
-                  onChange={(e) =>
-                    setOptionForm((f) => ({ ...f, itemType: e.target.value }))
-                  }
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="">Select type</option>
-                  <option value="Asset">Asset</option>
-                  <option value="Amenity">Amenity</option>
-                </select>
-              </div>
+              {selectedCategory.key === "item_type" ? (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
+                    Value Key
+                  </label>
+                  <select
+                    id="opt-item-type"
+                    value={optionForm.itemType ?? ""}
+                    onChange={(e) =>
+                      setOptionForm((f) => ({ ...f, itemType: e.target.value }))
+                    }
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  >
+                    <option value="">Select type</option>
+                    <option value="Asset">Asset</option>
+                    <option value="Amenity">Amenity</option>
+                  </select>
+                </div>
+              ) : null}
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
-                  Item Type <span className="text-error">*</span>
+                  {selectedCategory.key === "item_type" ? "Item Type" : selectedCategory.name}{" "}
+                  <span className="text-error">*</span>
                 </label>
                 <input
                   id="opt-label"
