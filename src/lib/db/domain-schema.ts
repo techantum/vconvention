@@ -413,6 +413,7 @@ export const roomAllocations = pgTable(
     checkInDate: date("check_in_date").notNull(),
     checkOutDate: date("check_out_date").notNull(),
     status: allocationStatus("status").notNull().default("confirmed"),
+    actualCheckInAt: timestamp("actual_check_in_at", { withTimezone: true }),
     notes: text("notes"),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -524,6 +525,7 @@ export const walkInBookings = pgTable(
     roomTariff: numeric("room_tariff", { precision: 12, scale: 2 }).notNull(),
     gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
     totalPayable: numeric("total_payable", { precision: 12, scale: 2 }).notNull(),
+    actualCheckInAt: timestamp("actual_check_in_at", { withTimezone: true }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -862,3 +864,29 @@ export const otaReservations = pgTable(
     index("ota_reservations_status_idx").on(table.hotelId, table.bookingStatus),
   ],
 );
+
+export const miscellaneousCharges = pgTable("miscellaneous_charges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  chargeCode: text("charge_code").notNull(),
+  hotelId: uuid("hotel_id")
+    .notNull()
+    .references(() => hotels.id, { onDelete: "cascade" }),
+  roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
+  roomNumber: text("room_number").notNull(),
+  bookingRef: text("booking_ref"),
+  guestName: text("guest_name"),
+  inspectionItemId: uuid("inspection_item_id").references(
+    () => roomInspectionVerificationItems.id,
+    { onDelete: "set null" },
+  ),
+  chargeCategory: text("charge_category").notNull(),
+  description: text("description").notNull(),
+  quantity: integer("quantity").default(1).notNull(),
+  unitRate: integer("unit_rate").default(0).notNull(),
+  gstRate: integer("gst_rate").default(18).notNull(),
+  amount: integer("amount").default(0).notNull(),
+  folioStatus: text("folio_status").default("Unpaid").notNull(),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

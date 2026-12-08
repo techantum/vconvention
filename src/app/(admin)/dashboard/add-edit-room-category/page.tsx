@@ -77,7 +77,7 @@ type FormValues = {
 };
 
 const EMPTY_FORM: FormValues = {
-  hotelId: "1773e26e-cb98-4b0f-a0b3-6de992590b3a",
+  hotelId: "",
   name: "",
   code: "",
   roomAreaSqft: "",
@@ -157,7 +157,6 @@ function AddEditRoomCategoryInner({
   const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
   const [form, setForm] = useState<FormValues>(() => ({
     ...EMPTY_FORM,
-    hotelId: !initialEditRequested && queryHotelId ? queryHotelId : EMPTY_FORM.hotelId,
   }));
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CategoryFieldName, string>>>({});
@@ -246,14 +245,11 @@ function AddEditRoomCategoryInner({
     setErrorBanner(null);
     setFieldErrors({});
     setCodeManuallyEdited(false);
-    setForm((prev) => ({
+    setForm(() => ({
       ...EMPTY_FORM,
-      hotelId:
-        queryHotelId && hotels.some((h) => h.id === queryHotelId)
-          ? queryHotelId
-          : (hotels[0]?.id ?? prev.hotelId),
+      hotelId: "",
     }));
-  }, [hotels, queryHotelId]);
+  }, []);
 
   const loadEditCategory = useCallback(
     async (targetId: string) => {
@@ -308,12 +304,11 @@ function AddEditRoomCategoryInner({
         setHotels(data.hotels);
         setForm((prev) => ({
           ...prev,
-          hotelId:
-            !initialEditRequested && queryHotelId && data.hotels.some((h) => h.id === queryHotelId)
-              ? queryHotelId
-              : data.hotels.some((h) => h.id === prev.hotelId)
-                ? prev.hotelId
-                : data.hotels[0]!.id,
+          hotelId: !initialEditRequested
+            ? prev.hotelId
+            : data.hotels.some((h) => h.id === prev.hotelId)
+              ? prev.hotelId
+              : data.hotels[0]!.id,
         }));
       })
       .catch((err: unknown) => {
@@ -492,7 +487,7 @@ function AddEditRoomCategoryInner({
 
   return (
     <div className="min-h-screen flex bg-surface overflow-x-clip">
-      
+
 
       {/* Fixed Left Sidebar (260px on desktop, slide-over drawer on mobile) */}
       <AdminSidebar activeHref="/dashboard/room-categories" mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
@@ -665,9 +660,8 @@ function AddEditRoomCategoryInner({
                     type="submit"
                     form="room-category-form"
                     disabled={isSaving}
-                    className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md shadow-sm ${
-                      isSaving ? "opacity-60 cursor-not-allowed" : ""
-                    }`}
+                    className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md shadow-sm ${isSaving ? "opacity-60 cursor-not-allowed" : ""
+                      }`}
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M20 6 9 17l-5-5" />
@@ -698,11 +692,10 @@ function AddEditRoomCategoryInner({
                 </div>
                 <span
                   id="category-status-badge"
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                    form.isActive
+                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${form.isActive
                       ? "bg-success-container text-on-success-container"
                       : "bg-surface-muted text-on-surface-muted"
-                  }`}
+                    }`}
                 >
                   <span data-design-text-token="supporting-sm">{form.isActive ? "Active" : "Inactive"}</span>
                 </span>
@@ -738,6 +731,7 @@ function AddEditRoomCategoryInner({
                       style={{ backgroundImage: "none" }}
                       className={`appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.hotelId))}`}
                     >
+                      <option value="">Select property</option>
                       {hotels.map((hotel) => (
                         <option key={hotel.id} value={hotel.id}>
                           {hotel.name}
@@ -927,11 +921,10 @@ function AddEditRoomCategoryInner({
         <div
           id="vc-preview-toast"
           role="status"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${
-            toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : "bg-success-container text-on-success-container border-success/30"
-          }`}
+            }`}
         >
           {toast.message}
         </div>
