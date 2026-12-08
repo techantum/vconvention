@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
+import { startOfTodayIst } from "@/lib/utils/indian-format";
 import {
   otaChannelConnections,
   otaReservations,
@@ -118,8 +119,7 @@ export async function getOtaSyncStatsForHotels(hotelIds: string[]) {
     };
   }
 
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
+  const startOfDay = startOfTodayIst();
 
   const [todayStats] = await db
     .select({

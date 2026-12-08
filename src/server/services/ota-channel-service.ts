@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hotels,
@@ -13,6 +13,10 @@ import {
   rooms,
 } from "@/lib/db/domain-schema";
 import { decryptOtaSecret, encryptOtaSecret } from "@/lib/ota/crypto";
+import {
+  matchRatePlanForCategory,
+  matchRoomCategoryByName,
+} from "@/lib/ota/auto-mapper";
 import type {
   AvailabilityUpdateItem,
   OtaBookingRevisionPayload,
@@ -29,7 +33,6 @@ import {
   findRoomRateMappingById,
   getOtaSyncStatsForHotels,
   listChannelConnectionsByHotelIds,
-  listOtaReservationsByHotelIds,
   listRoomRateMappingsByHotelIds,
 } from "@/server/repositories/ota-repository";
 import { loadAccessContext } from "@/server/services/access-service";
@@ -393,6 +396,21 @@ export async function updateAuthorizedChannelConnection(
     },
   });
 
+  // When auto-sync is turned ON for a channel, trigger an immediate sync so it catches up
+  if (!existing.isSyncEnabled && updated.isSyncEnabled && normalizeChannelStatus(updated.status) !== "disabled") {
+    try {
+      const synced = await executeChannelSync(updated, {
+        daysAhead: 30,
+        includeRates: true,
+        triggeredBy: userId,
+        triggerEvent: "channel_auto_sync_enabled",
+      });
+      return synced.connection;
+    } catch {
+      return updated;
+    }
+  }
+
   return updated;
 }
 
@@ -447,23 +465,21 @@ function resolveWeekdayWeekendRateForDate(
 }
 
 /**
- * Computes date-by-date availability and rates for all active mappings of a channel
- * connection and pushes them to Channex (live or simulated).
+ * Internal helper that computes date-by-date availability and rates for all active
+ * mappings of a channel connection and pushes them to Channex (live or simulated).
  */
-export async function syncAuthorizedChannel(
-  userId: string,
-  connectionId: string,
-  options: { daysAhead?: number; includeRates?: boolean } = {},
+async function executeChannelSync(
+  connection: typeof otaChannelConnections.$inferSelect,
+  options: {
+    daysAhead?: number;
+    includeRates?: boolean;
+    triggeredBy?: string | null;
+    triggerEvent?: string;
+  } = {},
 ) {
-  const access = await requireActiveAccess(userId);
-  const connection = await findChannelConnectionById(connectionId);
-  if (!connection) {
-    throw new AppError(404, "NOT_FOUND", "Channel connection not found.");
-  }
-  assertHotelOtaWrite(access, connection.hotelId, "update");
-
   const daysAhead = options.daysAhead ?? 30;
   const includeRates = options.includeRates ?? true;
+  const triggeredBy = options.triggeredBy ?? null;
   const startDate = todayIsoDate();
   const decryptedKey = decryptOtaSecret(connection.encryptedApiKey);
   const targetPropertyId = connection.channexPropertyId || connection.externalPropertyId;
@@ -637,13 +653,13 @@ export async function syncAuthorizedChannel(
     .values({
       hotelId: connection.hotelId,
       channelName: connection.channelName,
-      triggerEvent: `channex_${availResult.mode}_ari_push`,
+      triggerEvent: options.triggerEvent ?? `channex_${availResult.mode}_ari_push`,
       status: allOk ? "success" : "failed",
       centralAvailableCount: totalTodayAvailable,
       otaReportedCount: totalTodayAvailable,
       conflictDetails: allOk ? null : statusMessage,
       conflictStatus: allOk ? null : "open",
-      triggeredBy: userId,
+      triggeredBy,
       payload: {
         provider: connection.provider,
         mode: availResult.mode,
@@ -657,7 +673,7 @@ export async function syncAuthorizedChannel(
     .returning();
 
   await writeAuditLog({
-    userId,
+    userId: triggeredBy,
     hotelId: connection.hotelId,
     action: allOk ? "ota_channel.sync_success" : "ota_channel.sync_failed",
     entityType: "ota_channel_connection",
@@ -665,6 +681,7 @@ export async function syncAuthorizedChannel(
     metadata: {
       channelName: connection.channelName,
       mode: availResult.mode,
+      triggerEvent: options.triggerEvent ?? "manual_sync",
       availabilityPushed: availResult.pushedCount,
       ratesPushed: rateResult.pushedCount,
     },
@@ -676,6 +693,170 @@ export async function syncAuthorizedChannel(
     availabilityResult: availResult,
     rateResult,
   };
+}
+
+export async function syncAuthorizedChannel(
+  userId: string,
+  connectionId: string,
+  options: { daysAhead?: number; includeRates?: boolean } = {},
+) {
+  const access = await requireActiveAccess(userId);
+  const connection = await findChannelConnectionById(connectionId);
+  if (!connection) {
+    throw new AppError(404, "NOT_FOUND", "Channel connection not found.");
+  }
+  assertHotelOtaWrite(access, connection.hotelId, "update");
+  return executeChannelSync(connection, { ...options, triggeredBy: userId });
+}
+
+/**
+ * Event-driven auto-sync helper: pushes availability and/or rates to all enabled
+ * channel connections for a hotel whenever rate plans or channel settings change.
+ * Never throws so primary business workflows are never disrupted.
+ */
+export async function autoSyncHotelChannels(input: {
+  hotelId: string;
+  triggerEvent: string;
+  triggeredBy?: string | null;
+  daysAhead?: number;
+  includeRates?: boolean;
+}) {
+  try {
+    const connections = await listChannelConnectionsByHotelIds([input.hotelId]);
+    const enabled = connections.filter(
+      (c) => c.isSyncEnabled && normalizeChannelStatus(c.status) !== "disabled",
+    );
+    let syncedCount = 0;
+    for (const conn of enabled) {
+      await executeChannelSync(conn, {
+        daysAhead: input.daysAhead ?? 30,
+        includeRates: input.includeRates ?? true,
+        triggeredBy: input.triggeredBy ?? null,
+        triggerEvent: input.triggerEvent,
+      });
+      syncedCount += 1;
+    }
+    return { syncedCount };
+  } catch {
+    return { syncedCount: 0 };
+  }
+}
+
+/**
+ * Runs scheduled or periodic two-way auto-sync across enabled channel connections:
+ * pushes availability + rates and optionally pulls unacknowledged Channex bookings.
+ */
+export async function runAutoSyncCycle(input: {
+  hotelIds?: string[];
+  daysAhead?: number;
+  includeRates?: boolean;
+  pullBookings?: boolean;
+  onlyStaleSeconds?: number;
+  triggeredBy?: string | null;
+}) {
+  const allConnections =
+    input.hotelIds && input.hotelIds.length > 0
+      ? await listChannelConnectionsByHotelIds(input.hotelIds)
+      : await db.select().from(otaChannelConnections);
+
+  const nowMs = Date.now();
+  const minStaleMs = (input.onlyStaleSeconds ?? 0) * 1000;
+
+  const eligible = allConnections.filter((conn) => {
+    if (!conn.isSyncEnabled || normalizeChannelStatus(conn.status) === "disabled") {
+      return false;
+    }
+    if (minStaleMs > 0 && conn.lastSyncedAt) {
+      const ageMs = nowMs - conn.lastSyncedAt.getTime();
+      if (ageMs < minStaleMs) return false;
+    }
+    return true;
+  });
+
+  let syncedCount = 0;
+  let failedCount = 0;
+  const skippedCount = allConnections.length - eligible.length;
+
+  for (const conn of eligible) {
+    try {
+      const res = await executeChannelSync(conn, {
+        daysAhead: input.daysAhead ?? 30,
+        includeRates: input.includeRates ?? true,
+        triggeredBy: input.triggeredBy ?? null,
+        triggerEvent: "auto_sync_scheduled",
+      });
+      if (res.availabilityResult.ok && res.rateResult.ok) {
+        syncedCount += 1;
+      } else {
+        failedCount += 1;
+      }
+    } catch {
+      failedCount += 1;
+    }
+  }
+
+  let bookingsPulled = 0;
+  let bookingsIngested = 0;
+  if (input.pullBookings !== false && eligible.length > 0) {
+    try {
+      const allowedProps = new Set(
+        eligible.flatMap((c) => [c.channexPropertyId, c.externalPropertyId].filter(Boolean)),
+      );
+      const decryptedKey = decryptOtaSecret(eligible[0].encryptedApiKey);
+      const feed = await channexAdapter.fetchBookingRevisionsFeed({ apiKey: decryptedKey });
+      bookingsPulled = feed.revisions.length;
+      for (const rev of feed.revisions) {
+        if (!allowedProps.has(rev.propertyId)) continue;
+        try {
+          await ingestChannexBookingWebhook({
+            event: `booking_${rev.status}`,
+            propertyId: rev.propertyId,
+            revisionId: rev.revisionId,
+            bookingId: rev.bookingId,
+            payload: rev.raw,
+          });
+          bookingsIngested += 1;
+        } catch {
+          // Individual revision failures are isolated so remaining bookings still process
+        }
+      }
+    } catch {
+      // Feed errors do not fail the auto-sync response
+    }
+  }
+
+  return {
+    syncedCount,
+    failedCount,
+    skippedCount,
+    bookingsPulled,
+    bookingsIngested,
+    ranAt: new Date().toISOString(),
+  };
+}
+
+export async function runAuthorizedAutoSync(
+  userId: string,
+  input: {
+    hotelId?: string;
+    daysAhead?: number;
+    includeRates?: boolean;
+    pullBookings?: boolean;
+    onlyStaleSeconds?: number;
+  },
+) {
+  const { access, hotelIds } = await resolveAuthorizedHotelIds(userId, input.hotelId);
+  for (const hId of hotelIds) {
+    assertHotelOtaWrite(access, hId, "update");
+  }
+  return runAutoSyncCycle({
+    hotelIds,
+    daysAhead: input.daysAhead,
+    includeRates: input.includeRates,
+    pullBookings: input.pullBookings,
+    onlyStaleSeconds: input.onlyStaleSeconds,
+    triggeredBy: userId,
+  });
 }
 
 export async function syncAllAuthorizedChannels(
@@ -805,6 +986,15 @@ export async function updateAuthorizedRoomRateMapping(
     })
     .where(eq(otaRoomRateMappings.id, mappingId))
     .returning();
+
+  if (updated.isActive) {
+    await autoSyncHotelChannels({
+      hotelId: existing.hotelId,
+      triggerEvent: "mapping_updated_auto_sync",
+      triggeredBy: userId,
+      includeRates: true,
+    });
+  }
 
   return updated;
 }
@@ -1246,9 +1436,36 @@ export async function pushLocalCatalogToChannex(
   };
 }
 
-export async function listAuthorizedOtaReservations(userId: string, hotelId?: string) {
-  const { hotelIds } = await resolveAuthorizedHotelIds(userId, hotelId);
-  return listOtaReservationsByHotelIds(hotelIds);
+async function generateHotelBookingId(hotelId: string, externalBookingId: string): Promise<string> {
+  const [hotelRow] = await db
+    .select({ code: hotels.code })
+    .from(hotels)
+    .where(eq(hotels.id, hotelId))
+    .limit(1);
+
+  const prefix = (hotelRow?.code ?? "HTL")
+    .split("-")[0]
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase()
+    .slice(0, 6) || "HTL";
+
+  const suffix =
+    externalBookingId
+      .replace(/[^A-Za-z0-9]/g, "")
+      .toUpperCase()
+      .slice(-6) || String(Date.now()).slice(-6);
+
+  const candidate = `${prefix}-BK-${suffix}`;
+
+  const [collision] = await db
+    .select({ id: otaReservations.id })
+    .from(otaReservations)
+    .where(and(eq(otaReservations.hotelId, hotelId), eq(otaReservations.hotelBookingId, candidate)))
+    .limit(1);
+
+  if (!collision) return candidate;
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-BK-${suffix}-${rand}`;
 }
 
 /**
@@ -1312,7 +1529,7 @@ export async function ingestChannexBookingWebhook(input: {
     throw new AppError(400, "INVALID_BOOKING_DATES", "OTA booking revision missing check-in/check-out dates.");
   }
 
-  // Resolve roomCategoryId via mapping
+  // Resolve roomCategoryId via explicit mapping, or auto-map by OTA room type name
   let mappedCategoryId: string | null = null;
   if (revision.externalRoomTypeId) {
     const [mapping] = await db
@@ -1328,10 +1545,63 @@ export async function ingestChannexBookingWebhook(input: {
     mappedCategoryId = mapping?.roomCategoryId ?? null;
   }
 
+  if (!mappedCategoryId) {
+    const rawRooms = Array.isArray(rawPayload.rooms)
+      ? (rawPayload.rooms as Array<Record<string, unknown>>)
+      : [];
+    const firstRawRoom = rawRooms[0] ?? {};
+    const externalRoomName = String(
+      firstRawRoom.room_type_name ??
+        firstRawRoom.room_name ??
+        firstRawRoom.title ??
+        rawPayload.room_type_name ??
+        rawPayload.room_name ??
+        "",
+    ).trim();
+
+    if (externalRoomName) {
+      const hotelCategories = await db
+        .select({ id: roomCategories.id, name: roomCategories.name, code: roomCategories.code })
+        .from(roomCategories)
+        .where(
+          and(
+            eq(roomCategories.hotelId, connection.hotelId),
+            eq(roomCategories.status, "active"),
+          ),
+        );
+      const matched = matchRoomCategoryByName(externalRoomName, hotelCategories);
+      if (matched) {
+        mappedCategoryId = matched.category.id;
+        // Persist the auto-discovered mapping when externalRoomTypeId is known
+        if (revision.externalRoomTypeId) {
+          const extRateId = String(
+            firstRawRoom.rate_plan_id ?? `auto-${revision.externalRoomTypeId}`,
+          );
+          const extRateName = String(firstRawRoom.rate_plan_name ?? "Auto-Mapped Rate Plan");
+          await db
+            .insert(otaRoomRateMappings)
+            .values({
+              hotelId: connection.hotelId,
+              channelConnectionId: connection.id,
+              roomCategoryId: matched.category.id,
+              ratePlanId: null,
+              externalRoomTypeId: revision.externalRoomTypeId,
+              externalRoomTypeName: externalRoomName,
+              externalRatePlanId: extRateId,
+              externalRatePlanName: extRateName,
+              markupPercent: "0.00",
+              status: "mapped",
+              isActive: true,
+            })
+            .onConflictDoNothing();
+        }
+      }
+    }
+  }
+
   const commissionPercent = Number(connection.commissionPercent);
   const commissionAmount = Math.round(revision.grossAmount * (commissionPercent / 100) * 100) / 100;
   const netAmount = Math.max(0, Math.round((revision.grossAmount - commissionAmount) * 100) / 100);
-  const reservationCode = `OTA-${connection.channelCode}-${revision.bookingId.slice(-8).toUpperCase()}`;
 
   const existingResRows = await db
     .select()
@@ -1346,6 +1616,10 @@ export async function ingestChannexBookingWebhook(input: {
     .limit(1);
 
   const existingReservation = existingResRows[0] ?? null;
+  const hotelBookingId =
+    existingReservation?.hotelBookingId ??
+    (await generateHotelBookingId(connection.hotelId, revision.bookingId));
+  const reservationCode = hotelBookingId;
   let allocationId = existingReservation?.allocationId ?? null;
   let overbooked = false;
 
@@ -1435,18 +1709,12 @@ export async function ingestChannexBookingWebhook(input: {
       .where(eq(roomAllocations.id, allocationId));
   }
 
-  const ack = revision.revisionId
-    ? await channexAdapter.acknowledgeBookingRevision({
-        revisionId: revision.revisionId,
-        apiKey: decryptedKey,
-      })
-    : { ok: true, mode: "simulated" as const };
-
   let savedReservation;
   if (existingReservation) {
     const [updated] = await db
       .update(otaReservations)
       .set({
+        hotelBookingId,
         externalRevisionId: revision.revisionId,
         allocationId,
         guestName: revision.guestName,
@@ -1463,7 +1731,6 @@ export async function ingestChannexBookingWebhook(input: {
         paymentCollectionType: revision.paymentCollectionType,
         bookingStatus: revision.status,
         rawPayload: revision.raw,
-        acknowledgedAt: ack.ok ? new Date() : existingReservation.acknowledgedAt,
         updatedAt: new Date(),
       })
       .where(eq(otaReservations.id, existingReservation.id))
@@ -1479,6 +1746,7 @@ export async function ingestChannexBookingWebhook(input: {
         provider: "channex",
         channelName: revision.channelName,
         externalBookingId: revision.bookingId,
+        hotelBookingId,
         externalRevisionId: revision.revisionId,
         guestName: revision.guestName,
         guestEmail: revision.guestEmail,
@@ -1495,10 +1763,27 @@ export async function ingestChannexBookingWebhook(input: {
         paymentCollectionType: revision.paymentCollectionType,
         bookingStatus: revision.status,
         rawPayload: revision.raw,
-        acknowledgedAt: ack.ok ? new Date() : null,
+        acknowledgedAt: null,
       })
       .returning();
     savedReservation = inserted;
+  }
+
+  // Acknowledge to Channex ONLY after the reservation is safely persisted in PostgreSQL
+  const ack = revision.revisionId
+    ? await channexAdapter.acknowledgeBookingRevision({
+        revisionId: revision.revisionId,
+        apiKey: decryptedKey,
+      })
+    : { ok: true, mode: "simulated" as const };
+
+  if (ack.ok) {
+    const [acked] = await db
+      .update(otaReservations)
+      .set({ acknowledgedAt: new Date(), updatedAt: new Date() })
+      .where(eq(otaReservations.id, savedReservation.id))
+      .returning();
+    if (acked) savedReservation = acked;
   }
 
   if (overbooked) {
@@ -1528,5 +1813,646 @@ export async function ingestChannexBookingWebhook(input: {
     allocationId,
     overbooked,
     acknowledged: ack.ok,
+  };
+}
+
+// ============================================================================
+// OTA Reservations — Listing, Feed Pull, Room Assignment & Retry Sync
+// ============================================================================
+
+export type OtaReservationSyncState =
+  | "synced"
+  | "pending_mapping"
+  | "modified"
+  | "cancelled"
+  | "error";
+
+export type OtaReservationDTO = {
+  id: string;
+  hotelId: string;
+  hotelName: string;
+  channelConnectionId: string | null;
+  allocationId: string | null;
+  reservationCode: string | null;
+  roomId: string | null;
+  roomNumber: string | null;
+  roomCategoryId: string | null;
+  roomCategoryName: string | null;
+  provider: string;
+  channelName: string;
+  externalBookingId: string;
+  hotelBookingId: string | null;
+  externalRevisionId: string;
+  guestName: string;
+  guestEmail: string | null;
+  guestPhone: string | null;
+  checkInDate: string;
+  checkOutDate: string;
+  adults: number;
+  children: number;
+  currency: string;
+  grossAmount: number;
+  commissionAmount: number;
+  netAmount: number;
+  paymentCollectionType: "ota_prepaid" | "pay_at_hotel";
+  bookingStatus: "new" | "modified" | "cancelled";
+  allocationStatus: string | null;
+  syncState: OtaReservationSyncState;
+  conflictMessage: string | null;
+  acknowledgedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type OtaReservationsOverview = {
+  reservations: OtaReservationDTO[];
+  summary: {
+    total: number;
+    syncedConfirmed: number;
+    pendingMapping: number;
+    syncExceptions: number;
+  };
+  channels: string[];
+};
+
+export async function listAuthorizedOtaReservations(
+  userId: string,
+  filters: {
+    hotelId?: string;
+    channel?: string;
+    syncState?: string;
+    search?: string;
+  } = {},
+): Promise<OtaReservationsOverview> {
+  const { hotelIds } = await resolveAuthorizedHotelIds(userId, filters.hotelId);
+  if (hotelIds.length === 0) {
+    return {
+      reservations: [],
+      summary: { total: 0, syncedConfirmed: 0, pendingMapping: 0, syncExceptions: 0 },
+      channels: [],
+    };
+  }
+
+  const [rows, openConflicts] = await Promise.all([
+    db
+      .select({
+        id: otaReservations.id,
+        hotelId: otaReservations.hotelId,
+        hotelName: hotels.name,
+        channelConnectionId: otaReservations.channelConnectionId,
+        allocationId: otaReservations.allocationId,
+        reservationCode: roomAllocations.reservationCode,
+        allocationStatus: roomAllocations.status,
+        roomId: roomAllocations.roomId,
+        roomNumber: rooms.roomNumber,
+        roomCategoryId: otaReservations.roomCategoryId,
+        roomCategoryName: roomCategories.name,
+        provider: otaReservations.provider,
+        channelName: otaReservations.channelName,
+        externalBookingId: otaReservations.externalBookingId,
+        hotelBookingId: otaReservations.hotelBookingId,
+        externalRevisionId: otaReservations.externalRevisionId,
+        guestName: otaReservations.guestName,
+        guestEmail: otaReservations.guestEmail,
+        guestPhone: otaReservations.guestPhone,
+        checkInDate: otaReservations.checkInDate,
+        checkOutDate: otaReservations.checkOutDate,
+        adults: otaReservations.adults,
+        children: otaReservations.children,
+        currency: otaReservations.currency,
+        grossAmount: otaReservations.grossAmount,
+        commissionAmount: otaReservations.commissionAmount,
+        netAmount: otaReservations.netAmount,
+        paymentCollectionType: otaReservations.paymentCollectionType,
+        bookingStatus: otaReservations.bookingStatus,
+        acknowledgedAt: otaReservations.acknowledgedAt,
+        createdAt: otaReservations.createdAt,
+        updatedAt: otaReservations.updatedAt,
+      })
+      .from(otaReservations)
+      .innerJoin(hotels, eq(otaReservations.hotelId, hotels.id))
+      .leftJoin(roomCategories, eq(otaReservations.roomCategoryId, roomCategories.id))
+      .leftJoin(roomAllocations, eq(otaReservations.allocationId, roomAllocations.id))
+      .leftJoin(rooms, eq(roomAllocations.roomId, rooms.id))
+      .where(inArray(otaReservations.hotelId, hotelIds))
+      .orderBy(desc(otaReservations.createdAt))
+      .limit(200),
+    db
+      .select({
+        conflictDetails: otaSyncLogs.conflictDetails,
+        payload: otaSyncLogs.payload,
+      })
+      .from(otaSyncLogs)
+      .where(and(inArray(otaSyncLogs.hotelId, hotelIds), eq(otaSyncLogs.conflictStatus, "open"))),
+  ]);
+
+  const conflictByBookingId = new Map<string, string>();
+  for (const conflict of openConflicts) {
+    const extId =
+      conflict.payload && typeof conflict.payload.externalBookingId === "string"
+        ? conflict.payload.externalBookingId
+        : null;
+    if (extId && conflict.conflictDetails) {
+      conflictByBookingId.set(extId, conflict.conflictDetails);
+    }
+  }
+
+  const allDtos: OtaReservationDTO[] = rows.map((row) => {
+    const conflictMessage = conflictByBookingId.get(row.externalBookingId) ?? null;
+    let syncState: OtaReservationSyncState;
+    if (row.bookingStatus === "cancelled") {
+      syncState = "cancelled";
+    } else if (conflictMessage || !row.acknowledgedAt) {
+      syncState = "error";
+    } else if (!row.allocationId) {
+      syncState = "pending_mapping";
+    } else if (row.bookingStatus === "modified") {
+      syncState = "modified";
+    } else {
+      syncState = "synced";
+    }
+
+    return {
+      id: row.id,
+      hotelId: row.hotelId,
+      hotelName: row.hotelName,
+      channelConnectionId: row.channelConnectionId,
+      allocationId: row.allocationId,
+      reservationCode: row.reservationCode ?? null,
+      roomId: row.roomId ?? null,
+      roomNumber: row.roomNumber ?? null,
+      roomCategoryId: row.roomCategoryId ?? null,
+      roomCategoryName: row.roomCategoryName ?? null,
+      provider: row.provider,
+      channelName: row.channelName,
+      externalBookingId: row.externalBookingId,
+      hotelBookingId: row.hotelBookingId ?? row.reservationCode ?? null,
+      externalRevisionId: row.externalRevisionId,
+      guestName: row.guestName,
+      guestEmail: row.guestEmail ?? null,
+      guestPhone: row.guestPhone ?? null,
+      checkInDate: row.checkInDate,
+      checkOutDate: row.checkOutDate,
+      adults: row.adults,
+      children: row.children,
+      currency: row.currency,
+      grossAmount: Number(row.grossAmount),
+      commissionAmount: Number(row.commissionAmount),
+      netAmount: Number(row.netAmount),
+      paymentCollectionType: row.paymentCollectionType,
+      bookingStatus: row.bookingStatus,
+      allocationStatus: row.allocationStatus ?? null,
+      syncState,
+      conflictMessage,
+      acknowledgedAt: row.acknowledgedAt ? row.acknowledgedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
+
+  const channels = [...new Set(allDtos.map((r) => r.channelName))].sort();
+
+  const summary = {
+    total: allDtos.length,
+    syncedConfirmed: allDtos.filter(
+      (r) => r.syncState === "synced" || r.syncState === "modified",
+    ).length,
+    pendingMapping: allDtos.filter((r) => r.syncState === "pending_mapping").length,
+    syncExceptions: allDtos.filter((r) => r.syncState === "error").length,
+  };
+
+  let filtered = allDtos;
+  if (filters.channel && filters.channel !== "all") {
+    const ch = filters.channel.toLowerCase();
+    filtered = filtered.filter((r) => r.channelName.toLowerCase() === ch);
+  }
+  if (filters.syncState && filters.syncState !== "all") {
+    filtered = filtered.filter((r) => r.syncState === filters.syncState);
+  }
+  if (filters.search && filters.search.trim()) {
+    const q = filters.search.trim().toLowerCase();
+    filtered = filtered.filter(
+      (r) =>
+        r.externalBookingId.toLowerCase().includes(q) ||
+        (r.hotelBookingId && r.hotelBookingId.toLowerCase().includes(q)) ||
+        (r.reservationCode && r.reservationCode.toLowerCase().includes(q)) ||
+        r.guestName.toLowerCase().includes(q) ||
+        r.channelName.toLowerCase().includes(q),
+    );
+  }
+
+  return { reservations: filtered, summary, channels };
+}
+
+export async function pullAuthorizedOtaBookings(userId: string, hotelId?: string) {
+  const { access, hotelIds } = await resolveAuthorizedHotelIds(userId, hotelId);
+  if (hotelIds.length === 0) {
+    return { mode: "simulated" as const, fetched: 0, ingested: 0, errors: [] as string[] };
+  }
+
+  for (const hId of hotelIds) {
+    assertHotelOtaWrite(access, hId, "update");
+  }
+
+  const connections = await listChannelConnectionsByHotelIds(hotelIds);
+  const activeConnections = connections.filter(
+    (c) => c.isSyncEnabled && normalizeChannelStatus(c.status) !== "disabled",
+  );
+
+  if (activeConnections.length === 0) {
+    return { mode: "simulated" as const, fetched: 0, ingested: 0, errors: [] as string[] };
+  }
+
+  const allowedPropertyIds = new Set(
+    activeConnections.flatMap((c) => [c.channexPropertyId, c.externalPropertyId].filter(Boolean)),
+  );
+
+  const decryptedKey = decryptOtaSecret(activeConnections[0].encryptedApiKey);
+  const feed = await channexAdapter.fetchBookingRevisionsFeed({ apiKey: decryptedKey });
+
+  let ingested = 0;
+  const errors: string[] = [];
+
+  for (const rev of feed.revisions) {
+    if (!allowedPropertyIds.has(rev.propertyId)) continue;
+    try {
+      await ingestChannexBookingWebhook({
+        event: `booking_${rev.status}`,
+        propertyId: rev.propertyId,
+        revisionId: rev.revisionId,
+        bookingId: rev.bookingId,
+        payload: rev.raw,
+      });
+      ingested += 1;
+    } catch (error) {
+      errors.push(
+        `Booking ${rev.bookingId}: ${error instanceof Error ? error.message : "Ingestion failed"}`,
+      );
+    }
+  }
+
+  return {
+    mode: feed.mode,
+    fetched: feed.revisions.length,
+    ingested,
+    errors,
+  };
+}
+
+export async function assignRoomToOtaReservation(
+  userId: string,
+  reservationId: string,
+  input: { roomId: string; notes?: string | null },
+) {
+  const [reservation] = await db
+    .select()
+    .from(otaReservations)
+    .where(eq(otaReservations.id, reservationId))
+    .limit(1);
+
+  if (!reservation) {
+    throw new AppError(404, "NOT_FOUND", "OTA reservation not found.");
+  }
+
+  const access = await requireActiveAccess(userId);
+  assertHotelOtaWrite(access, reservation.hotelId, "update");
+
+  if (reservation.bookingStatus === "cancelled") {
+    throw new AppError(400, "BOOKING_CANCELLED", "Cannot assign a room to a cancelled OTA booking.");
+  }
+
+  const [room] = await db
+    .select()
+    .from(rooms)
+    .where(and(eq(rooms.id, input.roomId), eq(rooms.hotelId, reservation.hotelId)))
+    .limit(1);
+
+  if (!room || !room.isActive) {
+    throw new AppError(404, "ROOM_NOT_FOUND", "Selected active room not found in this hotel.");
+  }
+
+  const [activeBlocks, activeAllocations] = await Promise.all([
+    db
+      .select({
+        roomId: roomBlocks.roomId,
+        startDate: roomBlocks.startDate,
+        endDate: roomBlocks.endDate,
+        status: roomBlocks.status,
+      })
+      .from(roomBlocks)
+      .where(and(eq(roomBlocks.hotelId, reservation.hotelId), eq(roomBlocks.status, "active"))),
+    db
+      .select({
+        id: roomAllocations.id,
+        roomId: roomAllocations.roomId,
+        checkInDate: roomAllocations.checkInDate,
+        checkOutDate: roomAllocations.checkOutDate,
+        status: roomAllocations.status,
+      })
+      .from(roomAllocations)
+      .where(eq(roomAllocations.hotelId, reservation.hotelId)),
+  ]);
+
+  const otherAllocations = activeAllocations.filter((a) => a.id !== reservation.allocationId);
+  const state = computeRoomAvailabilityState(
+    room,
+    reservation.checkInDate,
+    reservation.checkOutDate,
+    otherAllocations,
+    activeBlocks,
+    todayIsoDate(),
+  );
+
+  if (state !== "available") {
+    throw new AppError(
+      409,
+      "ROOM_UNAVAILABLE",
+      `Room ${room.roomNumber} is currently ${state} for ${reservation.checkInDate} to ${reservation.checkOutDate}.`,
+    );
+  }
+
+  const hotelBookingId =
+    reservation.hotelBookingId ??
+    (await generateHotelBookingId(reservation.hotelId, reservation.externalBookingId));
+
+  let allocationId = reservation.allocationId;
+  if (allocationId) {
+    await db
+      .update(roomAllocations)
+      .set({
+        roomId: room.id,
+        categoryId: room.categoryId,
+        notes: input.notes ?? undefined,
+        updatedAt: new Date(),
+      })
+      .where(eq(roomAllocations.id, allocationId));
+  } else {
+    const [inserted] = await db
+      .insert(roomAllocations)
+      .values({
+        hotelId: reservation.hotelId,
+        roomId: room.id,
+        categoryId: room.categoryId,
+        reservationCode: hotelBookingId,
+        guestName: reservation.guestName,
+        source: "ota",
+        channelName: reservation.channelName,
+        checkInDate: reservation.checkInDate,
+        checkOutDate: reservation.checkOutDate,
+        status: "confirmed",
+        notes: input.notes ?? `Assigned from OTA booking ${reservation.externalBookingId}`,
+        createdBy: userId,
+      })
+      .returning();
+    allocationId = inserted.id;
+  }
+
+  const [updated] = await db
+    .update(otaReservations)
+    .set({
+      hotelBookingId,
+      allocationId,
+      roomCategoryId: room.categoryId,
+      updatedAt: new Date(),
+    })
+    .where(eq(otaReservations.id, reservation.id))
+    .returning();
+
+  // Resolve any open conflict logs for this booking
+  const openConflicts = await db
+    .select({ id: otaSyncLogs.id, payload: otaSyncLogs.payload })
+    .from(otaSyncLogs)
+    .where(
+      and(
+        eq(otaSyncLogs.hotelId, reservation.hotelId),
+        eq(otaSyncLogs.conflictStatus, "open"),
+      ),
+    );
+  for (const log of openConflicts) {
+    if (log.payload?.externalBookingId === reservation.externalBookingId) {
+      await db
+        .update(otaSyncLogs)
+        .set({ conflictStatus: "resolved", resolvedBy: userId, resolvedAt: new Date() })
+        .where(eq(otaSyncLogs.id, log.id));
+    }
+  }
+
+  await writeAuditLog({
+    userId,
+    hotelId: reservation.hotelId,
+    action: "ota_reservation.room_assigned",
+    entityType: "ota_reservation",
+    entityId: reservation.id,
+    metadata: {
+      externalBookingId: reservation.externalBookingId,
+      roomId: room.id,
+      roomNumber: room.roomNumber,
+      allocationId,
+    },
+  });
+
+  await triggerOtaAvailabilityRecalculation({
+    hotelId: reservation.hotelId,
+    channelName: reservation.channelName,
+    triggerEvent: "ota_reservation_room_assigned",
+    affectedCategoryId: room.categoryId,
+    affectedRoomId: room.id,
+    triggeredBy: userId,
+  });
+
+  return { reservation: updated, allocationId, roomNumber: room.roomNumber };
+}
+
+export async function retryOtaReservationSync(userId: string, reservationId: string) {
+  const [reservation] = await db
+    .select()
+    .from(otaReservations)
+    .where(eq(otaReservations.id, reservationId))
+    .limit(1);
+
+  if (!reservation) {
+    throw new AppError(404, "NOT_FOUND", "OTA reservation not found.");
+  }
+
+  const access = await requireActiveAccess(userId);
+  assertHotelOtaWrite(access, reservation.hotelId, "update");
+
+  const connection = reservation.channelConnectionId
+    ? await findChannelConnectionById(reservation.channelConnectionId)
+    : null;
+
+  const propertyId = connection?.channexPropertyId ?? connection?.externalPropertyId;
+  if (!propertyId) {
+    throw new AppError(
+      400,
+      "MISSING_CHANNEL_CONNECTION",
+      "This reservation is not linked to an active Channex channel connection.",
+    );
+  }
+
+  const result = await ingestChannexBookingWebhook({
+    event: `booking_${reservation.bookingStatus}`,
+    propertyId,
+    revisionId: reservation.externalRevisionId,
+    bookingId: reservation.externalBookingId,
+    payload: reservation.rawPayload,
+  });
+
+  await writeAuditLog({
+    userId,
+    hotelId: reservation.hotelId,
+    action: "ota_reservation.sync_retried",
+    entityType: "ota_reservation",
+    entityId: reservation.id,
+    metadata: {
+      externalBookingId: reservation.externalBookingId,
+      allocationId: result.allocationId,
+      overbooked: result.overbooked,
+      acknowledged: result.acknowledged,
+    },
+  });
+
+  return result;
+}
+
+/**
+ * Automatically maps external Channex room types and rate plans to local hotel
+ * room categories and active rate plans using fuzzy name/code/meal-plan matching,
+ * then pushes availability & rates for newly mapped connections.
+ */
+export async function autoMapAuthorizedConnections(
+  userId: string,
+  input: { hotelId?: string; connectionId?: string } = {},
+) {
+  const { access, hotelIds } = await resolveAuthorizedHotelIds(userId, input.hotelId);
+  for (const hId of hotelIds) {
+    assertHotelOtaWrite(access, hId, "update");
+  }
+
+  let targetConnections = await listChannelConnectionsByHotelIds(hotelIds);
+  if (input.connectionId) {
+    targetConnections = targetConnections.filter((c) => c.id === input.connectionId);
+  }
+  targetConnections = targetConnections.filter(
+    (c) => normalizeChannelStatus(c.status) !== "disabled",
+  );
+
+  let mappedCreated = 0;
+  let alreadyMapped = 0;
+  let unmatchedCount = 0;
+  const unmatchedNames: string[] = [];
+  const syncedConnectionIds: string[] = [];
+
+  for (const conn of targetConnections) {
+    const decryptedKey = decryptOtaSecret(conn.encryptedApiKey);
+    const propertyId = conn.channexPropertyId || conn.externalPropertyId;
+    const { listings } = await channexAdapter.fetchExternalListings({
+      propertyId,
+      apiKey: decryptedKey,
+    });
+
+    const [categories, activeRatePlans, existingMappings] = await Promise.all([
+      db
+        .select({ id: roomCategories.id, name: roomCategories.name, code: roomCategories.code })
+        .from(roomCategories)
+        .where(and(eq(roomCategories.hotelId, conn.hotelId), eq(roomCategories.status, "active"))),
+      db
+        .select({
+          id: roomRatePlans.id,
+          roomCategoryId: roomRatePlans.roomCategoryId,
+          planName: roomRatePlans.planName,
+          defaultMealPlan: roomRatePlans.defaultMealPlan,
+        })
+        .from(roomRatePlans)
+        .where(and(eq(roomRatePlans.hotelId, conn.hotelId), eq(roomRatePlans.status, "active"))),
+      db
+        .select()
+        .from(otaRoomRateMappings)
+        .where(eq(otaRoomRateMappings.channelConnectionId, conn.id)),
+    ]);
+
+    const existingKeys = new Set(
+      existingMappings.map((m) => `${m.roomCategoryId}:${m.externalRatePlanId}`),
+    );
+    let createdForConn = 0;
+
+    for (const listing of listings) {
+      const catMatch = matchRoomCategoryByName(listing.externalRoomTypeName, categories);
+      if (!catMatch) {
+        unmatchedCount += 1;
+        unmatchedNames.push(listing.externalRoomTypeName);
+        continue;
+      }
+
+      const key = `${catMatch.category.id}:${listing.externalRatePlanId}`;
+      if (existingKeys.has(key)) {
+        alreadyMapped += 1;
+        continue;
+      }
+
+      const matchedPlan = matchRatePlanForCategory(
+        catMatch.category.id,
+        listing.externalRatePlanName,
+        activeRatePlans,
+      );
+
+      await db
+        .insert(otaRoomRateMappings)
+        .values({
+          hotelId: conn.hotelId,
+          channelConnectionId: conn.id,
+          roomCategoryId: catMatch.category.id,
+          ratePlanId: matchedPlan?.id ?? null,
+          externalRoomTypeId: listing.externalRoomTypeId,
+          externalRoomTypeName: listing.externalRoomTypeName,
+          externalRatePlanId: listing.externalRatePlanId,
+          externalRatePlanName: listing.externalRatePlanName,
+          markupPercent: "0.00",
+          status: "mapped",
+          isActive: true,
+        })
+        .onConflictDoNothing();
+
+      existingKeys.add(key);
+      mappedCreated += 1;
+      createdForConn += 1;
+    }
+
+    if (createdForConn > 0) {
+      await writeAuditLog({
+        userId,
+        hotelId: conn.hotelId,
+        action: "ota_mapping.auto_mapped",
+        entityType: "ota_channel_connection",
+        entityId: conn.id,
+        metadata: {
+          channelName: conn.channelName,
+          createdForConn,
+        },
+      });
+
+      if (conn.isSyncEnabled) {
+        try {
+          await executeChannelSync(conn, {
+            daysAhead: 30,
+            includeRates: true,
+            triggeredBy: userId,
+            triggerEvent: "auto_map_initial_sync",
+          });
+          syncedConnectionIds.push(conn.id);
+        } catch {
+          // Non-fatal; mapping was still saved
+        }
+      }
+    }
+  }
+
+  return {
+    connectionsProcessed: targetConnections.length,
+    mappedCreated,
+    alreadyMapped,
+    unmatchedCount,
+    unmatchedNames: [...new Set(unmatchedNames)],
+    syncedConnections: syncedConnectionIds.length,
   };
 }
