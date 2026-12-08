@@ -1,12 +1,7 @@
-import { ReservationPageShell } from "../reservation-page-shell";
-import { PaymentPageContent } from "../payment-pages";
+import { redirect } from "next/navigation";
 
 export const instant = false;
 
-export default function RecordEditPaymentPage() {
-  return (
-    <ReservationPageShell activeHref="/dashboard/record-edit-payment">
-      <PaymentPageContent page="record-payment" />
-    </ReservationPageShell>
-  );
+export default function LegacyRecordEditPaymentPage() {
+  redirect("/dashboard/record-payment");
 }

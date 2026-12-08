@@ -38,11 +38,14 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/add-edit-room-and-rate-mapping": "/dashboard/room-rate-mapping",
   "/dashboard/add-edit-guest": "/dashboard/guest-management",
   "/dashboard/generate-edit-invoice": "/dashboard/invoices",
+  "/dashboard/edit-invoice": "/dashboard/invoices",
+  "/dashboard/generate-invoice": "/dashboard/invoices",
   "/dashboard/add-edit-channel-connection": "/dashboard/channel-connections",
   "/dashboard/add-edit-rate-plan": "/dashboard/room-pricing",
   "/dashboard/add-edit-miscellaneous-charge": "/dashboard/misc-charges",
   "/dashboard/add-edit-service-assignment": "/dashboard/service-manager-assignments",
   "/dashboard/record-edit-payment": "/dashboard/payment-transactions",
+  "/dashboard/record-payment": "/dashboard/payment-transactions",
   "/dashboard/schedule-edit-inspection": "/dashboard/room-inspections",
   "/dashboard/add-edit-reservation": "/dashboard/all-reservations",
 };
@@ -68,10 +71,7 @@ export function isSuperAdminAccess(access: SidebarAccessProfile): boolean {
   return access.isSuperAdmin;
 }
 
-export function canViewNavResource(
-  resource: string,
-  access: SidebarAccessProfile | null,
-): boolean {
+export function canViewNavResource(resource: string, access: SidebarAccessProfile | null): boolean {
   if (!access) return true;
   if (isSuperAdminAccess(access)) return true;
 

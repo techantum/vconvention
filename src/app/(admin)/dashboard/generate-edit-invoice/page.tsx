@@ -1,12 +1,7 @@
-import { ReservationPageShell } from "../reservation-page-shell";
-import { PaymentPageContent } from "../payment-pages";
+import { redirect } from "next/navigation";
 
 export const instant = false;
 
 export default function GenerateEditInvoicePage() {
-  return (
-    <ReservationPageShell activeHref="/dashboard/generate-edit-invoice">
-      <PaymentPageContent page="generate-invoice" />
-    </ReservationPageShell>
-  );
+  redirect("/dashboard/edit-invoice");
 }
