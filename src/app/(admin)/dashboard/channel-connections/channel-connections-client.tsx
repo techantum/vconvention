@@ -69,6 +69,11 @@ export function ChannelConnectionsClient({
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
     null,
   );
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    const saved = window.localStorage.getItem("vconvention_ota_autosync_5m");
+    return saved === null ? true : saved === "true";
+  });
   const autoSyncBusyRef = useRef(false);
 
   // Connect / Configure Modal State
@@ -93,6 +98,8 @@ export function ChannelConnectionsClient({
   const [loadingChannexProps, setLoadingChannexProps] = useState(false);
   const [creatingChannexProp, setCreatingChannexProp] = useState(false);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const hotelNameById = new Map(hotels.map((h) => [h.id, h.name]));
@@ -118,11 +125,12 @@ export function ChannelConnectionsClient({
     }
   }, []);
 
+  const hasEnabledChannels = overview.connections.some(
+    (c) => c.isSyncEnabled && c.status !== "disabled",
+  );
+
   useEffect(() => {
-    const enabledChannelsCount = overview.connections.filter(
-      (c) => c.isSyncEnabled && c.status !== "disabled",
-    ).length;
-    if (enabledChannelsCount === 0) return;
+    if (!autoSyncEnabled || !hasEnabledChannels) return;
 
     const timer = window.setInterval(async () => {
       if (document.visibilityState !== "visible" || autoSyncBusyRef.current) return;
@@ -150,7 +158,15 @@ export function ChannelConnectionsClient({
     }, 5 * 60 * 1000);
 
     return () => window.clearInterval(timer);
-  }, [overview.connections, selectedHotelId, refreshOverview]);
+  }, [autoSyncEnabled, hasEnabledChannels, selectedHotelId, refreshOverview]);
+
+  function handleToggleAutoSync() {
+    const next = !autoSyncEnabled;
+    setAutoSyncEnabled(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("vconvention_ota_autosync_5m", String(next));
+    }
+  }
 
   async function handleHotelChange(nextHotelId: string) {
     setSelectedHotelId(nextHotelId);
@@ -174,6 +190,8 @@ export function ChannelConnectionsClient({
     setFormCommission(String(first.defaultCommission));
     setFormIsSyncEnabled(true);
     setModalNotice(null);
+    setModalError(null);
+    setConfirmDelete(false);
     setShowAdvanced(false);
     setModalOpen(true);
   }
@@ -189,6 +207,8 @@ export function ChannelConnectionsClient({
     setFormCommission(String(conn.commissionPercent));
     setFormIsSyncEnabled(conn.isSyncEnabled);
     setModalNotice(null);
+    setModalError(null);
+    setConfirmDelete(false);
     setShowAdvanced(true);
     setModalOpen(true);
   }
@@ -261,8 +281,18 @@ export function ChannelConnectionsClient({
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     const targetHotelId = editingConnection ? editingConnection.hotelId : formHotelId;
-    if (!targetHotelId) return;
+    if (!targetHotelId) {
+      setModalError("Please select a hotel property.");
+      return;
+    }
+    const parsedCommission = formCommission.trim() === "" ? NaN : Number(formCommission);
+    if (!Number.isFinite(parsedCommission) || parsedCommission < 0 || parsedCommission > 100) {
+      setModalError("OTA Commission must be a valid percentage between 0% and 100%.");
+      return;
+    }
+
     setSavingForm(true);
+    setModalError(null);
     setFeedback(null);
 
     try {
@@ -276,7 +306,7 @@ export function ChannelConnectionsClient({
             externalPropertyId: formExternalPropertyId,
             channexPropertyId: formChannexPropertyId || null,
             ...(formApiKey.trim() ? { apiKey: formApiKey.trim() } : {}),
-            commissionPercent: Number(formCommission),
+            commissionPercent: parsedCommission,
             isSyncEnabled: formIsSyncEnabled,
           }),
         });
@@ -295,7 +325,7 @@ export function ChannelConnectionsClient({
             hotelId: targetHotelId,
             channelCode: formChannelCode,
             channelName: formChannelName,
-            commissionPercent: Number(formCommission),
+            commissionPercent: parsedCommission,
           }),
         });
         const json = await res.json();
@@ -320,7 +350,7 @@ export function ChannelConnectionsClient({
             externalPropertyId: formExternalPropertyId,
             channexPropertyId: formChannexPropertyId || null,
             apiKey: formApiKey.trim() || null,
-            commissionPercent: Number(formCommission),
+            commissionPercent: parsedCommission,
             isSyncEnabled: formIsSyncEnabled,
           }),
         });
@@ -339,10 +369,9 @@ export function ChannelConnectionsClient({
       setModalOpen(false);
       await refreshOverview(selectedHotelId);
     } catch (error) {
-      setFeedback({
-        type: "error",
-        text: error instanceof Error ? error.message : "Could not save channel connection.",
-      });
+      setModalError(
+        error instanceof Error ? error.message : "Could not save channel connection.",
+      );
     } finally {
       setSavingForm(false);
     }
@@ -350,6 +379,7 @@ export function ChannelConnectionsClient({
 
   async function handleDeleteConnection(conn: ChannelConnectionDTO) {
     setSavingForm(true);
+    setModalError(null);
     setFeedback(null);
     try {
       const res = await fetch(`/api/ota/connections/${conn.id}`, {
@@ -361,13 +391,13 @@ export function ChannelConnectionsClient({
         throw new Error(json?.error?.message ?? "Failed to delete channel connection.");
       }
       setModalOpen(false);
+      setConfirmDelete(false);
       setFeedback({ type: "success", text: `${conn.channelName} connection removed.` });
       await refreshOverview(selectedHotelId);
     } catch (error) {
-      setFeedback({
-        type: "error",
-        text: error instanceof Error ? error.message : "Could not delete channel connection.",
-      });
+      setModalError(
+        error instanceof Error ? error.message : "Could not delete channel connection.",
+      );
     } finally {
       setSavingForm(false);
     }
@@ -472,23 +502,40 @@ export function ChannelConnectionsClient({
           : [selectedHotelId];
 
       let totalSynced = 0;
+      const failedHotels: string[] = [];
       for (const hid of targetHotelIds) {
-        const res = await fetch("/api/ota/connections/sync-all", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ hotelId: hid, daysAhead: 30, includeRates: true }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json?.error?.message ?? "Global sync failed.");
+        try {
+          const res = await fetch("/api/ota/connections/sync-all", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hotelId: hid, daysAhead: 30, includeRates: true }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json.ok) {
+            failedHotels.push(
+              `${hotelNameById.get(hid) ?? "Hotel"}: ${json?.error?.message ?? "Sync failed"}`,
+            );
+          } else {
+            totalSynced += json.data?.syncedCount ?? 0;
+          }
+        } catch {
+          failedHotels.push(`${hotelNameById.get(hid) ?? "Hotel"}: Network error`);
         }
-        totalSynced += json.data?.syncedCount ?? 0;
       }
-      setFeedback({
-        type: "success",
-        text: `Synced ${totalSynced} active channel(s) via Channex.`,
-      });
+      if (failedHotels.length > 0 && totalSynced === 0) {
+        setFeedback({ type: "error", text: `Global sync failed — ${failedHotels.join("; ")}` });
+      } else if (failedHotels.length > 0) {
+        setFeedback({
+          type: "error",
+          text: `Synced ${totalSynced} channel(s), with errors: ${failedHotels.join("; ")}`,
+        });
+      } else {
+        setFeedback({
+          type: "success",
+          text: `Synced ${totalSynced} active channel(s) via Channex.`,
+        });
+      }
       await refreshOverview(selectedHotelId);
     } catch (error) {
       setFeedback({
@@ -503,9 +550,9 @@ export function ChannelConnectionsClient({
   const { summary, connections } = overview;
 
   return (
-    <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+    <main className="min-w-0 flex-1 p-gutter-xl flex flex-col gap-gutter-xl overflow-x-clip">
       {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-lg">
         <div className="min-w-0 flex flex-col gap-gutter-xs">
           <h1 className="font-title text-page-title text-on-surface">Channel Connections</h1>
           <p className="font-body text-body-md text-on-surface-muted">
@@ -514,13 +561,13 @@ export function ChannelConnectionsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap lg:flex-nowrap shrink-0 items-center gap-gutter-sm">
+        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
           <Select
             aria-label="Select Hotel"
             value={selectedHotelId}
             disabled={loadingHotel || hotels.length === 0}
             onChange={(e) => handleHotelChange(e.target.value)}
-            className="w-44 max-w-[180px] truncate"
+            className="w-40 max-w-[165px] truncate"
           >
             {hotels.length > 1 ? <option value="all">All Hotels</option> : null}
             {hotels.map((hotel) => (
@@ -529,6 +576,29 @@ export function ChannelConnectionsClient({
               </option>
             ))}
           </Select>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoSyncEnabled}
+            onClick={handleToggleAutoSync}
+            title="Automatically sync availability, rates, and bookings every 5 minutes"
+            className="cursor-pointer inline-flex items-center gap-2 h-10 px-3 rounded-control border border-border bg-surface-card hover:bg-surface-muted transition-colors duration-state-change whitespace-nowrap shrink-0"
+          >
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+                autoSyncEnabled ? "bg-primary" : "bg-border"
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                  autoSyncEnabled ? "translate-x-4.5" : "translate-x-1"
+                }`}
+              />
+            </span>
+            <span className="font-label text-label-md text-on-surface">Auto-Sync (5m)</span>
+          </button>
+
           <button
             type="button"
             disabled={syncingAll || connections.length === 0}
@@ -989,7 +1059,7 @@ export function ChannelConnectionsClient({
           aria-labelledby="ota-channel-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
         >
-          <div className="w-full max-w-2xl bg-surface-card border border-border rounded-card p-gutter-xl shadow-lg flex flex-col gap-gutter-xl">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-surface-card border border-border rounded-card p-gutter-xl shadow-lg flex flex-col gap-gutter-xl">
             <div className="flex items-start justify-between border-b border-border pb-gutter-md">
               <div>
                 <h2
@@ -1015,6 +1085,21 @@ export function ChannelConnectionsClient({
             </div>
 
             <form onSubmit={handleFormSubmit} className="flex flex-col gap-gutter-lg">
+              {modalError ? (
+                <div
+                  role="alert"
+                  className="px-gutter-md py-gutter-sm rounded-control border border-error/30 bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-2"
+                >
+                  <span>{modalError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setModalError(null)}
+                    className="cursor-pointer underline opacity-80 hover:opacity-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              ) : null}
               {!editingConnection && !showAdvanced ? (
                 <div className="p-gutter-md rounded-control bg-primary-container/60 border border-primary/20">
                   <p className="font-label text-label-md text-on-primary-container">
@@ -1232,16 +1317,37 @@ export function ChannelConnectionsClient({
                 </label>
               </div>
 
-              <footer className="pt-gutter-md border-t border-border flex items-center justify-between gap-gutter-md">
+              <footer className="pt-gutter-md border-t border-border flex flex-wrap items-center justify-between gap-gutter-md">
                 {editingConnection ? (
-                  <button
-                    type="button"
-                    disabled={savingForm}
-                    onClick={() => handleDeleteConnection(editingConnection)}
-                    className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container hover:opacity-90 font-label text-label-md disabled:opacity-50"
-                  >
-                    Remove Channel
-                  </button>
+                  confirmDelete ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={savingForm}
+                        onClick={() => handleDeleteConnection(editingConnection)}
+                        className="cursor-pointer inline-flex items-center justify-center h-10 px-gutter-md rounded-control bg-error text-on-error font-label text-label-md disabled:opacity-50"
+                      >
+                        {savingForm ? "Removing..." : "Confirm Remove"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingForm}
+                        onClick={() => setConfirmDelete(false)}
+                        className="cursor-pointer h-10 px-2 text-xs text-on-surface-muted hover:text-on-surface"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={savingForm}
+                      onClick={() => setConfirmDelete(true)}
+                      className="cursor-pointer inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container hover:opacity-90 font-label text-label-md disabled:opacity-50"
+                    >
+                      Remove Channel
+                    </button>
+                  )
                 ) : (
                   <span />
                 )}

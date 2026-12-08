@@ -1,7 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hotels,
+  otaReservations,
   otaSyncLogs,
   roomAllocations,
   roomAssetsAmenities,
@@ -16,6 +17,7 @@ import {
   type AccessContext,
 } from "@/lib/permissions/access";
 import {
+  addDaysIso,
   blockOverlapsStay,
   blocksOverlap,
   computeRoomAvailabilityState,
@@ -51,6 +53,7 @@ import {
 } from "@/server/repositories/room-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { assertCategoryCapacityForNewBooking } from "@/server/services/category-capacity-guard";
 import {
   resolveOtaConflictAndResync,
   triggerOtaAvailabilityRecalculation,
@@ -129,6 +132,7 @@ export async function getRoomInventoryDashboardData(
   })();
 
   const selectedHotelIds = await resolveScopedHotelIds(access, "rooms.view", filters.hotelId);
+  await expireStaleRoomBlocks(todayIsoDate(), selectedHotelIds);
 
   const [roomRows, summary, categories, activeBlocks] = await Promise.all([
     listRoomsWithFilters({
@@ -852,6 +856,14 @@ export async function createRoomAllocation(
       );
     }
 
+    // 4. Prevent category-level overbooking against unassigned OTA reservations
+    await assertCategoryCapacityForNewBooking(tx, {
+      hotelId: input.hotelId,
+      categoryId: locked.category_id,
+      checkInDate: input.checkInDate,
+      checkOutDate: input.checkOutDate,
+    });
+
     const [allocation] = await tx
       .insert(roomAllocations)
       .values({
@@ -951,19 +963,42 @@ export async function getRoomAvailabilityData(
   const today = todayIsoDate();
   await expireStaleRoomBlocks(today, selectedHotelIds);
 
-  const [allRooms, categories, activeBlocks, activeAllocations, syncLogs, assignments] =
-    await Promise.all([
-      listRoomsWithFilters({
-        hotelIds: selectedHotelIds,
-        categoryId: query.categoryId,
-        floor: query.floor,
-      }),
-      listCategoriesByHotels(selectedHotelIds, false),
-      listBlocksForHotels(selectedHotelIds, { status: "active" }),
-      listActiveAllocationsForHotels(selectedHotelIds),
-      listOtaSyncLogsForHotels(selectedHotelIds, 25),
-      listServiceAssignments({ hotelIds: selectedHotelIds }).catch(() => []),
-    ]);
+  const [
+    allRooms,
+    categories,
+    activeBlocks,
+    activeAllocations,
+    unassignedOtaReservations,
+    syncLogs,
+    assignments,
+  ] = await Promise.all([
+    listRoomsWithFilters({
+      hotelIds: selectedHotelIds,
+      categoryId: query.categoryId,
+      floor: query.floor,
+    }),
+    listCategoriesByHotels(selectedHotelIds, false),
+    listBlocksForHotels(selectedHotelIds, { status: "active" }),
+    listActiveAllocationsForHotels(selectedHotelIds),
+    selectedHotelIds.length > 0
+      ? db
+          .select({
+            roomCategoryId: otaReservations.roomCategoryId,
+            checkInDate: otaReservations.checkInDate,
+            checkOutDate: otaReservations.checkOutDate,
+          })
+          .from(otaReservations)
+          .where(
+            and(
+              inArray(otaReservations.hotelId, selectedHotelIds),
+              isNull(otaReservations.allocationId),
+              ne(otaReservations.bookingStatus, "cancelled"),
+            ),
+          )
+      : Promise.resolve([]),
+    listOtaSyncLogsForHotels(selectedHotelIds, 25),
+    listServiceAssignments({ hotelIds: selectedHotelIds }).catch(() => []),
+  ]);
 
   function findAssignedManagerName(hotelId: string, floor: string): string | null {
     const hotelAssignments = assignments.filter((a) => a.hotelId === hotelId);
@@ -1041,6 +1076,7 @@ export async function getRoomAvailabilityData(
       occupied: number;
       blocked: number;
       unavailable: number;
+      unassignedOtaHolds: number;
     }
   >();
 
@@ -1058,6 +1094,7 @@ export async function getRoomAvailabilityData(
       occupied: 0,
       blocked: 0,
       unavailable: 0,
+      unassignedOtaHolds: 0,
     };
     bucket.totalRooms += 1;
     if (room.availabilityState === "available") bucket.available += 1;
@@ -1066,6 +1103,39 @@ export async function getRoomAvailabilityData(
     else if (room.availabilityState === "blocked") bucket.blocked += 1;
     else bucket.unavailable += 1;
     categoryBreakdownMap.set(room.categoryId, bucket);
+  }
+
+  // Subtract peak nightly unassigned OTA holds overlapping [startDate, endDate) per category
+  // so Room Availability never over-reports sellable rooms when OTA bookings are pending assignment.
+  for (const bucket of categoryBreakdownMap.values()) {
+    const catOta = unassignedOtaReservations.filter(
+      (res) =>
+        res.roomCategoryId === bucket.categoryId &&
+        staysOverlap(res.checkInDate, res.checkOutDate, query.startDate, query.endDate),
+    );
+    if (catOta.length === 0) continue;
+
+    let peakHolds = 0;
+    let cursor = query.startDate;
+    let guard = 0;
+    while (cursor < query.endDate && guard < 90) {
+      const nextDate = addDaysIso(cursor, 1);
+      const nightHolds = catOta.filter((res) =>
+        staysOverlap(res.checkInDate, res.checkOutDate, cursor, nextDate),
+      ).length;
+      if (nightHolds > peakHolds) peakHolds = nightHolds;
+      cursor = nextDate;
+      guard += 1;
+    }
+
+    if (peakHolds > 0) {
+      bucket.unassignedOtaHolds = peakHolds;
+      const deducted = Math.min(bucket.available, peakHolds);
+      bucket.available -= deducted;
+      bucket.reserved += deducted;
+      totals.available = Math.max(0, totals.available - deducted);
+      totals.reserved += deducted;
+    }
   }
 
   const filteredRooms = query.state

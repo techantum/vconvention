@@ -36,6 +36,7 @@ import {
 import { insertWalkInBooking } from "@/server/repositories/walk-in-booking-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { assertCategoryCapacityForNewBooking } from "@/server/services/category-capacity-guard";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
 
 const GST_RATE = 0.12;
@@ -422,6 +423,13 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
         `Room ${lockedRoom.room_number} is blocked (${overlappingBlock.startDate} to ${overlappingBlock.endDate}).`,
       );
     }
+
+    await assertCategoryCapacityForNewBooking(tx, {
+      hotelId: input.hotelId,
+      categoryId: input.categoryId,
+      checkInDate: input.checkInDate,
+      checkOutDate: input.checkOutDate,
+    });
 
     const [allocation] = await tx
       .insert(roomAllocations)

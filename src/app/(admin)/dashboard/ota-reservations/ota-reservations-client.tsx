@@ -26,6 +26,7 @@ type RoomOption = {
   categoryId: string;
   categoryName?: string;
   status: string;
+  availabilityState?: string;
   isActive: boolean;
 };
 
@@ -140,6 +141,7 @@ export function OtaReservationsClient({
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [selectedRoomId, setSelectedRoomId] = useState("");
   const [assignNotes, setAssignNotes] = useState("");
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [submittingAssign, setSubmittingAssign] = useState(false);
 
   const visibleAssignRooms = useMemo(() => {
@@ -262,6 +264,8 @@ export function OtaReservationsClient({
               : `Channex feed synced: ${fetched} revision(s) checked, ${ingested} booking(s) ingested.`,
       });
       await fetchReservations(selectedHotelId);
+    } catch {
+      setBanner({ type: "error", text: "Network error while pulling OTA bookings." });
     } finally {
       setPulling(false);
     }
@@ -272,29 +276,44 @@ export function OtaReservationsClient({
     setShowAllCategories(false);
     setSelectedRoomId("");
     setAssignNotes("");
+    setAssignError(null);
     setLoadingRooms(true);
     try {
-      const res = await fetch(`/api/rooms?hotelId=${encodeURIComponent(resv.hotelId)}`, {
+      const qs = new URLSearchParams({
+        hotelId: resv.hotelId,
+        startDate: resv.checkInDate,
+        endDate: resv.checkOutDate,
+      });
+      const res = await fetch(`/api/room-availability?${qs.toString()}`, {
         credentials: "same-origin",
       });
       const json = await res.json();
       if (res.ok && json.ok) {
         const list = (json.data.rooms ?? []) as RoomOption[];
-        const activeRooms = list.filter((r) => r.isActive);
-        activeRooms.sort((a, b) => {
+        // Only show rooms actually available for the guest's stay dates (plus their currently assigned room)
+        const freeRooms = list.filter(
+          (r) =>
+            r.isActive &&
+            ((r.availabilityState ?? r.status) === "available" || r.id === resv.roomId),
+        );
+        freeRooms.sort((a, b) => {
           const aMatch = a.categoryId === resv.roomCategoryId ? 0 : 1;
           const bMatch = b.categoryId === resv.roomCategoryId ? 0 : 1;
           if (aMatch !== bMatch) return aMatch - bMatch;
           return a.roomNumber.localeCompare(b.roomNumber);
         });
-        setAllAssignRooms(activeRooms);
+        setAllAssignRooms(freeRooms);
         const matchingRooms = resv.roomCategoryId
-          ? activeRooms.filter((r) => r.categoryId === resv.roomCategoryId)
-          : activeRooms;
+          ? freeRooms.filter((r) => r.categoryId === resv.roomCategoryId)
+          : freeRooms;
         setSelectedRoomId(matchingRooms[0]?.id ?? "");
       } else {
         setAllAssignRooms([]);
+        setAssignError(json.error?.message ?? "Failed to load available rooms for these dates.");
       }
+    } catch {
+      setAllAssignRooms([]);
+      setAssignError("Network error while checking room availability.");
     } finally {
       setLoadingRooms(false);
     }
@@ -304,6 +323,7 @@ export function OtaReservationsClient({
     e.preventDefault();
     if (!assigning || !selectedRoomId) return;
     setSubmittingAssign(true);
+    setAssignError(null);
     setBanner(null);
     try {
       const res = await fetch(`/api/ota/reservations/${assigning.id}/assign`, {
@@ -317,7 +337,7 @@ export function OtaReservationsClient({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setBanner({ type: "error", text: json.error?.message ?? "Failed to assign room." });
+        setAssignError(json.error?.message ?? "Failed to assign room.");
         return;
       }
       setAssigning(null);
@@ -326,6 +346,8 @@ export function OtaReservationsClient({
         text: `Assigned Room ${json.data.roomNumber} to ${assigning.guestName} (${assigning.externalBookingId}).`,
       });
       await fetchReservations(selectedHotelId);
+    } catch {
+      setAssignError("Network error while assigning room.");
     } finally {
       setSubmittingAssign(false);
     }
@@ -351,6 +373,8 @@ export function OtaReservationsClient({
           : `Re-synced and acknowledged ${resv.externalBookingId}.`,
       });
       await fetchReservations(selectedHotelId);
+    } catch {
+      setBanner({ type: "error", text: "Network error while retrying OTA sync." });
     } finally {
       setRetryingId(null);
     }
@@ -876,6 +900,14 @@ export function OtaReservationsClient({
             </div>
 
             <form onSubmit={handleAssignSubmit} className="mt-4 space-y-4">
+              {assignError ? (
+                <div
+                  role="alert"
+                  className="rounded-control border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+                >
+                  {assignError}
+                </div>
+              ) : null}
               <div>
                 <label className="block text-xs font-medium text-on-surface-muted">
                   {assigning.roomCategoryName && !showAllCategories
@@ -887,8 +919,8 @@ export function OtaReservationsClient({
                 ) : visibleAssignRooms.length === 0 ? (
                   <p className="mt-2 text-xs text-amber-700">
                     {assigning.roomCategoryName && !showAllCategories
-                      ? `No active rooms found in "${assigning.roomCategoryName}". Enable "Show other room categories" below to upgrade or override.`
-                      : "No active rooms found in this hotel."}
+                      ? `No free rooms available in "${assigning.roomCategoryName}" for these dates. Enable "Show other room categories" below to upgrade or override.`
+                      : "No free rooms available in this hotel for these stay dates."}
                   </p>
                 ) : (
                   <Select

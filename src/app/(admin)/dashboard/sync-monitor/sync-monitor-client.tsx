@@ -173,6 +173,8 @@ export function SyncMonitorClient({
         text: `Global sync finished: ${json.data.syncedCount} channel(s) pushed, ${json.data.bookingsIngested} booking(s) ingested.`,
       });
       await loadLogs(selectedHotelId, true);
+    } catch {
+      setBanner({ type: "error", text: "Network error while triggering global sync." });
     } finally {
       setTriggeringGlobal(false);
     }
@@ -203,6 +205,8 @@ export function SyncMonitorClient({
         text: `Conflict resolved and authoritative central availability re-pushed to ${log.channelName}.`,
       });
       await loadLogs(selectedHotelId, true);
+    } catch {
+      setBanner({ type: "error", text: "Network error while resolving conflict." });
     } finally {
       setBusyLogId(null);
     }
@@ -225,6 +229,8 @@ export function SyncMonitorClient({
       }
       setBanner({ type: "success", text: "Conflict marked as ignored." });
       await loadLogs(selectedHotelId, true);
+    } catch {
+      setBanner({ type: "error", text: "Network error while updating conflict status." });
     } finally {
       setBusyLogId(null);
     }
@@ -254,6 +260,8 @@ export function SyncMonitorClient({
         text: `Re-pushed availability to ${log.channelName}.`,
       });
       await loadLogs(selectedHotelId, true);
+    } catch {
+      setBanner({ type: "error", text: "Network error while retrying availability push." });
     } finally {
       setBusyLogId(null);
     }
@@ -579,7 +587,7 @@ export function SyncMonitorClient({
             ) : null}
 
             <pre className="mt-4 max-h-80 overflow-auto rounded-control border border-border bg-surface p-4 font-mono text-xs text-on-surface">
-              {JSON.stringify(inspecting.payload, null, 2)}
+              {JSON.stringify(inspecting.payload ?? {}, null, 2)}
             </pre>
 
             <div className="mt-5 flex justify-end">

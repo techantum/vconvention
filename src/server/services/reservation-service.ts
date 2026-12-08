@@ -43,6 +43,7 @@ import {
 } from "@/server/repositories/room-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { assertCategoryCapacityForNewBooking } from "@/server/services/category-capacity-guard";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
 
 export type ReservationDto = {
@@ -488,6 +489,14 @@ export async function updateReservation(
           `Room ${targetRoom.room_number} is blocked (${overlappingBlock.startDate} to ${overlappingBlock.endDate}).`,
         );
       }
+
+      await assertCategoryCapacityForNewBooking(tx, {
+        hotelId: existing.hotelId,
+        categoryId: targetRoom.category_id,
+        checkInDate: input.checkInDate,
+        checkOutDate: input.checkOutDate,
+        excludeAllocationId: existing.allocationId,
+      });
     }
 
     if (existing.allocationId) {
