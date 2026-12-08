@@ -36,7 +36,7 @@ export type InspectionCatalogItem = {
   isActive: boolean;
 };
 
-const INSPECTION_TYPES = [
+const DEFAULT_INSPECTION_TYPES = [
   "Check-in Readiness",
   "Checkout Audit",
   "Routine Inspection",
@@ -153,12 +153,14 @@ export function ScheduleEditInspectionClient({
   initialRooms,
   initialCatalog,
   initialServiceAssignments = [],
+  initialInspectionTypes = [],
   defaultActorName,
 }: {
   initialHotels: InspectionHotelOption[];
   initialRooms: InspectionRoomOption[];
   initialCatalog: InspectionCatalogItem[];
   initialServiceAssignments?: InspectionServiceAssignment[];
+  initialInspectionTypes?: string[];
   defaultActorName: string;
 }) {
   const router = useRouter();
@@ -183,7 +185,14 @@ export function ScheduleEditInspectionClient({
   );
   const initialRoom = initialRooms.find((r) => r.hotelId === defaultHotelId);
   const [roomId, setRoomId] = useState(initialRoom?.id ?? "");
-  const [inspectionType, setInspectionType] = useState<string>(INSPECTION_TYPES[0]);
+  const [inspectionTypeOptions, setInspectionTypeOptions] = useState<string[]>(() =>
+    initialInspectionTypes.length > 0
+      ? initialInspectionTypes
+      : [...DEFAULT_INSPECTION_TYPES],
+  );
+  const [inspectionType, setInspectionType] = useState<string>(
+    initialInspectionTypes[0] ?? DEFAULT_INSPECTION_TYPES[0],
+  );
   const [inspectedByName, setInspectedByName] = useState(() =>
     resolveAutoManagerName(
       initialServiceAssignments,
@@ -200,6 +209,33 @@ export function ScheduleEditInspectionClient({
   const [loadingExisting, setLoadingExisting] = useState(Boolean(inspectionId));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/dropdown-settings?key=inspection_type&activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { options?: Array<{ label?: string }> } }) => {
+        if (!active || !body.ok || !Array.isArray(body.data?.options)) return;
+        const labels = body.data.options
+          .map((o) => (typeof o.label === "string" ? o.label.trim() : ""))
+          .filter(Boolean);
+        if (labels.length > 0) {
+          setInspectionTypeOptions(labels);
+          if (!inspectionId) {
+            setInspectionType((current) =>
+              labels.includes(current) ? current : labels[0],
+            );
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [inspectionId]);
 
   useEffect(() => {
     if (!inspectionId) return;
@@ -526,7 +562,10 @@ export function ScheduleEditInspectionClient({
                 value={inspectionType}
                 onChange={setInspectionType}
               >
-                {INSPECTION_TYPES.map((type) => (
+                {(inspectionType && !inspectionTypeOptions.includes(inspectionType)
+                  ? [inspectionType, ...inspectionTypeOptions]
+                  : inspectionTypeOptions
+                ).map((type) => (
                   <option key={type} value={type}>
                     {type}
                   </option>

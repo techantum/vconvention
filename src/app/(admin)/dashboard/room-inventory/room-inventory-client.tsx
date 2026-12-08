@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/select";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import {
   FALLBACK_HOTELS,
@@ -90,68 +91,6 @@ function getHousekeepingBadgeClasses(status: HousekeepingStatus): string {
     case "Under Maintenance":
       return "bg-error-container text-on-error-container";
   }
-}
-
-function AlignedSelect({
-  id,
-  ariaLabel,
-  value,
-  disabled,
-  onChange,
-  selectClassName = "w-full sm:w-auto",
-  wrapperClassName = "relative inline-flex items-center",
-  children,
-}: {
-  id?: string;
-  ariaLabel?: string;
-  value: string;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-  selectClassName?: string;
-  wrapperClassName?: string;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className={wrapperClassName}>
-      <select
-        id={id}
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        value={value}
-        disabled={disabled}
-        onMouseDown={() => setOpen((prev) => !prev)}
-        onKeyDown={(e) => {
-          if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpen(true);
-          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
-        }}
-        onChange={(e) => {
-          setOpen(false);
-          onChange(e.target.value);
-        }}
-        onBlur={() => setOpen(false)}
-        style={{ backgroundImage: "none" }}
-        className={`appearance-none h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${selectClassName}`}
-      >
-        {children}
-      </select>
-      <svg
-        className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
-          open ? "rotate-180" : ""
-        }`}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </div>
-  );
 }
 
 export function RoomInventoryClient({
@@ -847,24 +786,25 @@ export function RoomInventoryClient({
               </p>
             </div>
             <div className="flex items-center gap-gutter-md shrink-0">
-              <AlignedSelect
-                ariaLabel="Select Hotel"
+              <Select
+                aria-label="Select Hotel"
                 disabled={hotelsLoading}
                 value={selectedHotel ? selectedHotel.id ?? selectedHotel.code : ""}
-                onChange={(nextKey) => {
+                onChange={(e) => {
+                  const nextKey = e.target.value;
                   setSelectedHotelKey(nextKey);
                   setFloorFilter("all");
                   setPage(1);
                   saveSelectedHotelKey(nextKey);
                 }}
-                selectClassName="max-w-[260px] truncate"
+                className="w-full sm:w-auto max-w-[260px] truncate"
               >
                 {hotels.map((hotel) => (
                   <option key={hotel.id ?? hotel.code} value={hotel.id ?? hotel.code}>
                     {hotel.name} ({hotel.code})
                   </option>
                 ))}
-              </AlignedSelect>
+              </Select>
 
               <Link
                 href={
@@ -925,13 +865,14 @@ export function RoomInventoryClient({
               </div>
 
               <div className="flex flex-wrap items-center gap-gutter-md">
-                <AlignedSelect
-                  ariaLabel="Filter by Category"
+                <Select
+                  aria-label="Filter by Category"
                   value={categoryFilter}
-                  onChange={(val) => {
-                    setCategoryFilter(val);
+                  onChange={(e) => {
+                    setCategoryFilter(e.target.value);
                     setPage(1);
                   }}
+                  className="w-full sm:w-auto"
                 >
                   <option value="all">All Categories</option>
                   {categoryOptions.map((cat) => (
@@ -939,15 +880,16 @@ export function RoomInventoryClient({
                       {cat}
                     </option>
                   ))}
-                </AlignedSelect>
+                </Select>
 
-                <AlignedSelect
-                  ariaLabel="Filter by Floor"
+                <Select
+                  aria-label="Filter by Floor"
                   value={floorFilter}
-                  onChange={(val) => {
-                    setFloorFilter(val);
+                  onChange={(e) => {
+                    setFloorFilter(e.target.value);
                     setPage(1);
                   }}
+                  className="w-full sm:w-auto"
                 >
                   <option value="all">All Floors</option>
                   {floorOptions.map((fl) => (
@@ -955,15 +897,16 @@ export function RoomInventoryClient({
                       {fl}
                     </option>
                   ))}
-                </AlignedSelect>
+                </Select>
 
-                <AlignedSelect
-                  ariaLabel="Filter by Status"
+                <Select
+                  aria-label="Filter by Status"
                   value={statusFilter}
-                  onChange={(val) => {
-                    setStatusFilter(val);
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
                     setPage(1);
                   }}
+                  className="w-full sm:w-auto"
                 >
                   <option value="all">All Statuses</option>
                   {ROOM_STATUSES.map((st) => (
@@ -971,7 +914,7 @@ export function RoomInventoryClient({
                       {st}
                     </option>
                   ))}
-                </AlignedSelect>
+                </Select>
 
                 {hasActiveFilter ? (
                   <button
@@ -1232,17 +1175,18 @@ export function RoomInventoryClient({
               <div className="p-gutter-lg rounded-control bg-surface border border-border flex flex-col gap-gutter-md">
                 <h3 className="font-label text-label-md text-on-surface">Update Room Status</h3>
                 <div className="flex flex-wrap items-center gap-gutter-md">
-                  <AlignedSelect
-                    ariaLabel="New room status"
+                  <Select
+                    aria-label="New room status"
                     value={quickStatusTarget}
-                    onChange={(val) => setQuickStatusTarget(val as RoomStatus)}
+                    onChange={(e) => setQuickStatusTarget(e.target.value as RoomStatus)}
+                    className="w-full sm:w-auto"
                   >
                     {getAllowedTargetStatuses(detailsRoom.status).map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
                     ))}
-                  </AlignedSelect>
+                  </Select>
                   <input
                     type="text"
                     value={quickStatusReason}
@@ -1433,24 +1377,24 @@ export function RoomInventoryClient({
                 <label htmlFor="block-reason" className="font-label text-label-md text-on-surface">
                   Blocking Reason <span className="text-error">*</span>
                 </label>
-                <AlignedSelect
+                <Select
                   id="block-reason"
                   value={blockForm.reason}
-                  onChange={(val) =>
+                  onChange={(e) =>
                     setBlockForm((f) => ({
                       ...f,
-                      reason: val as RoomBlockFormValues["reason"],
+                      reason: e.target.value as RoomBlockFormValues["reason"],
                     }))
                   }
                   wrapperClassName="relative flex w-full items-center"
-                  selectClassName="w-full"
+                  className="w-full"
                 >
                   {ROOM_BLOCK_REASONS.map((reason) => (
                     <option key={reason} value={reason}>
                       {reason}
                     </option>
                   ))}
-                </AlignedSelect>
+                </Select>
                 {blockFormErrors.reason ? (
                   <span className="font-supporting text-supporting-sm text-error">
                     {blockFormErrors.reason}

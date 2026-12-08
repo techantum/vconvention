@@ -141,10 +141,9 @@ export async function PATCH(
         .from(roomInspectionVerificationItems)
         .where(eq(roomInspectionVerificationItems.verificationId, validId));
 
-      const targetOverallStatus = body.overallStatus ?? existing.overallStatus;
-      const requiresCompleteCheck =
-        targetOverallStatus === "Approved" ||
-        targetOverallStatus === "Passed" ||
+      const explicitApprovalOrReady =
+        body.overallStatus === "Approved" ||
+        body.overallStatus === "Passed" ||
         body.roomStatus === "available";
 
       const incompleteMandatory = items.filter(
@@ -157,7 +156,7 @@ export async function PATCH(
       const grantException =
         Boolean(body.exceptionApproved) && Boolean(body.exceptionReason?.trim());
 
-      if (requiresCompleteCheck && incompleteMandatory.length > 0 && !grantException) {
+      if (explicitApprovalOrReady && incompleteMandatory.length > 0 && !grantException) {
         const names = incompleteMandatory.map((i) => i.itemName).slice(0, 5).join(", ");
         const suffix = incompleteMandatory.length > 5 ? "..." : "";
         throw new AppError(
@@ -166,6 +165,18 @@ export async function PATCH(
           `Mandatory items must be Verified or Not Applicable before approving or marking the room available (or grant an authorised exception with a reason): ${names}${suffix}`,
         );
       }
+
+      const hasFlaggedIssue = items.some(
+        (item) => item.conditionStatus === "Damaged" || item.conditionStatus === "Missing",
+      );
+      const autoDowngradedStatus =
+        body.overallStatus === undefined &&
+        (existing.overallStatus === "Approved" || existing.overallStatus === "Passed") &&
+        incompleteMandatory.length > 0
+          ? hasFlaggedIssue
+            ? "Issues Flagged"
+            : "In Progress"
+          : undefined;
 
       const [row] = await tx
         .update(roomInspectionsVerifications)
@@ -176,7 +187,16 @@ export async function PATCH(
             : {}),
           ...(body.guestName !== undefined ? { guestName: body.guestName } : {}),
           ...(body.reservationRef !== undefined ? { reservationRef: body.reservationRef } : {}),
-          ...(body.overallStatus !== undefined ? { overallStatus: body.overallStatus } : {}),
+          ...(body.overallStatus !== undefined
+            ? { overallStatus: body.overallStatus }
+            : autoDowngradedStatus !== undefined
+              ? {
+                  overallStatus: autoDowngradedStatus,
+                  exceptionApproved: false,
+                  exceptionReason: null,
+                  exceptionApprovedBy: null,
+                }
+              : {}),
           ...(grantException
             ? {
                 exceptionApproved: true,
