@@ -32,10 +32,11 @@ export type InspectionCatalogItem = {
   kind: string;
   itemTypeLabel: string;
   roomCategories: string[];
+  isMandatory?: boolean;
   isActive: boolean;
 };
 
-const INSPECTION_TYPES = [
+const DEFAULT_INSPECTION_TYPES = [
   "Check-in Readiness",
   "Checkout Audit",
   "Routine Inspection",
@@ -50,7 +51,13 @@ const OVERALL_STATUSES = [
   "Approved",
 ] as const;
 
-const CONDITION_STATUSES = ["Pending", "Verified", "Damaged", "Missing"] as const;
+const CONDITION_STATUSES = [
+  "Pending",
+  "Verified",
+  "Damaged",
+  "Missing",
+  "Not Applicable",
+] as const;
 
 type EditableChecklistItem = {
   id?: string;
@@ -146,12 +153,14 @@ export function ScheduleEditInspectionClient({
   initialRooms,
   initialCatalog,
   initialServiceAssignments = [],
+  initialInspectionTypes = [],
   defaultActorName,
 }: {
   initialHotels: InspectionHotelOption[];
   initialRooms: InspectionRoomOption[];
   initialCatalog: InspectionCatalogItem[];
   initialServiceAssignments?: InspectionServiceAssignment[];
+  initialInspectionTypes?: string[];
   defaultActorName: string;
 }) {
   const router = useRouter();
@@ -176,7 +185,14 @@ export function ScheduleEditInspectionClient({
   );
   const initialRoom = initialRooms.find((r) => r.hotelId === defaultHotelId);
   const [roomId, setRoomId] = useState(initialRoom?.id ?? "");
-  const [inspectionType, setInspectionType] = useState<string>(INSPECTION_TYPES[0]);
+  const [inspectionTypeOptions, setInspectionTypeOptions] = useState<string[]>(() =>
+    initialInspectionTypes.length > 0
+      ? initialInspectionTypes
+      : [...DEFAULT_INSPECTION_TYPES],
+  );
+  const [inspectionType, setInspectionType] = useState<string>(
+    initialInspectionTypes[0] ?? DEFAULT_INSPECTION_TYPES[0],
+  );
   const [inspectedByName, setInspectedByName] = useState(() =>
     resolveAutoManagerName(
       initialServiceAssignments,
@@ -186,11 +202,40 @@ export function ScheduleEditInspectionClient({
     ),
   );
   const [overallStatus, setOverallStatus] = useState<string>("Pending");
+  const [exceptionApproved, setExceptionApproved] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState("");
   const [remarks, setRemarks] = useState("");
   const [checklistItems, setChecklistItems] = useState<EditableChecklistItem[]>([]);
   const [loadingExisting, setLoadingExisting] = useState(Boolean(inspectionId));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/dropdown-settings?key=inspection_type&activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => res.json())
+      .then((body: { ok?: boolean; data?: { options?: Array<{ label?: string }> } }) => {
+        if (!active || !body.ok || !Array.isArray(body.data?.options)) return;
+        const labels = body.data.options
+          .map((o) => (typeof o.label === "string" ? o.label.trim() : ""))
+          .filter(Boolean);
+        if (labels.length > 0) {
+          setInspectionTypeOptions(labels);
+          if (!inspectionId) {
+            setInspectionType((current) =>
+              labels.includes(current) ? current : labels[0],
+            );
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [inspectionId]);
 
   useEffect(() => {
     if (!inspectionId) return;
@@ -212,6 +257,8 @@ export function ScheduleEditInspectionClient({
         setInspectionType(insp.inspectionType);
         setInspectedByName(insp.inspectedByName ?? defaultActorName);
         setOverallStatus(insp.overallStatus);
+        setExceptionApproved(Boolean(insp.exceptionApproved));
+        setExceptionReason(insp.exceptionReason ?? "");
         setRemarks(insp.remarks ?? "");
         setChecklistItems(
           insp.items.map((item: InspectionChecklistItem) => ({
@@ -280,7 +327,7 @@ export function ScheduleEditInspectionClient({
         itemName: item.name,
         expectedQuantity: 1,
         observedQuantity: 1,
-        isMandatory: true,
+        isMandatory: item.isMandatory ?? true,
         conditionStatus: "Pending" as const,
         remarks: "",
       }));
@@ -322,6 +369,8 @@ export function ScheduleEditInspectionClient({
             inspectionType,
             inspectedByName: inspectedByName.trim() || null,
             overallStatus,
+            exceptionApproved,
+            exceptionReason: exceptionApproved ? exceptionReason.trim() || null : null,
             remarks: remarks.trim() || null,
             items: checklistItems
               .filter((item) => Boolean(item.id))
@@ -338,6 +387,8 @@ export function ScheduleEditInspectionClient({
             inspectionType,
             inspectedByName: inspectedByName.trim() || null,
             overallStatus,
+            exceptionApproved,
+            exceptionReason: exceptionApproved ? exceptionReason.trim() || null : null,
             remarks: remarks.trim() || null,
           };
 
@@ -511,7 +562,10 @@ export function ScheduleEditInspectionClient({
                 value={inspectionType}
                 onChange={setInspectionType}
               >
-                {INSPECTION_TYPES.map((type) => (
+                {(inspectionType && !inspectionTypeOptions.includes(inspectionType)
+                  ? [inspectionType, ...inspectionTypeOptions]
+                  : inspectionTypeOptions
+                ).map((type) => (
                   <option key={type} value={type}>
                     {type}
                   </option>
@@ -567,6 +621,38 @@ export function ScheduleEditInspectionClient({
                 className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
+
+            {isEditing &&
+            (overallStatus === "Approved" || overallStatus === "Passed") &&
+            checklistItems.some(
+              (item) =>
+                item.isMandatory &&
+                item.conditionStatus !== "Verified" &&
+                item.conditionStatus !== "Not Applicable",
+            ) ? (
+              <div className="flex flex-col gap-2 rounded-control border border-warning/40 bg-warning-container/40 p-3 md:col-span-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-on-surface">
+                  <input
+                    type="checkbox"
+                    checked={exceptionApproved}
+                    onChange={(e) => setExceptionApproved(e.target.checked)}
+                    className="h-4 w-4 rounded border-border text-primary"
+                  />
+                  <span>Grant Authorised Exception (mandatory items are incomplete)</span>
+                </label>
+                {exceptionApproved ? (
+                  <input
+                    type="text"
+                    maxLength={300}
+                    required
+                    value={exceptionReason}
+                    onChange={(e) => setExceptionReason(e.target.value)}
+                    placeholder="Enter authorised exception reason *"
+                    className="h-9 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                  />
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </section>
 
@@ -613,7 +699,18 @@ export function ScheduleEditInspectionClient({
                   {displayedChecklist.map((item, idx) => (
                     <tr key={item.id ?? `${item.itemId}-${idx}`}>
                       <td className="px-4 py-3 text-sm font-medium text-on-surface">
-                        {item.itemName}
+                        <div className="flex items-center gap-2">
+                          <span>{item.itemName}</span>
+                          <span
+                            className={
+                              item.isMandatory
+                                ? "rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
+                                : "rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
+                            }
+                          >
+                            {item.isMandatory ? "Mandatory" : "Optional"}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-xs text-on-surface-muted">
                         <span className="rounded-full bg-surface-muted px-2.5 py-1 text-on-surface">
@@ -648,6 +745,7 @@ export function ScheduleEditInspectionClient({
                             onChange={(val) =>
                               updateChecklistItem(idx, {
                                 conditionStatus: val as (typeof CONDITION_STATUSES)[number],
+                                ...(val === "Verified" ? { remarks: "" } : {}),
                               })
                             }
                           >
@@ -665,16 +763,20 @@ export function ScheduleEditInspectionClient({
                       </td>
                       {isEditing ? (
                         <td className="px-4 py-3 text-sm">
-                          <input
-                            type="text"
-                            maxLength={300}
-                            value={item.remarks}
-                            onChange={(e) =>
-                              updateChecklistItem(idx, { remarks: e.target.value })
-                            }
-                            placeholder="Optional remarks"
-                            className="h-9 w-full min-w-[160px] rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
-                          />
+                          {item.conditionStatus === "Verified" ? (
+                            <span className="text-xs text-on-surface-muted">—</span>
+                          ) : (
+                            <input
+                              type="text"
+                              maxLength={300}
+                              value={item.remarks}
+                              onChange={(e) =>
+                                updateChecklistItem(idx, { remarks: e.target.value })
+                              }
+                              placeholder="Optional remarks"
+                              className="h-9 w-full min-w-[160px] rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                            />
+                          )}
                         </td>
                       ) : null}
                     </tr>

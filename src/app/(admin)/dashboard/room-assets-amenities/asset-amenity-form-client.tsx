@@ -71,6 +71,9 @@ export function AssetAmenityFormClient({
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialItem?.roomCategories ?? [],
   );
+  const [isMandatory, setIsMandatory] = useState<boolean>(
+    initialItem?.isMandatory ?? true,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(loadError ?? null);
   const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
@@ -191,6 +194,7 @@ export function AssetAmenityFormClient({
             ? Number.parseInt(replacementCost.trim(), 10)
             : null,
           roomCategories: selectedCategories,
+          isMandatory,
         }),
       });
       const body = (await response.json()) as {
@@ -431,6 +435,34 @@ export function AssetAmenityFormClient({
                 placeholder="Enter replacement cost"
                 className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[13px] leading-[18px] font-medium text-on-surface">
+                Inspection Requirement
+              </span>
+              <div className="flex h-10 items-center gap-6">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-on-surface">
+                  <input
+                    type="radio"
+                    name="aa-mandatory"
+                    checked={isMandatory}
+                    onChange={() => setIsMandatory(true)}
+                    className="h-4 w-4 border-border text-primary"
+                  />
+                  <span>Mandatory</span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-on-surface">
+                  <input
+                    type="radio"
+                    name="aa-mandatory"
+                    checked={!isMandatory}
+                    onChange={() => setIsMandatory(false)}
+                    className="h-4 w-4 border-border text-primary"
+                  />
+                  <span>Optional</span>
+                </label>
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5 md:col-span-2">

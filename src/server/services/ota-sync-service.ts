@@ -1,12 +1,22 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { otaSyncLogs, roomAllocations, roomBlocks, rooms } from "@/lib/db/domain-schema";
+import {
+  otaChannelConnections,
+  otaRoomRateMappings,
+  otaSyncLogs,
+  roomAllocations,
+  roomBlocks,
+  rooms,
+} from "@/lib/db/domain-schema";
+import { decryptOtaSecret } from "@/lib/ota/crypto";
+import type { AvailabilityUpdateItem } from "@/lib/ota/types";
 import {
   addDaysIso,
   computeRoomAvailabilityState,
   detectOtaInventoryConflict,
   todayIsoDate,
 } from "@/lib/rooms/rules";
+import { channexAdapter } from "@/server/integrations/channex/client";
 import { writeAuditLog } from "@/server/services/audit-service";
 
 export type TriggerOtaSyncInput = {
@@ -38,6 +48,7 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
     db
       .select({
         id: rooms.id,
+        categoryId: rooms.categoryId,
         status: rooms.status,
         isActive: rooms.isActive,
       })
@@ -93,6 +104,90 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
     }
   }
 
+  // Also push live availability to any enabled Channex connections mapped for this hotel
+  let channexPushedCount = 0;
+  if (!input.simulateFailure) {
+    try {
+      const enabledConnections = await db
+        .select()
+        .from(otaChannelConnections)
+        .where(
+          and(
+            eq(otaChannelConnections.hotelId, input.hotelId),
+            eq(otaChannelConnections.isSyncEnabled, true),
+          ),
+        );
+
+      for (const conn of enabledConnections) {
+        const mappings = await db
+          .select()
+          .from(otaRoomRateMappings)
+          .where(
+            and(
+              eq(otaRoomRateMappings.channelConnectionId, conn.id),
+              eq(otaRoomRateMappings.isActive, true),
+            ),
+          );
+        const targetMappings = input.affectedCategoryId
+          ? mappings.filter((m) => m.roomCategoryId === input.affectedCategoryId)
+          : mappings;
+
+        if (targetMappings.length === 0) continue;
+
+        const decryptedKey = decryptOtaSecret(conn.encryptedApiKey);
+        const targetPropertyId = conn.channexPropertyId || conn.externalPropertyId;
+        const updates: AvailabilityUpdateItem[] = [];
+        const daysToPush = 14;
+
+        for (const mapping of targetMappings) {
+          const catRooms = hotelRooms.filter((r) => r.categoryId === mapping.roomCategoryId);
+          for (let offset = 0; offset < daysToPush; offset += 1) {
+            const d = addDaysIso(today, offset);
+            const nextD = addDaysIso(d, 1);
+            let avail = 0;
+            for (const room of catRooms) {
+              if (
+                computeRoomAvailabilityState(
+                  room,
+                  d,
+                  nextD,
+                  activeAllocations,
+                  activeBlocks,
+                  today,
+                ) === "available"
+              ) {
+                avail += 1;
+              }
+            }
+            updates.push({
+              propertyId: targetPropertyId,
+              roomTypeId: mapping.externalRoomTypeId,
+              dateFrom: d,
+              dateTo: d,
+              availability: avail,
+            });
+          }
+        }
+
+        if (updates.length > 0) {
+          const pushRes = await channexAdapter.pushAvailability({
+            updates,
+            apiKey: decryptedKey,
+          });
+          if (pushRes.ok) {
+            channexPushedCount += pushRes.pushedCount;
+            await db
+              .update(otaChannelConnections)
+              .set({ lastSyncedAt: new Date(), updatedAt: new Date() })
+              .where(eq(otaChannelConnections.id, conn.id));
+          }
+        }
+      }
+    } catch {
+      // Non-blocking: preserve local availability log even if Channex is temporarily unreachable
+    }
+  }
+
   const [log] = await db
     .insert(otaSyncLogs)
     .values({
@@ -111,6 +206,7 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
         windowStart: today,
         windowEnd: tomorrow,
         physicalRoomCount: hotelRooms.length,
+        channexPushedCount,
         centralInventoryAuthoritative: true,
       },
     })

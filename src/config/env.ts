@@ -15,6 +15,13 @@ const serverSchema = z.object({
   NEXT_PUBLIC_APP_NAME: z.string().min(1),
   BOOTSTRAP_ADMIN_EMAIL: z.preprocess(emptyToUndefined, z.email().optional()),
   BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).max(128).optional()),
+  CHANNEX_API_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.url().optional().default("https://staging.channex.io/api/v1"),
+  ),
+  CHANNEX_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  CHANNEX_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  OTA_CREDENTIALS_ENCRYPTION_KEY: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
 });
 
 export type ServerEnv = z.infer<typeof serverSchema>;

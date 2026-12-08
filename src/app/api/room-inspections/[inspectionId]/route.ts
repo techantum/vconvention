@@ -6,13 +6,17 @@ import {
   hotels,
   roomInspectionVerificationItems,
   roomInspectionsVerifications,
+  roomStatusHistory,
+  rooms,
 } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
 
 const updateItemSchema = z.object({
   id: z.uuid(),
   observedQuantity: z.number().int().min(0).optional(),
-  conditionStatus: z.enum(["Pending", "Verified", "Damaged", "Missing"]).optional(),
+  conditionStatus: z
+    .enum(["Pending", "Verified", "Damaged", "Missing", "Not Applicable"])
+    .optional(),
   remarks: z.string().trim().max(300).nullable().optional(),
 });
 
@@ -24,6 +28,11 @@ const patchInspectionSchema = z
     reservationRef: z.string().trim().max(80).nullable().optional(),
     overallStatus: z
       .enum(["Pending", "In Progress", "Passed", "Issues Flagged", "Approved"])
+      .optional(),
+    exceptionApproved: z.boolean().optional(),
+    exceptionReason: z.string().trim().max(300).nullable().optional(),
+    roomStatus: z
+      .enum(["available", "reserved", "occupied", "cleaning", "maintenance"])
       .optional(),
     remarks: z.string().trim().max(500).nullable().optional(),
     items: z.array(updateItemSchema).optional(),
@@ -55,6 +64,9 @@ export async function GET(
         inspectedBy: roomInspectionsVerifications.inspectedBy,
         inspectedByName: roomInspectionsVerifications.inspectedByName,
         overallStatus: roomInspectionsVerifications.overallStatus,
+        exceptionApproved: roomInspectionsVerifications.exceptionApproved,
+        exceptionReason: roomInspectionsVerifications.exceptionReason,
+        exceptionApprovedBy: roomInspectionsVerifications.exceptionApprovedBy,
         remarks: roomInspectionsVerifications.remarks,
         createdAt: roomInspectionsVerifications.createdAt,
         updatedAt: roomInspectionsVerifications.updatedAt,
@@ -91,29 +103,19 @@ export async function PATCH(
   context: { params: Promise<{ inspectionId: string }> },
 ) {
   try {
-    await requireSession(request.headers);
+    const session = await requireSession(request.headers);
     const { inspectionId } = await context.params;
     const validId = z.uuid().parse(inspectionId);
     const body = patchInspectionSchema.parse(await request.json());
 
     const updated = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(roomInspectionsVerifications)
-        .set({
-          ...(body.inspectionType !== undefined ? { inspectionType: body.inspectionType } : {}),
-          ...(body.inspectedByName !== undefined
-            ? { inspectedByName: body.inspectedByName }
-            : {}),
-          ...(body.guestName !== undefined ? { guestName: body.guestName } : {}),
-          ...(body.reservationRef !== undefined ? { reservationRef: body.reservationRef } : {}),
-          ...(body.overallStatus !== undefined ? { overallStatus: body.overallStatus } : {}),
-          ...(body.remarks !== undefined ? { remarks: body.remarks } : {}),
-          updatedAt: new Date(),
-        })
+      const [existing] = await tx
+        .select()
+        .from(roomInspectionsVerifications)
         .where(eq(roomInspectionsVerifications.id, validId))
-        .returning();
+        .limit(1);
 
-      if (!row) {
+      if (!existing) {
         throw new AppError(404, "INSPECTION_NOT_FOUND", "Room inspection not found.");
       }
 
@@ -139,12 +141,117 @@ export async function PATCH(
         .from(roomInspectionVerificationItems)
         .where(eq(roomInspectionVerificationItems.verificationId, validId));
 
+      const explicitApprovalOrReady =
+        body.overallStatus === "Approved" ||
+        body.overallStatus === "Passed" ||
+        body.roomStatus === "available";
+
+      const incompleteMandatory = items.filter(
+        (item) =>
+          item.isMandatory &&
+          item.conditionStatus !== "Verified" &&
+          item.conditionStatus !== "Not Applicable",
+      );
+
+      const grantException =
+        Boolean(body.exceptionApproved) && Boolean(body.exceptionReason?.trim());
+
+      if (explicitApprovalOrReady && incompleteMandatory.length > 0 && !grantException) {
+        const names = incompleteMandatory.map((i) => i.itemName).slice(0, 5).join(", ");
+        const suffix = incompleteMandatory.length > 5 ? "..." : "";
+        throw new AppError(
+          400,
+          "MANDATORY_ITEMS_INCOMPLETE",
+          `Mandatory items must be Verified or Not Applicable before approving or marking the room available (or grant an authorised exception with a reason): ${names}${suffix}`,
+        );
+      }
+
+      const hasFlaggedIssue = items.some(
+        (item) => item.conditionStatus === "Damaged" || item.conditionStatus === "Missing",
+      );
+      const autoDowngradedStatus =
+        body.overallStatus === undefined &&
+        (existing.overallStatus === "Approved" || existing.overallStatus === "Passed") &&
+        incompleteMandatory.length > 0
+          ? hasFlaggedIssue
+            ? "Issues Flagged"
+            : "In Progress"
+          : undefined;
+
+      const [row] = await tx
+        .update(roomInspectionsVerifications)
+        .set({
+          ...(body.inspectionType !== undefined ? { inspectionType: body.inspectionType } : {}),
+          ...(body.inspectedByName !== undefined
+            ? { inspectedByName: body.inspectedByName }
+            : {}),
+          ...(body.guestName !== undefined ? { guestName: body.guestName } : {}),
+          ...(body.reservationRef !== undefined ? { reservationRef: body.reservationRef } : {}),
+          ...(body.overallStatus !== undefined
+            ? { overallStatus: body.overallStatus }
+            : autoDowngradedStatus !== undefined
+              ? {
+                  overallStatus: autoDowngradedStatus,
+                  exceptionApproved: false,
+                  exceptionReason: null,
+                  exceptionApprovedBy: null,
+                }
+              : {}),
+          ...(grantException
+            ? {
+                exceptionApproved: true,
+                exceptionReason: body.exceptionReason?.trim() || null,
+                exceptionApprovedBy: session.user.name || session.user.id,
+              }
+            : body.exceptionApproved === false
+              ? {
+                  exceptionApproved: false,
+                  exceptionReason: null,
+                  exceptionApprovedBy: null,
+                }
+              : {}),
+          ...(body.remarks !== undefined ? { remarks: body.remarks } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(roomInspectionsVerifications.id, validId))
+        .returning();
+
+      if (body.roomStatus !== undefined) {
+        const [currentRoom] = await tx
+          .select({ status: rooms.status })
+          .from(rooms)
+          .where(eq(rooms.id, row.roomId))
+          .limit(1);
+
+        if (currentRoom && currentRoom.status !== body.roomStatus) {
+          await tx
+            .update(rooms)
+            .set({ status: body.roomStatus, updatedAt: new Date() })
+            .where(eq(rooms.id, row.roomId));
+
+          await tx.insert(roomStatusHistory).values({
+            hotelId: row.hotelId,
+            roomId: row.roomId,
+            previousStatus: currentRoom.status,
+            newStatus: body.roomStatus,
+            changedBy: session.user.id,
+            reason: grantException
+              ? `Updated from Room Readiness (Authorised Exception: ${body.exceptionReason?.trim()})`
+              : "Updated from Room Readiness",
+            source: "room_inspection",
+          });
+        }
+      }
+
       return {
         ...row,
+        ...(body.roomStatus !== undefined ? { roomStatus: body.roomStatus } : {}),
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
         checklistTotal: items.length,
-        checklistVerified: items.filter((i) => i.conditionStatus === "Verified").length,
+        checklistVerified: items.filter(
+          (i) => i.conditionStatus === "Verified" || i.conditionStatus === "Not Applicable",
+        ).length,
         items,
       };
     });
