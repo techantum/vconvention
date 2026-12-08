@@ -208,7 +208,7 @@ const NAV_GROUPS = [
       { label: "EDC Payments", href: "/dashboard/edc-payments" },
       { label: "Cash Collections", href: "/dashboard/cash-collections" },
       { label: "Invoices", href: "/dashboard/invoices" },
-      { label: "Outstanding Payments", href: "/dashboard/outstanding-payments" },
+      // { label: "Outstanding Payments", href: "/dashboard/outstanding-payments" },
     ],
   },
   {
