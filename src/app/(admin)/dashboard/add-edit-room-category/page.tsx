@@ -76,7 +76,7 @@ type FormValues = {
 };
 
 const EMPTY_FORM: FormValues = {
-  hotelId: "1773e26e-cb98-4b0f-a0b3-6de992590b3a",
+  hotelId: "",
   name: "",
   code: "",
   roomAreaSqft: "",
@@ -156,7 +156,6 @@ function AddEditRoomCategoryInner({
   const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
   const [form, setForm] = useState<FormValues>(() => ({
     ...EMPTY_FORM,
-    hotelId: !initialEditRequested && queryHotelId ? queryHotelId : EMPTY_FORM.hotelId,
   }));
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CategoryFieldName, string>>>({});
@@ -245,14 +244,11 @@ function AddEditRoomCategoryInner({
     setErrorBanner(null);
     setFieldErrors({});
     setCodeManuallyEdited(false);
-    setForm((prev) => ({
+    setForm(() => ({
       ...EMPTY_FORM,
-      hotelId:
-        queryHotelId && hotels.some((h) => h.id === queryHotelId)
-          ? queryHotelId
-          : (hotels[0]?.id ?? prev.hotelId),
+      hotelId: "",
     }));
-  }, [hotels, queryHotelId]);
+  }, []);
 
   const loadEditCategory = useCallback(
     async (targetId: string) => {
@@ -307,12 +303,11 @@ function AddEditRoomCategoryInner({
         setHotels(data.hotels);
         setForm((prev) => ({
           ...prev,
-          hotelId:
-            !initialEditRequested && queryHotelId && data.hotels.some((h) => h.id === queryHotelId)
-              ? queryHotelId
-              : data.hotels.some((h) => h.id === prev.hotelId)
-                ? prev.hotelId
-                : data.hotels[0]!.id,
+          hotelId: !initialEditRequested
+            ? prev.hotelId
+            : data.hotels.some((h) => h.id === prev.hotelId)
+              ? prev.hotelId
+              : data.hotels[0]!.id,
         }));
       })
       .catch((err: unknown) => {
@@ -619,28 +614,6 @@ function AddEditRoomCategoryInner({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
-                {isEditMode ? (
-                  <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-                    <button
-                      id="mode-edit-tab"
-                      type="button"
-                      onClick={() => loadEditCategory(editingId || queryId || "")}
-                      className={ACTIVE_TAB_CLASS}
-                    >
-                      <span data-design-text-token="label-md">
-                        {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
-                      </span>
-                    </button>
-                    <button
-                      id="mode-add-tab"
-                      type="button"
-                      onClick={applyAddMode}
-                      className={INACTIVE_TAB_CLASS}
-                    >
-                      <span data-design-text-token="label-md">New Category</span>
-                    </button>
-                  </div>
-                ) : null}
                 <Link
                   href="/dashboard/room-categories"
                   className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
@@ -723,6 +696,7 @@ function AddEditRoomCategoryInner({
                       style={{ backgroundImage: "none" }}
                       className={`appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.hotelId))}`}
                     >
+                      <option value="">Select property</option>
                       {hotels.map((hotel) => (
                         <option key={hotel.id} value={hotel.id}>
                           {hotel.name}
