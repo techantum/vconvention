@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
@@ -809,7 +811,8 @@ export function RoomInventoryClient({
                 ))}
               </Select>
 
-              <Link
+              <Button
+                variant="primary"
                 href={
                   selectedHotel
                     ? `/dashboard/add-room?${new URLSearchParams(
@@ -819,21 +822,15 @@ export function RoomInventoryClient({
                       ).toString()}`
                     : "/dashboard/add-room"
                 }
-                prefetch={false}
-                className="group relative overflow-hidden inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover/50 shadow-sm hover:shadow-md hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] transition-all duration-200 ease-out whitespace-nowrap shrink-0"
               >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-500 ease-out group-hover:translate-x-full"
-                />
-                <svg className="w-4 h-4 transition-transform duration-200 ease-out group-hover:rotate-90 group-hover:scale-110" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg className="w-4 h-4 group-hover:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
                   <path d="M12 5v14" />
                 </svg>
                 <span data-design-text-token="label-md" className="font-label text-label-md">
                   Add Room
                 </span>
-              </Link>
+              </Button>
             </div>
           </div>
 
@@ -1031,21 +1028,21 @@ export function RoomInventoryClient({
                           </td>
                           <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-gutter-xs">
-                              <button
-                                type="button"
+                              <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => openDetailsModal(room)}
-                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted hover:border-primary/40 hover:text-primary transition-colors duration-state-change cursor-pointer font-supporting text-supporting-sm"
                               >
                                 View
-                              </button>
+                              </Button>
                               <PermissionGate permission="rooms.update" hotelId={room.hotelId}>
-                                <Link
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
                                   href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
-                                  prefetch={false}
-                                  className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted hover:border-primary/40 hover:text-primary transition-colors duration-state-change cursor-pointer font-supporting text-supporting-sm"
                                 >
                                   Edit
-                                </Link>
+                                </Button>
                               </PermissionGate>
                             </div>
                           </td>
@@ -1546,17 +1543,11 @@ export function RoomInventoryClient({
 
       {/* Toast Notification */}
       {toast ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-6 right-6 z-50 px-gutter-lg py-gutter-md rounded-control border shadow-md font-label text-label-md ${
-            toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
-          }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </div>
   );

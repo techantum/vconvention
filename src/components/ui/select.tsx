@@ -298,7 +298,7 @@ export function Select({
               role="listbox"
               aria-label={ariaLabel}
               style={menuStyle ?? { position: "fixed", visibility: "hidden" }}
-              className="z-[100] w-max max-w-[280px] overflow-y-auto rounded-card border border-border bg-surface-card py-1 shadow-lg"
+              className="z-[100] w-max max-w-[280px] overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-card border border-border bg-surface-card py-1 shadow-lg"
             >
               {options.map((opt, idx) => {
                 const isSelected = opt.value === currentValue;
