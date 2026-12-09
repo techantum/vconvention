@@ -1,0 +1,347 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useRef, useState, type FormEvent } from "react";
+
+const buttonClass =
+  "inline-flex h-10 items-center justify-center rounded-control bg-primary px-gutter-lg font-label text-label-md text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50";
+const secondaryButtonClass =
+  "inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-gutter-lg font-label text-label-md text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+const controlClass =
+  "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
+
+const shiftLabels = {
+  morning: "Morning (07:00 – 15:00)",
+  evening: "Evening (15:00 – 23:00)",
+  night: "Night (23:00 – 07:00)",
+} as const;
+
+type Shift = keyof typeof shiftLabels;
+
+export type PersistedCashCollection = {
+  id: string;
+  hotelId: string;
+  hotelName: string;
+  shift: string;
+  cashierName: string;
+  previousCashierName: string;
+  openingBalance: number;
+  cashCollected: number;
+  closingBalance: number;
+  status: string;
+  createdAt: string;
+};
+
+type HotelOption = {
+  id: string;
+  name: string;
+};
+
+type HandoverForm = {
+  hotelId: string;
+  shift: Shift | "";
+  cashierName: string;
+  openingBalance: string;
+};
+
+function formatCurrency(amount: number) {
+  const formattedAmount = Math.abs(amount).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  return amount < 0 ? `-₹${formattedAmount}` : `₹${formattedAmount}`;
+}
+
+export function CashCollectionsClient({
+  initialCollections = [],
+  hotels = [],
+}: {
+  initialCollections?: PersistedCashCollection[];
+  hotels?: HotelOption[];
+}) {
+  const router = useRouter();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [collections, setCollections] = useState<PersistedCashCollection[]>(initialCollections);
+  const [form, setForm] = useState<HandoverForm>({
+    hotelId: hotels[0]?.id ?? "",
+    shift: "",
+    cashierName: "",
+    openingBalance: "",
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  function openDialog() {
+    setForm({
+      hotelId: hotels[0]?.id ?? "",
+      shift: "",
+      cashierName: "",
+      openingBalance: "",
+    });
+    setFormError(null);
+    setNotice(null);
+    dialogRef.current?.showModal();
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form.hotelId) {
+      setFormError("Select a hotel before recording the handover.");
+      return;
+    }
+    if (!form.shift) {
+      setFormError("Select a shift before recording the handover.");
+      return;
+    }
+    if (!form.cashierName.trim()) {
+      setFormError("Enter the cashier name.");
+      return;
+    }
+    const openingBalance = Number(form.openingBalance);
+    if (!Number.isFinite(openingBalance) || openingBalance < 0) {
+      setFormError("Enter a valid, non-negative opening balance.");
+      return;
+    }
+
+    setSaving(true);
+    setFormError(null);
+    try {
+      const response = await fetch("/api/cash-collections", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hotelId: form.hotelId,
+          shift: shiftLabels[form.shift],
+          cashierName: form.cashierName.trim(),
+          openingBalance,
+        }),
+      });
+      const body = (await response.json()) as {
+        ok?: boolean;
+        data?: {
+          collection: Omit<PersistedCashCollection, "hotelName">;
+          verifiedPrevious?: Omit<PersistedCashCollection, "hotelName"> | null;
+        };
+        error?: { message?: string };
+      };
+      if (!response.ok || !body.ok || !body.data) {
+        throw new Error(body.error?.message || "Unable to save cash handover.");
+      }
+
+      const hotelName = hotels.find((h) => h.id === form.hotelId)?.name ?? "Hotel";
+      const createdRow: PersistedCashCollection = { ...body.data.collection, hotelName };
+      const verifiedPrev = body.data.verifiedPrevious;
+
+      setCollections((prev) => [
+        createdRow,
+        ...prev.map((item) =>
+          verifiedPrev && item.id === verifiedPrev.id
+            ? { ...verifiedPrev, hotelName: item.hotelName }
+            : item,
+        ),
+      ]);
+      setNotice(
+        verifiedPrev
+          ? `Handover recorded for ${form.cashierName.trim()}. Previous shift closed with closing balance ${formatCurrency(verifiedPrev.closingBalance)} and cash collected ${formatCurrency(verifiedPrev.cashCollected)}.`
+          : `Handover recorded for ${form.cashierName.trim()}.`,
+      );
+      dialogRef.current?.close();
+      router.refresh();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "Unable to save cash handover.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="flex-1 p-gutter-xl">
+      <div className="mx-auto flex max-w-screen-2xl flex-col gap-gutter-xl">
+        <header className="flex flex-col gap-gutter-lg sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-gutter-xs">
+            <h1 className="font-title text-page-title text-on-surface">Cash Collections</h1>
+            <p className="max-w-3xl font-body text-body-md text-on-surface-muted">
+              Shift-wise front desk cash drawer balances and handover verification. Cash collected
+              is calculated automatically from opening and closing balances.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`${buttonClass} h-12 gap-gutter-sm`}
+            onClick={openDialog}
+            disabled={hotels.length === 0}
+          >
+            Record Handover
+          </button>
+        </header>
+
+        {notice ? (
+          <p
+            role="status"
+            className="rounded-control bg-success-container px-gutter-lg py-gutter-md text-sm text-on-success-container"
+          >
+            {notice}
+          </p>
+        ) : null}
+
+        <section className="overflow-hidden rounded-card border border-border bg-surface-card">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] border-collapse text-left">
+              <thead className="border-b border-border bg-surface">
+                <tr>
+                  {[
+                    "Hotel",
+                    "Shift",
+                    "Cashier",
+                    "Opening Balance",
+                    "Cash Collected",
+                    "Closing Balance",
+                    "Status",
+                  ].map((column) => (
+                    <th
+                      key={column}
+                      scope="col"
+                      className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface-muted"
+                    >
+                      {column}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {collections.length > 0 ? (
+                  collections.map((collection) => (
+                    <tr key={collection.id} className="hover:bg-surface">
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                        {collection.hotelName}
+                      </td>
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
+                        {collection.shift}
+                      </td>
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                        {collection.cashierName}
+                      </td>
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                        {formatCurrency(collection.openingBalance)}
+                      </td>
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                        {collection.status === "Verified"
+                          ? formatCurrency(collection.cashCollected)
+                          : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
+                        {collection.status === "Verified"
+                          ? formatCurrency(collection.closingBalance)
+                          : "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
+                        <span
+                          className={`inline-flex rounded-full px-gutter-md py-gutter-xs font-supporting text-supporting-sm ${
+                            collection.status === "Verified"
+                              ? "bg-success-container text-on-success-container"
+                              : "bg-warning-container text-on-warning-container"
+                          }`}
+                        >
+                          {collection.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted"
+                    >
+                      No cash drawer handovers recorded yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <dialog
+          ref={dialogRef}
+          className="m-auto w-full max-w-lg rounded-card border border-border bg-surface-card p-gutter-xl shadow-lg backdrop:bg-black/40"
+        >
+          <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-lg">
+            <h2 className="font-section text-section-heading text-on-surface">
+              Record Cash Drawer Handover
+            </h2>
+            <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
+              Hotel
+              <select
+                value={form.hotelId}
+                onChange={(e) => setForm((prev) => ({ ...prev, hotelId: e.target.value }))}
+                className={controlClass}
+                required
+              >
+                {hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {hotel.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
+              Shift
+              <select
+                value={form.shift}
+                onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value as Shift }))}
+                className={controlClass}
+                required
+              >
+                <option value="">Select shift</option>
+                {Object.entries(shiftLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
+              Cashier Name
+              <input
+                type="text"
+                value={form.cashierName}
+                onChange={(e) => setForm((prev) => ({ ...prev, cashierName: e.target.value }))}
+                className={controlClass}
+                required
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
+              Opening Balance (₹)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.openingBalance}
+                onChange={(e) => setForm((prev) => ({ ...prev, openingBalance: e.target.value }))}
+                className={controlClass}
+                required
+              />
+            </label>
+            {formError ? (
+              <p role="alert" className="text-sm text-error">
+                {formError}
+              </p>
+            ) : null}
+            <div className="flex justify-end gap-gutter-md">
+              <button
+                type="button"
+                onClick={() => dialogRef.current?.close()}
+                className={secondaryButtonClass}
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className={buttonClass}>
+                {saving ? "Saving..." : "Save Handover"}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      </div>
+    </main>
+  );
+}

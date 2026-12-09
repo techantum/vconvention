@@ -124,7 +124,7 @@ export type RateRestrictionUpdateItem = {
   ratePlanId: string;
   dateFrom: string; // YYYY-MM-DD
   dateTo: string; // YYYY-MM-DD (inclusive for Channex)
-  rate: string; // decimal string e.g. "4500.00"
+  rate?: string; // decimal string e.g. "4500.00" (optional for restriction-only updates like stop_sell)
   stopSell?: boolean;
 };
 

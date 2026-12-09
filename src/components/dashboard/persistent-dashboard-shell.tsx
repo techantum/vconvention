@@ -18,6 +18,9 @@ const PERSISTENT_SHELL_PREFIXES = [
 ] as const;
 
 function resolveActiveHref(pathname: string): string {
+  if (pathname === "/dashboard") {
+    return "/dashboard";
+  }
   if (
     pathname.startsWith("/dashboard/schedule-edit-inspection") ||
     pathname.startsWith("/dashboard/room-inspection-form")
@@ -46,9 +49,9 @@ export function PersistentDashboardShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "";
-  const usesPersistentShell = PERSISTENT_SHELL_PREFIXES.some((prefix) =>
-    pathname.startsWith(prefix),
-  );
+  const usesPersistentShell =
+    pathname === "/dashboard" ||
+    PERSISTENT_SHELL_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
   if (!usesPersistentShell) {
     return <>{children}</>;

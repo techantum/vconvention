@@ -1,17 +1,4 @@
-import { desc, eq, inArray } from "drizzle-orm";
-import { Suspense } from "react";
-import { requirePageSession } from "@/lib/auth/session";
-import { db } from "@/lib/db/client";
-import { miscellaneousCharges, rooms, walkInBookings } from "@/lib/db/domain-schema";
-import {
-  allowedMiscChargeHotels,
-  requireMiscChargesAccess,
-} from "@/server/services/misc-charges-service";
-import { ReservationPageShell } from "../reservation-page-shell";
-import {
-  GenerateInvoiceClient,
-  type InvoiceBookingOption,
-} from "./generate-invoice-client";
+import { redirect } from "next/navigation";
 
 export const instant = false;
 
@@ -86,15 +73,5 @@ async function GenerateInvoiceContent() {
 }
 
 export default function GenerateEditInvoicePage() {
-  return (
-    <ReservationPageShell activeHref="/dashboard/generate-edit-invoice">
-      <Suspense
-        fallback={
-          <p className="p-6 text-sm text-on-surface-muted">Loading invoice details...</p>
-        }
-      >
-        <GenerateInvoiceContent />
-      </Suspense>
-    </ReservationPageShell>
-  );
+  redirect("/dashboard/edit-invoice");
 }

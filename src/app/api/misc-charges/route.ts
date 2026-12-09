@@ -1,6 +1,5 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
@@ -9,6 +8,7 @@ import {
   assertCanManageMiscCharges,
   requireMiscChargesAccess,
 } from "@/server/services/misc-charges-service";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const lineItemSchema = z.object({
   chargeCategory: z.string().trim().min(1, "Charge category is required.").max(80),
@@ -51,13 +51,23 @@ export async function GET(request: Request) {
     const hotelIdParam = url.searchParams.get("hotelId");
     const categoryParam = url.searchParams.get("category");
     const statusParam = url.searchParams.get("status");
+    const requestedHotelId =
+      hotelIdParam && hotelIdParam !== "all" ? z.uuid().parse(hotelIdParam) : null;
+
+    const { allowedHotelIds } = await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.view", "misc_charges.view"],
+      requestedHotelId,
+    );
 
     const conditions = [];
     if (allowedHotels !== "all") {
       conditions.push(inArray(miscellaneousCharges.hotelId, allowedHotels));
     }
-    if (hotelIdParam && hotelIdParam !== "all") {
-      conditions.push(eq(miscellaneousCharges.hotelId, z.uuid().parse(hotelIdParam)));
+    if (requestedHotelId) {
+      conditions.push(eq(miscellaneousCharges.hotelId, requestedHotelId));
+    } else if (allowedHotelIds !== "all") {
+      conditions.push(inArray(miscellaneousCharges.hotelId, allowedHotelIds));
     }
     if (categoryParam && categoryParam !== "all") {
       conditions.push(eq(miscellaneousCharges.chargeCategory, categoryParam));
@@ -108,10 +118,14 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireSession(request.headers);
     const access = await requireMiscChargesAccess(session.user.id);
     const body = createChargeSchema.parse(await request.json());
     assertCanManageMiscCharges(access, body.hotelId);
+    const { session } = await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.create", "misc_charges.create"],
+      body.hotelId,
+    );
 
     const created = await db.transaction(async (tx) => {
       const insertedRows = [];

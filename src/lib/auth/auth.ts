@@ -89,6 +89,20 @@ export const auth = betterAuth({
           }
         },
       },
+      delete: {
+        after: async (sessionData) => {
+          try {
+            await writeAuditLog({
+              userId: sessionData.userId,
+              action: "auth.session_ended",
+              entityType: "session",
+              entityId: sessionData.id,
+            });
+          } catch (error) {
+            console.error(`Audit log failed: ${sanitizeErrorMessage(error)}`);
+          }
+        },
+      },
     },
   },
   plugins: [nextCookies()],

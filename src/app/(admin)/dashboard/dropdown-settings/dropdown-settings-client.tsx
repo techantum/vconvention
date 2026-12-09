@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Select } from "@/components/ui/select";
 import {
   INITIAL_DROPDOWN_CATEGORIES,
   slugifyDropdownKey,
@@ -679,16 +680,17 @@ export function DropdownSettingsClient({
                         className="h-9 pl-9 pr-gutter-md w-56 rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                       />
                     </div>
-                    <select
+                    <Select
                       aria-label="Filter options by status"
                       value={optionStatusFilter}
                       onChange={(e) => setOptionStatusFilter(e.target.value)}
-                      className="h-9 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                      className="h-9 pl-3 pr-9"
+                      iconClassName="w-4 h-4 right-3"
                     >
                       <option value="all">All Statuses</option>
                       <option value="Active">Active</option>
                       <option value="Inactive">Inactive</option>
-                    </select>
+                    </Select>
                   </div>
 
                   {/* Options Table */}
@@ -697,7 +699,13 @@ export function DropdownSettingsClient({
                       <thead className="bg-surface border-b border-border">
                         <tr>
                           <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                            {selectedCategory.key === "item_type" ? "Item Type" : selectedCategory.name}
+                            {selectedCategory.key === "item_type"
+                              ? "Item Type"
+                              : selectedCategory.key === "bedding_configuration"
+                                ? "Bedding Type"
+                                : selectedCategory.key === "default_meal_plan"
+                                  ? "Meal Plan"
+                                  : selectedCategory.name}
                           </th>
                           {selectedCategory.key === "item_type" ? (
                             <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
@@ -707,7 +715,7 @@ export function DropdownSettingsClient({
                           <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                             Status
                           </th>
-                          <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right">
+                          <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center">
                             Action
                           </th>
                         </tr>
@@ -768,8 +776,8 @@ export function DropdownSettingsClient({
                                   {opt.status}
                                 </span>
                               </td>
-                              <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-gutter-xs">
+                              <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
+                                <div className="inline-flex items-center justify-center gap-gutter-xs">
                                   <PermissionGate permission="dropdown_settings.update">
                                     <button
                                       type="button"
@@ -1005,7 +1013,13 @@ export function DropdownSettingsClient({
 
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
-                  {selectedCategory.key === "item_type" ? "Item Type" : selectedCategory.name}{" "}
+                  {selectedCategory.key === "item_type"
+                    ? "Item Type"
+                    : selectedCategory.key === "bedding_configuration"
+                      ? "Bedding Type"
+                      : selectedCategory.key === "default_meal_plan"
+                        ? "Meal Plan"
+                        : selectedCategory.name}{" "}
                   <span className="text-error">*</span>
                 </label>
                 <input
@@ -1020,7 +1034,15 @@ export function DropdownSettingsClient({
                       value: slugifyDropdownKey(label),
                     }));
                   }}
-                  placeholder="Enter item type"
+                  placeholder={
+                    selectedCategory.key === "bedding_configuration"
+                      ? "Enter bedding type"
+                      : selectedCategory.key === "default_meal_plan"
+                        ? "Enter meal plan"
+                        : selectedCategory.key === "inspection_type"
+                          ? "Enter inspection type"
+                          : "Enter item type"
+                  }
                   className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
                 {optionErrors.label ? (

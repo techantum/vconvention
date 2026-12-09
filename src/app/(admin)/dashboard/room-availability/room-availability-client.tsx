@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import {
   ALLOCATION_SOURCES,
   ROOM_BLOCK_REASONS,
@@ -994,9 +996,10 @@ export function RoomAvailabilityClient({
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
-          {/* Page Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
+        <main className="flex-1 p-4 sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl min-w-0">
+          <div className="lg:sticky lg:top-16 lg:z-10 -mx-4 sm:-mx-gutter-xl -mt-4 sm:-mt-gutter-xl bg-surface px-4 sm:px-gutter-xl pt-4 sm:pt-gutter-xl pb-gutter-md flex flex-col gap-gutter-md sm:gap-gutter-lg">
+            {/* Page Header */}
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
             <div className="flex flex-1 flex-col gap-gutter-xs min-w-0">
               <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                 Room Availability
@@ -1008,14 +1011,16 @@ export function RoomAvailabilityClient({
               </p>
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-gutter-sm shrink-0">
+            <div className="grid grid-cols-1 sm:flex sm:flex-nowrap items-center gap-gutter-sm w-full lg:w-auto shrink-0">
               {/* Hotel Selector (Super Admin) or Assigned Hotel Badge */}
               {data?.isSuperAdmin && data.hotels.length > 0 ? (
-                <select
+                <Select
                   aria-label="Select Hotel"
                   value={selectedHotelId}
                   onChange={(e) => handleHotelChange(e.target.value)}
-                  className="h-10 pl-gutter-md pr-9 max-w-[220px] truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer shrink-0"
+                  wrapperClassName="relative w-full sm:w-auto sm:max-w-[220px] shrink-0"
+                  className="h-10 w-full pl-gutter-md pr-9 truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  iconClassName="w-4 h-4 right-3"
                 >
                   <option value="">All Authorised Hotels ({data.hotels.length})</option>
                   {data.hotels.map((hotel) => (
@@ -1023,15 +1028,15 @@ export function RoomAvailabilityClient({
                       {hotel.name} ({hotel.code})
                     </option>
                   ))}
-                </select>
+                </Select>
               ) : data?.hotels[0] ? (
-                <span className="inline-flex items-center h-10 px-gutter-md rounded-control bg-surface-card border border-border font-label text-label-md text-on-surface whitespace-nowrap shrink-0">
+                <span className="inline-flex items-center h-10 w-full sm:w-auto px-gutter-md rounded-control bg-surface-card border border-border font-label text-label-md text-on-surface whitespace-nowrap shrink-0 truncate">
                   {data.hotels[0].name}
                 </span>
               ) : null}
 
               {/* Single Date Picker (defaults to current date) */}
-              <div className="inline-flex items-center h-10 px-gutter-md rounded-control bg-surface-card border border-border shrink-0">
+              <div className="inline-flex items-center justify-between sm:justify-start h-10 w-full sm:w-auto px-gutter-md rounded-control bg-surface-card border border-border shrink-0">
                 <label className="sr-only" htmlFor="avail-date">
                   Availability Date
                 </label>
@@ -1040,14 +1045,16 @@ export function RoomAvailabilityClient({
                   type="date"
                   value={startDate}
                   onChange={(e) => handleDateChange(e.target.value)}
-                  className="bg-transparent border-0 p-0 text-on-surface font-label text-label-md tabular-nums focus:outline-none focus:ring-0"
+                  className="w-full sm:w-auto bg-transparent border-0 p-0 text-on-surface font-label text-label-md tabular-nums focus:outline-none focus:ring-0"
                 />
               </div>
 
-              <Link
+              <Button
                 href="/dashboard/walk-in-booking"
                 prefetch={false}
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 whitespace-nowrap shrink-0"
+                variant="primary"
+                size="md"
+                className="w-full sm:w-auto"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
@@ -1056,8 +1063,102 @@ export function RoomAvailabilityClient({
                 <span data-design-text-token="label-md" className="font-label text-label-md">
                   Walk-In Booking
                 </span>
-              </Link>
+              </Button>
             </div>
+          </div>
+
+            {/* Status Summary Pills & Filters */}
+            <section
+              aria-label="Availability Filters"
+              className="bg-surface-card border border-border rounded-card p-3 sm:p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
+                <div
+                  className="flex flex-wrap items-center gap-1.5 sm:gap-gutter-sm"
+                  role="group"
+                  aria-label="Filter by Room Status"
+                >
+                  {statusPills.map((pill) => {
+                    const isActive = stateFilter === pill.key;
+                    return (
+                      <button
+                        key={pill.key}
+                        type="button"
+                        onClick={() => setStateFilter(isActive && pill.key !== "all" ? "all" : pill.key)}
+                        className={
+                          isActive
+                            ? "inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-gutter-md rounded-full bg-primary-container text-on-primary-container border border-primary/20 font-label text-xs sm:text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                            : "inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-gutter-md rounded-full bg-surface text-on-surface border border-border hover:bg-surface-muted font-supporting text-xs sm:text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        }
+                      >
+                        {pill.dotClass ? (
+                          <span className={`w-2 h-2 rounded-full ${pill.dotClass}`} aria-hidden="true" />
+                        ) : null}
+                        <span>{pill.label}</span>
+                        <span
+                          className={`tabular-nums ${
+                            isActive ? "font-supporting text-xs sm:text-supporting-sm" : "text-on-surface-muted"
+                          }`}
+                        >
+                          {pill.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-gutter-sm w-full xl:w-auto">
+                  <Select
+                    aria-label="Filter by Room Category"
+                    value={categoryFilter}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    wrapperClassName="relative w-full sm:w-auto"
+                    className="h-9 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="all">All Categories</option>
+                    {(data?.categories ?? []).map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </Select>
+
+                  <Select
+                    aria-label="Filter by Floor"
+                    value={floorFilter}
+                    onChange={(e) => handleFloorChange(e.target.value)}
+                    wrapperClassName="relative w-full sm:w-auto"
+                    className="h-9 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="all">All Floors</option>
+                    {(data?.floors ?? []).map((fl) => (
+                      <option key={fl} value={fl}>
+                        {fl}
+                      </option>
+                    ))}
+                  </Select>
+
+                  {hasActiveFilter ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setStateFilter("all");
+                        setCategoryFilter("all");
+                        setFloorFilter("all");
+                        void fetchAvailability({ categoryId: "all", floor: "all" });
+                      }}
+                      className="col-span-2 sm:col-span-1 h-9"
+                    >
+                      Reset
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </section>
           </div>
 
           {/* API load error */}
@@ -1067,13 +1168,15 @@ export function RoomAvailabilityClient({
               className="rounded-card border border-error/30 bg-error-container px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md text-on-error-container"
             >
               <span className="font-body text-body-md">{loadError}</span>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void fetchAvailability()}
-                className="h-8 px-gutter-md rounded-control border border-error/40 bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
+                className="border-error/40 text-on-error-container hover:bg-error-container"
               >
                 Retry
-              </button>
+              </Button>
             </div>
           ) : null}
 
@@ -1129,30 +1232,35 @@ export function RoomAvailabilityClient({
 
                       {canResyncOta ? (
                         <div className="flex flex-wrap items-center gap-gutter-xs shrink-0">
-                          <button
+                          <Button
                             type="button"
+                            variant="primary"
+                            size="sm"
                             disabled={isBusy || resyncing}
                             onClick={() => void handleResyncOta(conflict.id)}
-                            className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 font-supporting text-supporting-sm"
                           >
                             Resync &amp; Resolve
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             disabled={isBusy}
                             onClick={() => void handleResolveOrIgnoreConflict(conflict.id, "resolved")}
-                            className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-success-container hover:bg-success-container disabled:opacity-50 font-supporting text-supporting-sm"
+                            className="text-on-success-container"
                           >
                             Mark Resolved
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             disabled={isBusy}
                             onClick={() => void handleResolveOrIgnoreConflict(conflict.id, "ignored")}
-                            className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface-muted hover:bg-surface-muted disabled:opacity-50 font-supporting text-supporting-sm"
+                            className="text-on-surface-muted"
                           >
                             Ignore
-                          </button>
+                          </Button>
                         </div>
                       ) : null}
                     </div>
@@ -1161,93 +1269,6 @@ export function RoomAvailabilityClient({
               </div>
             </section>
           ) : null}
-
-          {/* Status Summary Pills & Filters */}
-          <section
-            aria-label="Availability Filters"
-            className="bg-surface-card border border-border rounded-card p-gutter-lg flex flex-col gap-gutter-md"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-              <div
-                className="flex flex-wrap items-center gap-gutter-sm"
-                role="group"
-                aria-label="Filter by Room Status"
-              >
-                {statusPills.map((pill) => {
-                  const isActive = stateFilter === pill.key;
-                  return (
-                    <button
-                      key={pill.key}
-                      type="button"
-                      onClick={() => setStateFilter(isActive && pill.key !== "all" ? "all" : pill.key)}
-                      className={
-                        isActive
-                          ? "inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-full bg-primary-container text-on-primary-container border border-primary/20 font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                          : "inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-full bg-surface text-on-surface border border-border hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                      }
-                    >
-                      {pill.dotClass ? (
-                        <span className={`w-2 h-2 rounded-full ${pill.dotClass}`} aria-hidden="true" />
-                      ) : null}
-                      <span>{pill.label}</span>
-                      <span
-                        className={`tabular-nums ${
-                          isActive ? "font-supporting text-supporting-sm" : "text-on-surface-muted"
-                        }`}
-                      >
-                        {pill.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-gutter-sm">
-                <select
-                  aria-label="Filter by Room Category"
-                  value={categoryFilter}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="h-9 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Categories</option>
-                  {(data?.categories ?? []).map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Filter by Floor"
-                  value={floorFilter}
-                  onChange={(e) => handleFloorChange(e.target.value)}
-                  className="h-9 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Floors</option>
-                  {(data?.floors ?? []).map((fl) => (
-                    <option key={fl} value={fl}>
-                      {fl}
-                    </option>
-                  ))}
-                </select>
-
-                {hasActiveFilter ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStateFilter("all");
-                      setCategoryFilter("all");
-                      setFloorFilter("all");
-                      void fetchAvailability({ categoryId: "all", floor: "all" });
-                    }}
-                    className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                  >
-                    Reset
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </section>
 
           {/* Visual 4-Column Room-Tile Grid */}
           {loading && !data ? (
@@ -1359,26 +1380,32 @@ export function RoomAvailabilityClient({
                       <div className="flex items-center gap-1.5 shrink-0">
                         {room.availabilityState === "available" ? (
                           canAllocate ? (
-                            <button
-                              type="button"
-                              onClick={() => openAllocateModal(room)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm whitespace-nowrap"
+                            <Button
+                              href={`/dashboard/walk-in-booking?hotelId=${encodeURIComponent(room.hotelId)}&categoryId=${encodeURIComponent(room.categoryId)}&roomId=${encodeURIComponent(room.id)}&checkInDate=${encodeURIComponent(startDate)}&checkOutDate=${encodeURIComponent(endDate)}`}
+                              prefetch={false}
+                              variant="primary"
+                              size="sm"
+                              className="px-3"
                             >
                               Quick Book
-                            </button>
+                            </Button>
                           ) : (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               onClick={() => void openDetailsModal(room.id)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                              className="px-3"
                             >
                               View
-                            </button>
+                            </Button>
                           )
                         ) : room.availabilityState === "reserved" ? (
                           canUpdateStatus || canAllocate ? (
-                            <button
+                            <Button
                               type="button"
+                              variant="primary"
+                              size="sm"
                               onClick={() =>
                                 setStatusConfirmTarget({
                                   room,
@@ -1389,32 +1416,38 @@ export function RoomAvailabilityClient({
                                     : `Confirm guest check-in and mark Room ${room.roomNumber} as Occupied.`,
                                 })
                               }
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm whitespace-nowrap"
+                              className="px-3"
                             >
                               Check-In
-                            </button>
+                            </Button>
                           ) : (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               onClick={() => void openDetailsModal(room.id)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                              className="px-3"
                             >
                               View Stay
-                            </button>
+                            </Button>
                           )
                         ) : room.availabilityState === "occupied" ? (
-                          <button
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => void openDetailsModal(room.id)}
-                            className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                            className="px-3"
                           >
                             View Stay
-                          </button>
+                          </Button>
                         ) : room.availabilityState === "cleaning" ||
                           room.availabilityState === "maintenance" ? (
                           firstBlock && canManageBlocks ? (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               onClick={() => {
                                 setReleaseTarget({
                                   roomNumber: room.roomNumber,
@@ -1422,13 +1455,15 @@ export function RoomAvailabilityClient({
                                 });
                                 setReleaseRemarks("");
                               }}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                              className="px-3"
                             >
                               Mark Ready
-                            </button>
+                            </Button>
                           ) : canUpdateStatus ? (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               onClick={() =>
                                 setStatusConfirmTarget({
                                   room,
@@ -1440,22 +1475,26 @@ export function RoomAvailabilityClient({
                                       : "Confirm maintenance is finished and return this room to Available.",
                                 })
                               }
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                              className="px-3"
                             >
                               Mark Ready
-                            </button>
+                            </Button>
                           ) : (
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               onClick={() => void openDetailsModal(room.id)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                              className="px-3"
                             >
                               View
-                            </button>
+                            </Button>
                           )
                         ) : firstBlock && canManageBlocks ? (
-                          <button
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => {
                               setReleaseTarget({
                                 roomNumber: room.roomNumber,
@@ -1463,18 +1502,20 @@ export function RoomAvailabilityClient({
                               });
                               setReleaseRemarks("");
                             }}
-                            className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                            className="px-3"
                           >
                             Release
-                          </button>
+                          </Button>
                         ) : (
-                          <button
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => void openDetailsModal(room.id)}
-                            className="inline-flex items-center justify-center h-8 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm whitespace-nowrap"
+                            className="px-3"
                           >
                             View
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -1585,33 +1626,37 @@ export function RoomAvailabilityClient({
                   <label htmlFor="alloc-source" className="font-label text-label-md text-on-surface">
                     Booking Source
                   </label>
-                  <select
+                  <Select
                     id="alloc-source"
                     value={allocSource}
                     onChange={(e) => setAllocSource(e.target.value as AllocationSource)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    wrapperClassName="relative w-full"
+                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     {ALLOCATION_SOURCES.map((src) => (
                       <option key={src} value={src}>
                         {SOURCE_LABELS[src]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-status" className="font-label text-label-md text-on-surface">
                     Allocation State
                   </label>
-                  <select
+                  <Select
                     id="alloc-status"
                     value={allocStatus}
                     onChange={(e) => setAllocStatus(e.target.value as "confirmed" | "checked_in")}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    wrapperClassName="relative w-full"
+                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     <option value="confirmed">Reserved (Confirmed)</option>
                     <option value="checked_in">Occupied (Checked In)</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -1646,20 +1691,22 @@ export function RoomAvailabilityClient({
               </div>
 
               <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => setAllocateRoom(null)}
-                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  variant="primary"
+                  size="md"
                   disabled={allocSubmitting}
-                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
                 >
                   {allocSubmitting ? "Allocating..." : "Confirm Allocation"}
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -1709,18 +1756,20 @@ export function RoomAvailabilityClient({
                 <label htmlFor="blk-reason" className="font-label text-label-md text-on-surface">
                   Blocking Reason *
                 </label>
-                <select
+                <Select
                   id="blk-reason"
                   value={blockReason}
                   onChange={(e) => setBlockReason(e.target.value as RoomBlockReason)}
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                  wrapperClassName="relative w-full"
+                  className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                  iconClassName="w-4 h-4 right-3"
                 >
                   {ROOM_BLOCK_REASONS.map((r) => (
                     <option key={r} value={r}>
                       {ROOM_BLOCK_REASON_LABELS[r]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="grid grid-cols-2 gap-gutter-md">
@@ -1767,20 +1816,22 @@ export function RoomAvailabilityClient({
               </div>
 
               <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => setBlockRoom(null)}
-                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="submit"
+                  variant="primary"
+                  size="md"
                   disabled={blockSubmitting}
-                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
                 >
                   {blockSubmitting ? "Blocking..." : "Confirm Block"}
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -1825,21 +1876,23 @@ export function RoomAvailabilityClient({
                 />
               </div>
               <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => setReleaseTarget(null)}
-                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="primary"
+                  size="md"
                   disabled={releaseSubmitting}
                   onClick={() => void handleConfirmReleaseBlock()}
-                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
                 >
                   {releaseSubmitting ? "Releasing..." : "Release Block"}
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -1868,21 +1921,23 @@ export function RoomAvailabilityClient({
               </p>
             </div>
             <div className="px-gutter-xl py-gutter-md flex items-center justify-end gap-gutter-sm">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="md"
                 onClick={() => setStatusConfirmTarget(null)}
-                className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="primary"
+                size="md"
                 disabled={statusSubmitting}
                 onClick={() => void handleConfirmStatusChange()}
-                className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
               >
                 {statusSubmitting ? "Updating..." : "Confirm"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -2021,8 +2076,10 @@ export function RoomAvailabilityClient({
                             </div>
 
                             {blk.status === "active" && canManageBlocks ? (
-                              <button
+                              <Button
                                 type="button"
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => {
                                   setReleaseTarget({
                                     roomNumber: detailsData.room.roomNumber,
@@ -2039,10 +2096,10 @@ export function RoomAvailabilityClient({
                                   });
                                   setReleaseRemarks("");
                                 }}
-                                className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-success-container hover:bg-success-container font-supporting text-supporting-sm"
+                                className="text-on-success-container"
                               >
                                 Release
-                              </button>
+                              </Button>
                             ) : null}
                           </div>
                         ))}
@@ -2093,8 +2150,10 @@ export function RoomAvailabilityClient({
 
                   {canManageBlocks && detailsData.room.status === "available" ? (
                     <div className="pt-gutter-md border-t border-border flex items-center justify-end">
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => {
                           const targetTile = (data?.rooms ?? []).find(
                             (r) => r.id === detailsData.room.id,
@@ -2102,10 +2161,10 @@ export function RoomAvailabilityClient({
                           setDetailsRoomId(null);
                           if (targetTile) openBlockModal(targetTile);
                         }}
-                        className="inline-flex items-center justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm"
+                        className="h-9"
                       >
                         Block Room
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                 </>
