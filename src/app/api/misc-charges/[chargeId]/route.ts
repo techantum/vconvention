@@ -1,9 +1,15 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
 import { requireRoutePermission } from "@/server/services/route-permission";
+import {
+  allowedMiscChargeHotels,
+  assertCanManageMiscCharges,
+  requireMiscChargesAccess,
+} from "@/server/services/misc-charges-service";
 
 const patchChargeSchema = z
   .object({
@@ -27,6 +33,9 @@ export async function GET(
   context: { params: Promise<{ chargeId: string }> },
 ) {
   try {
+    const session = await requireSession(request.headers);
+    const access = await requireMiscChargesAccess(session.user.id);
+    const allowedHotels = allowedMiscChargeHotels(access);
     const { chargeId } = await context.params;
     const validId = z.uuid().parse(chargeId);
 
@@ -61,6 +70,9 @@ export async function GET(
     if (!row) {
       throw new AppError(404, "CHARGE_NOT_FOUND", "Miscellaneous charge not found.");
     }
+    if (allowedHotels !== "all" && !allowedHotels.includes(row.hotelId)) {
+      throw new AppError(403, "FORBIDDEN", "You do not have access to this charge.");
+    }
 
     await requireRoutePermission(
       request.headers,
@@ -85,12 +97,14 @@ export async function PATCH(
   context: { params: Promise<{ chargeId: string }> },
 ) {
   try {
+    const session = await requireSession(request.headers);
+    const access = await requireMiscChargesAccess(session.user.id);
     const { chargeId } = await context.params;
     const validId = z.uuid().parse(chargeId);
     const body = patchChargeSchema.parse(await request.json());
 
     const [existing] = await db
-      .select({ hotelId: miscellaneousCharges.hotelId })
+      .select()
       .from(miscellaneousCharges)
       .where(eq(miscellaneousCharges.id, validId))
       .limit(1);
@@ -99,11 +113,47 @@ export async function PATCH(
       throw new AppError(404, "CHARGE_NOT_FOUND", "Miscellaneous charge not found.");
     }
 
+    assertCanManageMiscCharges(access, existing.hotelId);
+    if (body.hotelId !== undefined && body.hotelId !== existing.hotelId) {
+      assertCanManageMiscCharges(access, body.hotelId);
+    }
+
     await requireRoutePermission(
       request.headers,
       ["room_operations_audits.update", "misc_charges.update"],
       body.hotelId ?? existing.hotelId,
     );
+
+    if (existing.folioStatus === "Voided") {
+      throw new AppError(400, "CHARGE_VOIDED", "Voided charges cannot be modified.");
+    }
+
+    const editsNonStatusFields =
+      body.hotelId !== undefined ||
+      body.roomId !== undefined ||
+      body.roomNumber !== undefined ||
+      body.bookingRef !== undefined ||
+      body.guestName !== undefined ||
+      body.chargeCategory !== undefined ||
+      body.description !== undefined ||
+      body.quantity !== undefined ||
+      body.unitRate !== undefined ||
+      body.gstRate !== undefined ||
+      body.amount !== undefined;
+
+    if (existing.folioStatus !== "Draft" && editsNonStatusFields) {
+      throw new AppError(400, "CHARGE_NOT_DRAFT", "Only draft charges can be modified.");
+    }
+
+    const nextQuantity = body.quantity ?? existing.quantity;
+    const nextUnitRate = body.unitRate ?? existing.unitRate;
+    const nextGstRate = body.gstRate ?? existing.gstRate;
+    const shouldRecalculateAmount =
+      body.amount === undefined &&
+      (body.quantity !== undefined || body.unitRate !== undefined || body.gstRate !== undefined);
+    const computedAmount = shouldRecalculateAmount
+      ? Math.round(nextQuantity * nextUnitRate + (nextQuantity * nextUnitRate * nextGstRate) / 100)
+      : body.amount;
 
     const [updated] = await db
       .update(miscellaneousCharges)
@@ -118,7 +168,7 @@ export async function PATCH(
         ...(body.quantity !== undefined ? { quantity: body.quantity } : {}),
         ...(body.unitRate !== undefined ? { unitRate: body.unitRate } : {}),
         ...(body.gstRate !== undefined ? { gstRate: body.gstRate } : {}),
-        ...(body.amount !== undefined ? { amount: body.amount } : {}),
+        ...(computedAmount !== undefined ? { amount: computedAmount } : {}),
         ...(body.folioStatus !== undefined ? { folioStatus: body.folioStatus } : {}),
         updatedAt: new Date(),
       })
