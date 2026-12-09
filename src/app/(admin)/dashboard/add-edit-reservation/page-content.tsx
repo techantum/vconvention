@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Toast } from "@/components/ui/toast";
 import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 
@@ -25,6 +27,13 @@ type ReservationDetailDto = {
   checkInDate: string;
   checkOutDate: string;
   totalPayable: number;
+  advanceAmount: number;
+  dueAmount: number;
+  adults: number;
+  children: number;
+  idProofType: string;
+  specialRequests: string;
+  paymentMode: string;
   status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
   statusEditKey: string;
   statusLabel: string;
@@ -50,28 +59,29 @@ type RoomOptionDto = {
 type EditFieldName =
   | "guestName"
   | "guestPhone"
+  | "guestEmail"
   | "categoryId"
   | "roomId"
   | "checkInDate"
-  | "checkOutDate"
-  | "totalPayable";
+  | "checkOutDate";
 
 const FLASH_TOAST_KEY = "vconvention.reservations.flashToast";
 
-const BOOKING_SOURCE_OPTIONS: readonly SmartSelectOption[] = [
-  { value: "walk-in", label: "Walk-In" },
-  { value: "booking-com", label: "Booking.com" },
-  { value: "makemytrip", label: "MakeMyTrip" },
-  { value: "agoda", label: "Agoda" },
-  { value: "direct", label: "Direct Booking" },
-];
+const ADULT_OPTIONS: readonly SmartSelectOption[] = [1, 2, 3, 4, 5, 6].map((n) => ({
+  value: String(n),
+  label: n === 1 ? "1 Adult" : `${n} Adults`,
+}));
 
-const RESERVATION_STATUS_OPTIONS: readonly SmartSelectOption[] = [
-  { value: "confirmed", label: "Confirmed" },
-  { value: "checked-in", label: "Checked In" },
-  { value: "pending", label: "Pending Payment" },
-  { value: "checked-out", label: "Checked Out" },
-  { value: "cancelled", label: "Cancelled" },
+const CHILDREN_OPTIONS: readonly SmartSelectOption[] = [0, 1, 2, 3, 4].map((n) => ({
+  value: String(n),
+  label: n === 1 ? "1 Child" : `${n} Children`,
+}));
+
+const ID_PROOF_OPTIONS: readonly SmartSelectOption[] = [
+  { value: "", label: "Select ID proof type" },
+  { value: "aadhaar", label: "Aadhaar Card" },
+  { value: "passport", label: "Passport" },
+  { value: "dl", label: "Driving License" },
 ];
 
 class ApiRequestError extends Error {
@@ -130,7 +140,11 @@ function inputClass(hasError: boolean, extra = ""): string {
   }`;
 }
 
-export function AddEditReservationContent() {
+type AddEditReservationContentProps = {
+  fixedMode?: "add" | "edit";
+};
+
+export function AddEditReservationContent({ fixedMode }: AddEditReservationContentProps = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedId = searchParams.get("id") ?? "";
@@ -142,11 +156,18 @@ export function AddEditReservationContent() {
 
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [idProofType, setIdProofType] = useState("");
+  const [specialRequests, setSpecialRequests] = useState("");
+  const [adults, setAdults] = useState("1");
+  const [children, setChildren] = useState("0");
   const [categoryId, setCategoryId] = useState("");
   const [roomId, setRoomId] = useState("");
   const [checkInDate, setCheckInDate] = useState("");
   const [checkOutDate, setCheckOutDate] = useState("");
   const [sourceKey, setSourceKey] = useState("walk-in");
+  const [paymentMode, setPaymentMode] = useState("upi");
+  const [advanceAmount, setAdvanceAmount] = useState("0");
   const [totalPayable, setTotalPayable] = useState("0");
   const [statusKey, setStatusKey] = useState("confirmed");
 
@@ -218,12 +239,28 @@ export function AddEditReservationContent() {
       setRooms(detail.rooms ?? []);
 
       setGuestName(res.guestName);
-      setGuestPhone(res.guestPhone);
+      setGuestPhone(
+        res.guestPhone ? res.guestPhone.replace(/^\+91/, "").replace(/\D/g, "").slice(0, 10) : "",
+      );
+      setGuestEmail(res.guestEmail ?? "");
+      setIdProofType(res.idProofType ?? "");
+      setSpecialRequests(res.specialRequests ?? "");
+      setAdults(String(res.adults || 1));
+      setChildren(String(res.children ?? 0));
       setCategoryId(res.categoryId);
       setRoomId(res.roomId);
       setCheckInDate(res.checkInDate);
       setCheckOutDate(res.checkOutDate);
       setSourceKey(res.sourceKey);
+      setPaymentMode(
+        res.paymentMode === "upi" ||
+          res.paymentMode === "edc" ||
+          res.paymentMode === "cash" ||
+          res.paymentMode === "later"
+          ? res.paymentMode
+          : "upi",
+      );
+      setAdvanceAmount(String(res.advanceAmount ?? 0));
       setTotalPayable(String(res.totalPayable));
       setStatusKey(res.statusEditKey);
       setFieldErrors({});
@@ -283,6 +320,14 @@ export function AddEditReservationContent() {
         if (!/^[6-9]\d{9}$/.test(cleaned)) return "Mobile number must start with 6, 7, 8, or 9.";
         return null;
       }
+      case "guestEmail": {
+        const trimmed = guestEmail.trim();
+        if (!trimmed) return null;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) {
+          return "Enter a valid email address (e.g., guest@domain.com).";
+        }
+        return null;
+      }
       case "categoryId":
         return categoryId ? null : "Please select a room category.";
       case "roomId":
@@ -295,11 +340,6 @@ export function AddEditReservationContent() {
           return "Check-out date must be after check-in date.";
         }
         return null;
-      case "totalPayable": {
-        const num = Number(totalPayable);
-        if (!Number.isFinite(num) || num < 0) return "Enter a valid non-negative tariff amount.";
-        return null;
-      }
     }
   }
 
@@ -324,11 +364,11 @@ export function AddEditReservationContent() {
     const fieldsToCheck: EditFieldName[] = [
       "guestName",
       "guestPhone",
+      "guestEmail",
       "categoryId",
       "roomId",
       "checkInDate",
       "checkOutDate",
-      "totalPayable",
     ];
     const nextErrors: Partial<Record<EditFieldName, string>> = {};
     for (const f of fieldsToCheck) {
@@ -355,6 +395,13 @@ export function AddEditReservationContent() {
           body: JSON.stringify({
             guestName: guestName.trim(),
             guestPhone: cleanedPhone,
+            guestEmail: guestEmail.trim(),
+            adults: Number(adults) || 1,
+            children: Number(children) || 0,
+            idProofType,
+            specialRequests: specialRequests.trim() || null,
+            paymentMode,
+            advanceAmount: paymentMode === "later" ? 0 : Number(advanceAmount) || 0,
             categoryId,
             roomId,
             checkInDate,
@@ -417,9 +464,11 @@ export function AddEditReservationContent() {
               data-design-text-token="page-title"
               className="font-title text-page-title text-on-surface"
             >
-              {searchParams.get("mode") === "add" && !requestedId
-                ? "Add Reservation"
-                : "Edit Reservation"}
+              {fixedMode === "edit"
+                ? "Edit Reservation"
+                : fixedMode === "add" || (searchParams.get("mode") === "add" && !requestedId)
+                  ? "Add Reservation"
+                  : "Edit Reservation"}
             </h1>
             <p
               data-design-text-token="body-md"
@@ -431,46 +480,44 @@ export function AddEditReservationContent() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
-            <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-              <PermissionGate
-                permission="all_reservations.update"
-                hotelId={reservation?.hotelId}
-              >
+            {!fixedMode ? (
+              <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                <PermissionGate
+                  permission="all_reservations.update"
+                  hotelId={reservation?.hotelId}
+                >
+                  <button
+                    type="button"
+                    aria-current="page"
+                    className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                  >
+                    <span data-design-text-token="label-md">
+                      {reservation ? `Edit: ${reservation.bookingCode}` : "Edit"}
+                    </span>
+                  </button>
+                </PermissionGate>
                 <button
                   type="button"
-                  aria-current="page"
-                  className="px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
+                  onClick={() => router.push("/dashboard/add-reservation")}
+                  className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer"
                 >
-                  <span data-design-text-token="label-md">
-                    {reservation ? `Edit: ${reservation.bookingCode}` : "Edit"}
-                  </span>
+                  <span data-design-text-token="label-md">{"New Booking"}</span>
                 </button>
-              </PermissionGate>
-              <button
-                type="button"
-                onClick={() => router.push("/dashboard/walk-in-booking")}
-                className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
-              >
-                <span data-design-text-token="label-md">{"New Booking"}</span>
-              </button>
-            </div>
-            <Link
-              href="/dashboard/all-reservations"
-              className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-            >
+              </div>
+            ) : null}
+            <Button variant="secondary" href="/dashboard/all-reservations">
               <span data-design-text-token="label-md">{"Cancel"}</span>
-            </Link>
+            </Button>
             <PermissionGate
               permission="all_reservations.update"
               hotelId={reservation?.hotelId}
             >
-              <button
+              <Button
                 type="submit"
                 form="reservation-form"
+                variant="primary"
                 disabled={loading || !reservation || isSaving}
-                className={`inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60 ${
-                  isSaving ? "cursor-wait" : ""
-                }`}
+                className={isSaving ? "cursor-wait" : ""}
               >
                 <svg
                   className="w-4 h-4"
@@ -487,7 +534,7 @@ export function AddEditReservationContent() {
                 <span data-design-text-token="label-md">
                   {isSaving ? "Saving..." : "Save Reservation"}
                 </span>
-              </button>
+              </Button>
             </PermissionGate>
           </div>
         </div>
@@ -502,30 +549,44 @@ export function AddEditReservationContent() {
         </div>
       ) : null}
 
+      {loading ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col items-center justify-center gap-gutter-md min-h-[320px]"
+        >
+          <span
+            aria-hidden="true"
+            className="h-8 w-8 rounded-full border-2 border-border border-t-[var(--color-primary)] animate-spin"
+          />
+          <p className="font-body text-body-md text-on-surface-muted">
+            Loading reservation details...
+          </p>
+        </div>
+      ) : (
       <form
         id="reservation-form"
         noValidate
         onSubmit={(e) => void handleSubmit(e)}
-        className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-xl"
+        className="flex flex-col gap-gutter-lg"
       >
-        <section className="flex flex-col gap-gutter-lg">
-          <div className="pb-gutter-md border-b border-border flex items-center justify-between">
+        {/* Section 1: Stay & Room Selection (matches Walk-In Booking) */}
+        <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
+          <div className="pb-gutter-md border-b border-border flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2
                 data-design-text-token="section-heading"
                 className="font-section text-section-heading text-on-surface"
               >
-                {"Stay & Room Allocation"}
+                {"Stay & Room Selection"}
               </h2>
               <p
                 data-design-text-token="supporting-sm"
                 className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5"
               >
                 {reservation
-                  ? `Booking ${reservation.bookingCode} • Source: ${reservation.sourceLabel} • ${reservation.hotelName}`
-                  : loading
-                    ? "Loading reservation details..."
-                    : "No reservation selected"}
+                  ? `Booking ${reservation.bookingCode} • Source: ${reservation.sourceLabel}`
+                  : "No reservation selected"}
               </p>
             </div>
             <span className={statusPillClass(reservation?.statusTone ?? "success")}>
@@ -534,136 +595,38 @@ export function AddEditReservationContent() {
               </span>
             </span>
           </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 md:col-span-2">
               <label
-                htmlFor="res-guest"
+                htmlFor="res-hotel"
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Primary Guest"}
+                {"Hotel / Organisation"}
               </label>
               <input
-                id="res-guest"
+                id="res-hotel"
                 type="text"
-                disabled={loading || !reservation}
-                value={guestName}
-                onChange={(e) => {
-                  setGuestName(e.target.value);
-                  clearFieldError("guestName");
-                }}
-                onBlur={() => handleFieldBlur("guestName")}
-                className={inputClass(Boolean(fieldErrors.guestName))}
+                readOnly
+                disabled
+                value={reservation?.hotelName ?? ""}
+                className="h-10 px-gutter-md rounded-control bg-surface-muted text-on-surface-muted border border-border font-body text-body-md cursor-not-allowed"
               />
-              {fieldErrors.guestName ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
-                  {fieldErrors.guestName}
-                </p>
-              ) : null}
             </div>
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="res-phone"
-                data-design-text-token="label-md"
-                className="font-label text-label-md text-on-surface"
-              >
-                {"Guest Phone"}
-              </label>
-              <input
-                id="res-phone"
-                type="tel"
-                disabled={loading || !reservation}
-                value={guestPhone}
-                onChange={(e) => {
-                  setGuestPhone(e.target.value);
-                  clearFieldError("guestPhone");
-                }}
-                onBlur={() => handleFieldBlur("guestPhone")}
-                className={inputClass(Boolean(fieldErrors.guestPhone), "tabular-nums")}
-              />
-              {fieldErrors.guestPhone ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
-                  {fieldErrors.guestPhone}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="res-cat"
-                data-design-text-token="label-md"
-                className="font-label text-label-md text-on-surface"
-              >
-                {"Room Category"}
-              </label>
-              <SmartSelect
-                id="res-cat"
-                ariaLabel="Room Category"
-                value={categoryId}
-                options={categoryOptions}
-                placeholder="Select room category"
-                disabled={loading || !reservation}
-                hasError={Boolean(fieldErrors.categoryId)}
-                onChange={handleCategoryChange}
-                onBlur={() => handleFieldBlur("categoryId")}
-              />
-              {fieldErrors.categoryId ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
-                  {fieldErrors.categoryId}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="res-room"
-                data-design-text-token="label-md"
-                className="font-label text-label-md text-on-surface"
-              >
-                {"Assigned Room"}
-              </label>
-              <SmartSelect
-                id="res-room"
-                ariaLabel="Assigned Room"
-                value={roomId}
-                options={roomOptions}
-                placeholder="Select assigned room"
-                disabled={loading || !reservation}
-                hasError={Boolean(fieldErrors.roomId)}
-                onChange={(next) => {
-                  setRoomId(next);
-                  clearFieldError("roomId");
-                }}
-                onBlur={() => handleFieldBlur("roomId")}
-              />
-              {fieldErrors.roomId ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
-                  {fieldErrors.roomId}
-                </p>
-              ) : null}
-            </div>
+
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="res-checkin"
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Check-In Date"}
+                {"Check-In Date"} <span className="text-error">*</span>
               </label>
               <input
                 id="res-checkin"
                 type="date"
-                disabled={loading || !reservation}
+                disabled={!reservation}
                 value={checkInDate}
                 onChange={(e) => {
                   setCheckInDate(e.target.value);
@@ -674,26 +637,24 @@ export function AddEditReservationContent() {
                 className={inputClass(Boolean(fieldErrors.checkInDate))}
               />
               {fieldErrors.checkInDate ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
                   {fieldErrors.checkInDate}
                 </p>
               ) : null}
             </div>
+
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="res-checkout"
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Check-Out Date"}
+                {"Check-Out Date"} <span className="text-error">*</span>
               </label>
               <input
                 id="res-checkout"
                 type="date"
-                disabled={loading || !reservation}
+                disabled={!reservation}
                 value={checkOutDate}
                 onChange={(e) => {
                   setCheckOutDate(e.target.value);
@@ -703,155 +664,251 @@ export function AddEditReservationContent() {
                 className={inputClass(Boolean(fieldErrors.checkOutDate))}
               />
               {fieldErrors.checkOutDate ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
                   {fieldErrors.checkOutDate}
                 </p>
               ) : null}
             </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="res-cat"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Room Category"} <span className="text-error">*</span>
+              </label>
+              <SmartSelect
+                id="res-cat"
+                ariaLabel="Room Category"
+                value={categoryId}
+                options={categoryOptions}
+                placeholder="Select room category"
+                disabled={!reservation}
+                hasError={Boolean(fieldErrors.categoryId)}
+                onChange={handleCategoryChange}
+                onBlur={() => handleFieldBlur("categoryId")}
+              />
+              {fieldErrors.categoryId ? (
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
+                  {fieldErrors.categoryId}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="res-room"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Assigned Room"} <span className="text-error">*</span>
+              </label>
+              <SmartSelect
+                id="res-room"
+                ariaLabel="Assigned Room"
+                value={roomId}
+                options={roomOptions}
+                placeholder="Select assigned room"
+                disabled={!reservation}
+                hasError={Boolean(fieldErrors.roomId)}
+                onChange={(next) => {
+                  setRoomId(next);
+                  clearFieldError("roomId");
+                }}
+                onBlur={() => handleFieldBlur("roomId")}
+              />
+              {fieldErrors.roomId ? (
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
+                  {fieldErrors.roomId}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="res-adults"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Adults"}
+              </label>
+              <SmartSelect
+                id="res-adults"
+                ariaLabel="Adults"
+                value={adults}
+                options={ADULT_OPTIONS}
+                disabled={!reservation}
+                onChange={setAdults}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="res-children"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Children"}
+              </label>
+              <SmartSelect
+                id="res-children"
+                ariaLabel="Children"
+                value={children}
+                options={CHILDREN_OPTIONS}
+                disabled={!reservation}
+                onChange={setChildren}
+              />
+            </div>
           </div>
         </section>
-        <section className="flex flex-col gap-gutter-lg pt-gutter-md border-t border-border">
-          <div>
+
+        {/* Section 2: Guest Information (matches Walk-In Booking) */}
+        <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
+          <div className="pb-gutter-md border-b border-border">
             <h2
               data-design-text-token="section-heading"
               className="font-section text-section-heading text-on-surface"
             >
-              {"Booking Status & Billing"}
+              {"Guest Information"}
             </h2>
-            <p
-              data-design-text-token="supporting-sm"
-              className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5"
-            >
-              {"Total tariff, source channel, and reservation state."}
-            </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
             <div className="flex flex-col gap-1.5">
               <label
-                htmlFor="res-source"
+                htmlFor="res-guest"
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Booking Source"}
-              </label>
-              <SmartSelect
-                id="res-source"
-                ariaLabel="Booking Source"
-                value={sourceKey}
-                options={BOOKING_SOURCE_OPTIONS}
-                disabled={loading || !reservation}
-                onChange={setSourceKey}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="res-amount"
-                data-design-text-token="label-md"
-                className="font-label text-label-md text-on-surface"
-              >
-                {"Total Tariff (₹)"}
+                {"Full Name"} <span className="text-error">*</span>
               </label>
               <input
-                id="res-amount"
-                type="number"
-                min={0}
-                step="any"
-                disabled={loading || !reservation}
-                value={totalPayable}
+                id="res-guest"
+                type="text"
+                disabled={!reservation}
+                placeholder="Enter guest full name"
+                value={guestName}
                 onChange={(e) => {
-                  setTotalPayable(e.target.value);
-                  clearFieldError("totalPayable");
+                  setGuestName(e.target.value);
+                  clearFieldError("guestName");
                 }}
-                onBlur={() => handleFieldBlur("totalPayable")}
-                className={inputClass(Boolean(fieldErrors.totalPayable), "tabular-nums")}
+                onBlur={() => handleFieldBlur("guestName")}
+                className={inputClass(Boolean(fieldErrors.guestName))}
               />
-              {fieldErrors.totalPayable ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
-                  {fieldErrors.totalPayable}
+              {fieldErrors.guestName ? (
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
+                  {fieldErrors.guestName}
                 </p>
               ) : null}
             </div>
+
             <div className="flex flex-col gap-1.5">
               <label
-                htmlFor="res-status"
+                htmlFor="res-phone"
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Reservation Status"}
+                {"Mobile Number"} {reservation?.walkInId ? <span className="text-error">*</span> : null}
+              </label>
+              <input
+                id="res-phone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                disabled={!reservation}
+                placeholder="Enter 10-digit mobile number (starts with 6-9)"
+                value={guestPhone}
+                onChange={(e) => {
+                  setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                  clearFieldError("guestPhone");
+                }}
+                onBlur={() => handleFieldBlur("guestPhone")}
+                className={inputClass(Boolean(fieldErrors.guestPhone), "tabular-nums")}
+              />
+              {fieldErrors.guestPhone ? (
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
+                  {fieldErrors.guestPhone}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="res-email"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Email Address"}
+              </label>
+              <input
+                id="res-email"
+                type="email"
+                disabled={!reservation}
+                placeholder="Enter email address (guest@domain.com)"
+                value={guestEmail}
+                onChange={(e) => {
+                  setGuestEmail(e.target.value);
+                  clearFieldError("guestEmail");
+                }}
+                onBlur={() => handleFieldBlur("guestEmail")}
+                className={inputClass(Boolean(fieldErrors.guestEmail))}
+              />
+              {fieldErrors.guestEmail ? (
+                <p role="alert" className="font-supporting text-supporting-sm text-error">
+                  {fieldErrors.guestEmail}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="res-id-type"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"ID Proof Type"}
               </label>
               <SmartSelect
-                id="res-status"
-                ariaLabel="Reservation Status"
-                value={statusKey}
-                options={RESERVATION_STATUS_OPTIONS}
-                disabled={loading || !reservation}
-                onChange={setStatusKey}
+                id="res-id-type"
+                ariaLabel="ID Proof Type"
+                value={idProofType}
+                options={ID_PROOF_OPTIONS}
+                placeholder="Select ID proof type"
+                disabled={!reservation}
+                onChange={setIdProofType}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5 md:col-span-2">
+              <label
+                htmlFor="res-special-requests"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Special Requests / Notes"}
+              </label>
+              <textarea
+                id="res-special-requests"
+                rows={2}
+                disabled={!reservation}
+                placeholder="Enter special requests or notes (early check-in, extra pillow...)"
+                value={specialRequests}
+                onChange={(e) => setSpecialRequests(e.target.value)}
+                className="p-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </div>
           </div>
         </section>
-        {/* <footer className="pt-gutter-lg border-t border-border flex items-center justify-end gap-gutter-md">
-          <Link
-            href="/dashboard/all-reservations"
-            className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-          >
-            <span data-design-text-token="label-md">{"Cancel"}</span>
-          </Link>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
-          >
-            {" "}
-            <i data-lucide="check" className="w-4 h-4" aria-hidden="true"></i>{" "}
-            <span data-design-text-token="label-md">{"Save Reservation"}</span>{" "}
-          </button>
-        </footer> */}
       </form>
+      )}
 
       {toast ? (
-        <div
-          id="edit-reservation-toast"
-          role="status"
-          aria-live="polite"
-          style={
-            toast.isError
-              ? undefined
-              : {
-                  backgroundColor: "#DCFCE7",
-                  color: "#166534",
-                  borderColor: "#86EFAC",
-                }
-          }
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md flex items-center gap-2 ${
-            toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : ""
-          }`}
-        >
-          {!toast.isError ? (
-            <svg
-              style={{ color: "#16A34A" }}
-              className="w-4 h-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-          ) : null}
-          <span>{toast.message}</span>
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </main>
   );

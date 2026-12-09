@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseIsoDate, type AllocationSource, type AllocationStatus } from "@/lib/rooms/rules";
 import {
+  isValidGuestEmail,
   isValidGuestName,
   isValidGuestPhone,
   parseCurrencyAmount,
@@ -86,6 +87,27 @@ export const updateReservationSchema = z
         },
       )
       .transform((val) => (val ? val.replace(/^\+91/, "").replace(/[\s-]/g, "") : "")),
+    guestEmail: z
+      .string()
+      .trim()
+      .max(160, "Email address is too long.")
+      .refine((val) => !val || isValidGuestEmail(val), {
+        message: "Enter a valid email address (e.g., guest@domain.com).",
+      })
+      .optional(),
+    adults: z.coerce.number().int().min(1).max(12).optional(),
+    children: z.coerce.number().int().min(0).max(12).optional(),
+    idProofType: z.enum(["", "aadhaar", "passport", "dl"]).optional(),
+    specialRequests: z.string().trim().max(500).nullable().optional(),
+    paymentMode: z.enum(["upi", "edc", "cash", "later"]).optional(),
+    advanceAmount: z.preprocess(
+      (raw) => (raw === undefined || raw === "" || raw === null ? undefined : parseCurrencyAmount(raw)),
+      z
+        .number({ message: "Enter a valid advance amount." })
+        .min(0, "Advance amount cannot be negative.")
+        .max(10_000_000, "Advance amount exceeds maximum limit.")
+        .optional(),
+    ),
     categoryId: z.string().uuid("Please select a valid room category."),
     roomId: z.string().uuid("Please select an assigned room."),
     checkInDate: isoDateString,

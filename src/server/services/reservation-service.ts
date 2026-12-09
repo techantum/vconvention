@@ -67,6 +67,10 @@ export type ReservationDto = {
   totalPayable: number;
   advanceAmount: number;
   dueAmount: number;
+  adults: number;
+  children: number;
+  idProofType: string;
+  specialRequests: string;
   paymentMode: string;
   paymentLabel: string;
   paymentTone: "success" | "warning" | "muted";
@@ -223,6 +227,10 @@ function toReservationDto(row: JoinedReservationRow): ReservationDto {
     totalPayable,
     advanceAmount,
     dueAmount: payment.dueAmount,
+    adults: Number(row.adults) || 1,
+    children: Number(row.children) || 0,
+    idProofType: row.idProofType ?? "",
+    specialRequests: row.specialRequests ?? "",
     paymentMode: row.paymentMode,
     paymentLabel: payment.paymentLabel,
     paymentTone: row.status === "cancelled" ? "muted" : payment.paymentTone,
@@ -517,16 +525,21 @@ export async function updateReservation(
     }
 
     if (existing.walkInId) {
-      const nextPaymentMode = markPendingPayment
-        ? "later"
-        : existing.paymentMode === "later"
-          ? "upi"
-          : existing.paymentMode;
-      const nextAdvanceAmount = markPendingPayment
-        ? "0.00"
-        : Number(existing.advanceAmount) <= 0 || existing.paymentMode === "later"
-          ? input.totalPayable.toFixed(2)
-          : Math.min(Number(existing.advanceAmount), input.totalPayable).toFixed(2);
+      const nextPaymentMode =
+        input.paymentMode ??
+        (markPendingPayment
+          ? "later"
+          : existing.paymentMode === "later"
+            ? "upi"
+            : existing.paymentMode);
+      const nextAdvanceAmount =
+        input.advanceAmount !== undefined
+          ? Math.min(input.advanceAmount, input.totalPayable).toFixed(2)
+          : nextPaymentMode === "later" || markPendingPayment
+            ? "0.00"
+            : Number(existing.advanceAmount) <= 0 || existing.paymentMode === "later"
+              ? input.totalPayable.toFixed(2)
+              : Math.min(Number(existing.advanceAmount), input.totalPayable).toFixed(2);
 
       await tx
         .update(walkInBookings)
@@ -535,6 +548,15 @@ export async function updateReservation(
           categoryId: input.categoryId,
           guestName: input.guestName,
           guestPhone: input.guestPhone || existing.guestPhone,
+          ...(input.guestEmail !== undefined ? { guestEmail: input.guestEmail } : {}),
+          ...(input.adults !== undefined ? { adults: input.adults } : {}),
+          ...(input.children !== undefined ? { children: input.children } : {}),
+          ...(input.idProofType !== undefined && input.idProofType !== ""
+            ? { idProofType: input.idProofType }
+            : {}),
+          ...(input.specialRequests !== undefined
+            ? { specialRequests: input.specialRequests || null }
+            : {}),
           checkInDate: input.checkInDate,
           checkOutDate: input.checkOutDate,
           bookingStatus,

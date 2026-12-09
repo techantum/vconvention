@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 
@@ -418,25 +418,6 @@ export function AllReservationsContent() {
   const [cancelTarget, setCancelTarget] = useState<ReservationDto | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
 
-  const [paymentTarget, setPaymentTarget] = useState<ReservationDto | null>(null);
-  const [paymentHistory, setPaymentHistory] = useState<
-    Array<{
-      id: string;
-      method: string;
-      amount: number;
-      status: string;
-      providerReference: string | null;
-      receivedBy: string | null;
-      createdAt: string;
-    }>
-  >([]);
-  const [loadingPayments, setLoadingPayments] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payMethod, setPayMethod] = useState<"upi" | "debit_card" | "credit_card" | "cash">("upi");
-  const [payRef, setPayRef] = useState("");
-  const [payStaff, setPayStaff] = useState("");
-  const [savingPayment, setSavingPayment] = useState(false);
-
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const showToast = useCallback((message: string, isError = false) => {
@@ -476,80 +457,6 @@ export function AllReservationsContent() {
       }
     },
     [router],
-  );
-
-  const openPaymentsModal = useCallback(
-    async (item: ReservationDto) => {
-      setPaymentTarget(item);
-      setPayAmount(item.dueAmount > 0 ? String(item.dueAmount) : "");
-      setPayMethod("upi");
-      setPayRef("");
-      setPayStaff("");
-      setLoadingPayments(true);
-      try {
-        const res = await fetch(
-          `/api/payments?bookingCode=${encodeURIComponent(item.bookingCode)}`,
-          { credentials: "same-origin", cache: "no-store" },
-        );
-        const body = (await res.json()) as {
-          ok?: boolean;
-          data?: { payments: typeof paymentHistory };
-        };
-        setPaymentHistory(res.ok && body.ok && body.data ? body.data.payments : []);
-      } catch {
-        setPaymentHistory([]);
-      } finally {
-        setLoadingPayments(false);
-      }
-    },
-    [],
-  );
-
-  const handleRecordAdditionalPayment = useCallback(
-    async (event: React.FormEvent<HTMLFormElement>) => {
-      event.preventDefault();
-      if (!paymentTarget) return;
-      const amount = Number(payAmount);
-      if (!Number.isFinite(amount) || amount <= 0) {
-        showToast("Enter a payment amount greater than zero.", true);
-        return;
-      }
-
-      setSavingPayment(true);
-      try {
-        const res = await fetch("/api/payments", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            hotelId: paymentTarget.hotelId,
-            bookingCode: paymentTarget.bookingCode,
-            guestName: paymentTarget.guestName,
-            paymentType: payMethod === "cash" ? "payment" : "edc",
-            method: payMethod,
-            flow: payMethod === "cash" ? "counter" : "terminal",
-            amount,
-            status: "succeeded",
-            providerReference: payRef.trim() || undefined,
-            receivedBy: payStaff.trim() || undefined,
-            notes: "Reservation payment",
-            idempotencyKey: crypto.randomUUID(),
-          }),
-        });
-        const body = (await res.json()) as { ok?: boolean; error?: { message?: string } };
-        if (!res.ok || !body.ok) {
-          throw new Error(body.error?.message || "Unable to record payment.");
-        }
-        showToast(`Recorded ₹${amount.toLocaleString("en-IN")} for ${paymentTarget.bookingCode}.`);
-        await loadReservations(selectedHotelId);
-        await openPaymentsModal(paymentTarget);
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Unable to record payment.", true);
-      } finally {
-        setSavingPayment(false);
-      }
-    },
-    [paymentTarget, payAmount, payMethod, payRef, payStaff, loadReservations, selectedHotelId, openPaymentsModal, showToast],
   );
 
   useEffect(() => {
@@ -692,7 +599,7 @@ export function AllReservationsContent() {
 
   return (
     <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+      <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
         <div className="flex flex-col gap-gutter-xs">
           <h1
             data-design-text-token="page-title"
@@ -708,13 +615,12 @@ export function AllReservationsContent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-gutter-md">
-          <button
+          <Button
+            variant="secondary"
             data-component-id="button-secondary"
             data-component-type="button"
             data-component-variant="secondary"
-            type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
           >
             <svg
               className="w-4 h-4 text-on-surface-muted"
@@ -733,16 +639,16 @@ export function AllReservationsContent() {
             <span data-design-text-token="label-md" className="font-label text-label-md">
               {"Export CSV"}
             </span>
-          </button>
-          <Link
-            href="/dashboard/walk-in-booking"
+          </Button>
+          <Button
+            variant="primary"
+            href="/dashboard/add-reservation"
             data-component-id="button-with-icon"
             data-component-type="button"
             data-component-variant="with-icon"
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 transition-colors duration-state-change ease-state-change"
           >
             <svg
-              className="w-4 h-4"
+              className="w-4 h-4 group-hover:rotate-90"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -757,7 +663,7 @@ export function AllReservationsContent() {
             <span data-design-text-token="label-md" className="font-label text-label-md">
               {"New Walk-In"}
             </span>
-          </Link>
+          </Button>
         </div>
       </div>
 
@@ -767,13 +673,13 @@ export function AllReservationsContent() {
           className="px-gutter-lg py-gutter-md rounded-control border border-error/30 bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-gutter-md"
         >
           <span>{errorBanner}</span>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => void loadReservations(selectedHotelId)}
-            className="px-3 py-1 rounded-control border border-error/30 bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-muted"
           >
             Retry
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -1194,37 +1100,39 @@ export function AllReservationsContent() {
                           </span>
                         </td>
                         <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
-                          <div className="inline-flex items-center justify-center gap-gutter-xs">
-                            <button
-                              type="button"
-                              onClick={() => void openPaymentsModal(item)}
-                              className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                          <div className="inline-flex items-center justify-center gap-gutter-sm">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              href={`/dashboard/reservation-payments?id=${encodeURIComponent(item.id)}`}
                             >
                               {"Payments"}
-                            </button>
+                            </Button>
                             <PermissionGate
                               permission="all_reservations.update"
                               hotelId={item.hotelId}
                             >
-                              <Link
-                                href={`/dashboard/add-edit-reservation?id=${encodeURIComponent(item.id)}`}
-                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                href={`/dashboard/edit-reservation?id=${encodeURIComponent(item.id)}`}
                               >
                                 {"Edit"}
-                              </Link>
+                              </Button>
                             </PermissionGate>
-                            <button
-                              type="button"
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               disabled={cancelDisabled}
                               onClick={() => setCancelTarget(item)}
-                              className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
+                              className={
                                 cancelDisabled
-                                  ? "text-on-surface-muted opacity-50 cursor-not-allowed"
-                                  : "text-on-error-container hover:bg-error-container"
-                              }`}
+                                  ? ""
+                                  : "!text-on-error-container hover:!bg-error-container hover:!border-error/40 hover:!text-on-error-container"
+                              }
                             >
                               {"Cancel"}
-                            </button>
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -1268,149 +1176,23 @@ export function AllReservationsContent() {
               </p>
             </div>
             <div className="flex items-center justify-end gap-gutter-sm">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 disabled={isCancelling}
                 onClick={() => setCancelTarget(null)}
-                className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
               >
                 Keep Booking
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
                 disabled={isCancelling}
                 onClick={() => void handleConfirmCancel()}
-                className="h-9 px-gutter-md rounded-control bg-error text-on-primary hover:opacity-90 font-label text-label-md disabled:opacity-60"
               >
                 {isCancelling ? "Cancelling..." : "Confirm Cancel"}
-              </button>
+              </Button>
             </div>
-          </div>
-        </div>
-      ) : null}
-
-      {paymentTarget ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-xl rounded-card border border-border bg-surface-card p-gutter-xl shadow-lg flex flex-col gap-gutter-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="font-section text-section-heading text-on-surface">
-                  Payments · {paymentTarget.bookingCode}
-                </h2>
-                <p className="text-sm text-on-surface-muted">
-                  {paymentTarget.guestName} · Total ₹{formatInr(paymentTarget.totalPayable)} · Paid ₹
-                  {formatInr(paymentTarget.advanceAmount)} · Due ₹
-                  {formatInr(paymentTarget.dueAmount)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPaymentTarget(null)}
-                className="h-8 px-3 rounded-control border border-border text-xs"
-              >
-                Close
-              </button>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-on-surface-muted mb-2">
-                Recorded Payment History
-              </h3>
-              {loadingPayments ? (
-                <p className="text-sm text-on-surface-muted">Loading payment history...</p>
-              ) : paymentHistory.length > 0 ? (
-                <div className="overflow-x-auto rounded-control border border-border">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-surface border-b border-border text-on-surface-muted">
-                      <tr>
-                        <th className="px-3 py-2">Date</th>
-                        <th className="px-3 py-2">Method</th>
-                        <th className="px-3 py-2">Amount</th>
-                        <th className="px-3 py-2">Status</th>
-                        <th className="px-3 py-2">Ref / Staff</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {paymentHistory.map((p) => (
-                        <tr key={p.id}>
-                          <td className="px-3 py-2 text-on-surface-muted">
-                            {new Date(p.createdAt).toLocaleDateString("en-IN")}
-                          </td>
-                          <td className="px-3 py-2 capitalize">{p.method.replace("_", " ")}</td>
-                          <td className="px-3 py-2 font-medium">₹{formatInr(p.amount)}</td>
-                          <td className="px-3 py-2 capitalize">{p.status}</td>
-                          <td className="px-3 py-2 text-on-surface-muted">
-                            {p.providerReference ?? "—"}
-                            {p.receivedBy ? ` · ${p.receivedBy}` : ""}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-sm text-on-surface-muted">
-                  No separate payment transactions recorded yet (initial booking advance: ₹
-                  {formatInr(paymentTarget.advanceAmount)}).
-                </p>
-              )}
-            </div>
-
-            {paymentTarget.status !== "cancelled" ? (
-              <form
-                onSubmit={handleRecordAdditionalPayment}
-                className="border-t border-border pt-gutter-lg grid grid-cols-1 sm:grid-cols-2 gap-3"
-              >
-                <h3 className="sm:col-span-2 text-sm font-medium text-on-surface">
-                  Record Additional Payment
-                </h3>
-                <input
-                  type="number"
-                  min="1"
-                  step="0.01"
-                  required
-                  placeholder="Amount (₹)"
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm"
-                />
-                <select
-                  value={payMethod}
-                  onChange={(e) =>
-                    setPayMethod(e.target.value as "upi" | "debit_card" | "credit_card" | "cash")
-                  }
-                  className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm"
-                >
-                  <option value="upi">UPI</option>
-                  <option value="debit_card">Debit Card (EDC)</option>
-                  <option value="credit_card">Credit Card (EDC)</option>
-                  <option value="cash">Cash</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="UTR / RRN / Ref (optional)"
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm"
-                />
-                <input
-                  type="text"
-                  placeholder="Received by staff (optional)"
-                  value={payStaff}
-                  onChange={(e) => setPayStaff(e.target.value)}
-                  className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm"
-                />
-                <div className="sm:col-span-2 flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingPayment}
-                    className="h-10 px-4 rounded-control bg-primary text-sm font-medium text-on-primary hover:bg-primary-hover disabled:opacity-50"
-                  >
-                    {savingPayment ? "Recording..." : "Record Payment"}
-                  </button>
-                </div>
-              </form>
-            ) : null}
           </div>
         </div>
       ) : null}
