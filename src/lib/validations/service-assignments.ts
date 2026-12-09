@@ -19,9 +19,17 @@ export const serviceAssignmentPayloadSchema = z
       .trim()
       .min(1, "Role is required.")
       .max(120, "Role must be 120 characters or fewer."),
-    floor: z.string().trim().min(1, "Assigned floor is required.").max(120),
+    floor: z.string().trim().min(1, "Assigned floor is required.").max(300),
     shift: z.enum(["morning", "evening", "night"]),
-    escalationContact: z.string().trim().max(40).nullable(),
+    escalationContact: z
+      .string()
+      .trim()
+      .max(40)
+      .nullable()
+      .transform((val) => (val && val.length > 0 ? val : null))
+      .refine((val) => val === null || /^(?:\+91[\s-]?)?[6-9]\d{9}$/.test(val), {
+        message: "Enter a valid 10-digit Indian mobile number starting with 6-9.",
+      }),
     onDuty: z.boolean(),
   })
   .strict();

@@ -2,9 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
+import { MultiSelect } from "@/components/ui/multi-select";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
+import { buildFloorOptions } from "../room-inventory/room-inventory-data";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type AddEditServiceAssignmentClientProps = {
@@ -12,11 +17,13 @@ type AddEditServiceAssignmentClientProps = {
   companyName: string;
   logoUrl: string | null;
   userName?: string | null;
+  fixedMode?: "add" | "edit";
 };
 
 type OrganizationOption = {
   id: string;
   name: string;
+  totalFloors?: number | null;
 };
 
 type ServiceAssignment = {
@@ -31,12 +38,14 @@ type ServiceAssignment = {
   onDuty: boolean;
 };
 
+type ShiftValue = "morning" | "evening" | "night";
+
 type AssignmentFormValues = {
   managerName: string;
   role: string;
   hotelId: string;
   floor: string;
-  shift: "morning" | "evening" | "night";
+  shift: "" | ShiftValue;
   escalationContact: string;
   onDuty: boolean;
 };
@@ -45,31 +54,137 @@ const EMPTY_FORM: AssignmentFormValues = {
   managerName: "",
   role: "",
   hotelId: "",
-  floor: "4th Floor • Executive Suites (18 Rooms)",
-  shift: "morning",
+  floor: "",
+  shift: "",
   escalationContact: "",
   onDuty: true,
 };
+
+const DEFAULT_SHIFT_OPTIONS: Array<{ value: ShiftValue; label: string }> = [
+  { value: "morning", label: "Morning Shift (07:00 – 15:00)" },
+  { value: "evening", label: "Evening Shift (15:00 – 23:00)" },
+  { value: "night", label: "Night Shift (23:00 – 07:00)" },
+];
+
+function isValidShiftValue(val: string): val is ShiftValue {
+  return val === "morning" || val === "evening" || val === "night";
+}
+
+const INDIAN_MOBILE_REGEX = /^[6-9]\d{9}$/;
+
+function normalizeIndianMobileInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  return digits.slice(0, 10);
+}
+
+function validateIndianMobile(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (!INDIAN_MOBILE_REGEX.test(trimmed)) {
+    return "Enter a valid 10-digit Indian mobile number starting with 6-9.";
+  }
+  return "";
+}
+
+function cleanLegacyFloor(floor: string): string {
+  const trimmed = floor.trim();
+  if (trimmed.toLowerCase() === "all floors") return "All Floors";
+  const base = trimmed.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim();
+  return base || trimmed;
+}
+
+function parseFloorList(floorValue: string): string[] {
+  const trimmed = floorValue.trim();
+  if (!trimmed || trimmed.toLowerCase() === "all floors") return [];
+  return Array.from(
+    new Set(
+      trimmed
+        .split(",")
+        .map((part) => cleanLegacyFloor(part))
+        .filter((part) => part.length > 0 && part.toLowerCase() !== "all floors"),
+    ),
+  );
+}
 
 export function AddEditServiceAssignmentClient({
   assignmentId,
   companyName,
   logoUrl,
   userName,
+  fixedMode,
 }: AddEditServiceAssignmentClientProps) {
   const router = useRouter();
-  const [isNew, setIsNew] = useState(!assignmentId);
+  const [isNew, setIsNew] = useState(
+    fixedMode ? fixedMode === "add" : !assignmentId,
+  );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [form, setForm] = useState<AssignmentFormValues>({ ...EMPTY_FORM });
   const [savedAssignment, setSavedAssignment] = useState<ServiceAssignment | null>(null);
   const [organizations, setOrganizations] = useState<OrganizationOption[]>([]);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
   const [organizationError, setOrganizationError] = useState("");
+  const [shiftOptions, setShiftOptions] = useState<Array<{ value: ShiftValue; label: string }>>(
+    DEFAULT_SHIFT_OPTIONS,
+  );
   const [assignmentLoading, setAssignmentLoading] = useState(Boolean(assignmentId));
   const [assignmentError, setAssignmentError] = useState("");
+  const [escalationError, setEscalationError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState("");
+  const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(
+    null,
+  );
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  function showToast(message: string, variant: "success" | "error" = "success") {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, variant });
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  }
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node | null;
+      if (notifRef.current && target && !notifRef.current.contains(target)) {
+        setNotificationsOpen(false);
+      }
+      if (profileRef.current && target && !profileRef.current.contains(target)) {
+        setProfileOpen(false);
+      }
+    }
+    document.addEventListener("click", handleOutsideClick);
+    return () => document.removeEventListener("click", handleOutsideClick);
+  }, []);
+
+  const selectedOrg = useMemo(
+    () => organizations.find((org) => org.id === form.hotelId) ?? null,
+    [organizations, form.hotelId],
+  );
+
+  const floorOptions = useMemo(() => {
+    const base = buildFloorOptions(selectedOrg?.totalFloors);
+    const existing = parseFloorList(form.floor);
+    const extras = existing.filter((fl) => !base.includes(fl));
+    return [...extras, ...base];
+  }, [selectedOrg?.totalFloors, form.floor]);
+
+  const selectedFloors = useMemo(() => {
+    if (form.floor.trim().toLowerCase() === "all floors") {
+      return floorOptions;
+    }
+    return parseFloorList(form.floor);
+  }, [form.floor, floorOptions]);
+
+  const multiSelectFloorOptions = useMemo(
+    () => floorOptions.map((fl) => ({ value: fl, label: fl })),
+    [floorOptions],
+  );
   const initials =
     userName
       ?.trim()
@@ -86,20 +201,25 @@ export function AddEditServiceAssignmentClient({
   }
 
   const applyAssignment = useCallback((assignment: ServiceAssignment) => {
+    setEscalationError("");
     setForm({
       managerName: assignment.managerName,
       role: assignment.role,
       hotelId: assignment.hotelId,
-      floor: assignment.floor,
+      floor:
+        assignment.floor.trim().toLowerCase() === "all floors"
+          ? "All Floors"
+          : parseFloorList(assignment.floor).join(", "),
       shift: assignment.shift,
-      escalationContact: assignment.escalationContact ?? "",
+      escalationContact: assignment.escalationContact
+        ? normalizeIndianMobileInput(assignment.escalationContact)
+        : "",
       onDuty: assignment.onDuty,
     });
   }, []);
 
   function selectAssignmentMode(newMode: boolean) {
     setIsNew(newMode);
-    setSaveMessage("");
     if (newMode) {
       setAssignmentError("");
       setForm({ ...EMPTY_FORM });
@@ -113,8 +233,24 @@ export function AddEditServiceAssignmentClient({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSaving) return;
+    if (
+      !form.managerName.trim() ||
+      !form.role.trim() ||
+      !form.hotelId ||
+      !form.floor.trim() ||
+      !form.shift
+    ) {
+      showToast("Please fill in all required fields.", "error");
+      return;
+    }
+    const mobileErr = validateIndianMobile(form.escalationContact);
+    setEscalationError(mobileErr);
+    if (mobileErr) {
+      showToast(mobileErr, "error");
+      return;
+    }
+
     setIsSaving(true);
-    setSaveMessage("");
 
     try {
       const response = await fetch(
@@ -127,9 +263,12 @@ export function AddEditServiceAssignmentClient({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             hotelId: form.hotelId,
-            managerName: form.managerName,
-            role: form.role,
-            floor: form.floor,
+            managerName: form.managerName.trim(),
+            role: form.role.trim(),
+            floor:
+              form.floor.trim().toLowerCase() === "all floors"
+                ? "All Floors"
+                : parseFloorList(form.floor).join(", "),
             shift: form.shift,
             escalationContact: form.escalationContact.trim() || null,
             onDuty: form.onDuty,
@@ -146,7 +285,7 @@ export function AddEditServiceAssignmentClient({
       );
       router.push("/dashboard/service-manager-assignments");
     } catch (error) {
-      setSaveMessage(getErrorMessage(error, "Unable to save the service assignment."));
+      showToast(getErrorMessage(error, "Unable to save the service assignment."), "error");
     } finally {
       setIsSaving(false);
     }
@@ -188,6 +327,36 @@ export function AddEditServiceAssignmentClient({
     }
 
     void loadOrganizations();
+
+    fetch("/api/dropdown-settings?key=shift_window&activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          body: {
+            ok?: boolean;
+            data?: { options?: Array<{ label?: string; value?: string }> };
+          } | null,
+        ) => {
+          if (!active || !body?.ok || !Array.isArray(body.data?.options)) return;
+          const valid = body.data.options
+            .filter(
+              (opt): opt is { label: string; value: ShiftValue } =>
+                typeof opt.label === "string" &&
+                opt.label.trim().length > 0 &&
+                typeof opt.value === "string" &&
+                isValidShiftValue(opt.value),
+            )
+            .map((opt) => ({ value: opt.value, label: opt.label.trim() }));
+          if (valid.length > 0) {
+            setShiftOptions(valid);
+          }
+        },
+      )
+      .catch(() => undefined);
+
     return () => {
       active = false;
     };
@@ -247,14 +416,14 @@ export function AddEditServiceAssignmentClient({
       }
       router.replace("/login");
     } catch (error) {
-      setSaveMessage(error instanceof Error ? error.message : "Could not sign out.");
+      showToast(error instanceof Error ? error.message : "Could not sign out.", "error");
     }
   }
 
   return (
-    <div className="min-h-screen flex bg-surface">
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       <AdminSidebar
-        activeHref="/dashboard/add-edit-service-assignment"
+        activeHref="/dashboard/service-manager-assignments"
         companyName={companyName}
         logoUrl={logoUrl}
         mobileOpen={mobileSidebarOpen}
@@ -267,7 +436,7 @@ export function AddEditServiceAssignmentClient({
             type="button"
             aria-label="Open navigation menu"
             onClick={() => setMobileSidebarOpen(true)}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-control text-on-surface-muted hover:bg-surface-muted lg:hidden"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer lg:hidden"
           >
             <svg
               viewBox="0 0 24 24"
@@ -281,31 +450,51 @@ export function AddEditServiceAssignmentClient({
             </svg>
           </button>
           <div className="ml-auto flex items-center gap-gutter-md">
-            <button
-              type="button"
-              aria-label="Notifications"
-              className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="w-5 h-5"
-                aria-hidden="true"
+            <div className="relative" ref={notifRef}>
+              <button
+                type="button"
+                aria-label="Notifications"
+                aria-expanded={notificationsOpen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setNotificationsOpen((open) => !open);
+                  setProfileOpen(false);
+                }}
+                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer"
               >
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-              </svg>
-              <span className="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-medium leading-none">
-                4
-              </span>
-            </button>
-            <div className="relative">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="w-5 h-5"
+                  aria-hidden="true"
+                >
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+                </svg>
+              </button>
+              {notificationsOpen ? (
+                <div className="absolute right-0 mt-gutter-sm w-72 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden">
+                  <div className="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between">
+                    <span className="font-label text-label-md text-on-surface">Notifications</span>
+                  </div>
+                  <div className="px-gutter-lg py-gutter-md text-supporting-sm text-on-surface-muted">
+                    No new notifications.
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <div className="relative" ref={profileRef}>
               <button
                 type="button"
                 aria-label="User profile menu"
-                onClick={() => setProfileOpen((open) => !open)}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"
+                aria-expanded={profileOpen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setProfileOpen((open) => !open);
+                  setNotificationsOpen(false);
+                }}
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <span className="font-label text-label-md">{initials}</span>
               </button>
@@ -314,7 +503,7 @@ export function AddEditServiceAssignmentClient({
                   <button
                     type="button"
                     onClick={() => void handleLogout()}
-                    className="w-full text-left px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container"
+                    className="w-full text-left px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container transition-colors cursor-pointer"
                   >
                     Log out
                   </button>
@@ -324,18 +513,19 @@ export function AddEditServiceAssignmentClient({
           </div>
         </header>
 
-        <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-xl max-w-5xl">
-          <div className="flex flex-col gap-gutter-md">
+        <main className="flex-1 w-full p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-xl">
+          <div className="sticky top-16 z-10 -mx-gutter-lg sm:-mx-gutter-xl -mt-gutter-lg sm:-mt-gutter-xl border-b border-border bg-surface/95 backdrop-blur-sm px-gutter-lg sm:px-gutter-xl py-gutter-md flex flex-col gap-gutter-sm">
             <Link
               href="/dashboard/service-manager-assignments"
-              className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit"
+              prefetch={false}
+              className="group inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary transition-colors duration-200 w-fit"
             >
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
-                className="w-4 h-4"
+                className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-0.5"
                 aria-hidden="true"
               >
                 <path d="m12 19-7-7 7-7M5 12h14" />
@@ -348,45 +538,110 @@ export function AddEditServiceAssignmentClient({
                   {isNew ? "Add Service Assignment" : "Edit Service Assignment"}
                 </h1>
                 <p className="text-body-md text-on-surface-muted">
-                  Assign floor supervisors, housekeeping leads, and shift timings at V Convention.
+                  {isNew
+                    ? "Assign a service manager to an organisation, floor, and shift schedule."
+                    : "Update floor responsibility, shift schedule, and duty status."}
                 </p>
               </div>
-              <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border self-start">
+              <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+                {!fixedMode && savedAssignment ? (
+                  <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
+                    <PermissionGate
+                      permission="service_manager_assignments.update"
+                      hotelId={form.hotelId}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={!isNew}
+                        onClick={() => selectAssignmentMode(false)}
+                        className={`px-gutter-md py-1.5 rounded-control font-label text-label-md transition-colors cursor-pointer ${
+                          !isNew
+                            ? "bg-surface-card text-on-surface border border-border shadow-sm"
+                            : "text-on-surface-muted hover:text-on-surface"
+                        }`}
+                      >
+                        <span>{`Edit: ${savedAssignment.managerName}`}</span>
+                      </button>
+                    </PermissionGate>
+                    <button
+                      type="button"
+                      aria-pressed={isNew}
+                      onClick={() => selectAssignmentMode(true)}
+                      className={`px-gutter-md py-1.5 rounded-control font-label text-label-md transition-colors cursor-pointer ${
+                        isNew
+                          ? "bg-surface-card text-on-surface border border-border shadow-sm"
+                          : "text-on-surface-muted hover:text-on-surface"
+                      }`}
+                    >
+                      New Assignment
+                    </button>
+                  </div>
+                ) : null}
+                <Button variant="secondary" href="/dashboard/service-manager-assignments">
+                  Cancel
+                </Button>
                 <PermissionGate
-                  permission="service_manager_assignments.update"
+                  permission={
+                    isNew
+                      ? "service_manager_assignments.create"
+                      : "service_manager_assignments.update"
+                  }
                   hotelId={form.hotelId}
                 >
-                  <button
-                    type="button"
-                    aria-pressed={!isNew}
-                    onClick={() => selectAssignmentMode(false)}
-                    disabled={!savedAssignment}
-                    className={`px-gutter-md py-1.5 rounded-control font-label text-label-md ${
-                      !isNew
-                        ? "bg-surface-card text-on-surface border border-border shadow-sm"
-                        : "text-on-surface-muted hover:text-on-surface disabled:cursor-not-allowed disabled:opacity-50"
-                    }`}
+                  <Button
+                    type="submit"
+                    form="add-edit-service-assignment-form"
+                    variant="primary"
+                    disabled={
+                      isSaving ||
+                      assignmentLoading ||
+                      (Boolean(assignmentError) && !isNew) ||
+                      organizationsLoading ||
+                      organizations.length === 0
+                    }
                   >
-                    <span>{`Edit: ${savedAssignment?.managerName ?? "Assignment"}`}</span>
-                  </button>
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      className="w-4 h-4"
+                      aria-hidden="true"
+                    >
+                      <path d="m20 6-11 11-5-5" />
+                    </svg>
+                    <span>
+                      {isSaving
+                        ? isNew
+                          ? "Saving..."
+                          : "Updating..."
+                        : isNew
+                          ? "Save Assignment"
+                          : "Update Assignment"}
+                    </span>
+                  </Button>
                 </PermissionGate>
-                <button
-                  type="button"
-                  aria-pressed={isNew}
-                  onClick={() => selectAssignmentMode(true)}
-                  className={`px-gutter-md py-1.5 rounded-control font-label text-label-md ${
-                    isNew
-                      ? "bg-surface-card text-on-surface border border-border shadow-sm"
-                      : "text-on-surface-muted hover:text-on-surface"
-                  }`}
-                >
-                  New Assignment
-                </button>
               </div>
             </div>
           </div>
 
+          {organizationsLoading || (!isNew && assignmentLoading) ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col items-center justify-center gap-gutter-md min-h-[320px]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-8 w-8 rounded-full border-2 border-border border-t-[var(--color-primary)] animate-spin"
+              />
+              <p className="font-body text-body-md text-on-surface-muted">
+                {!isNew ? "Loading service assignment details..." : "Loading form options..."}
+              </p>
+            </div>
+          ) : (
           <form
+            id="add-edit-service-assignment-form"
             onSubmit={handleSubmit}
             className="bg-surface-card border border-border rounded-card p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-xl"
           >
@@ -397,16 +652,22 @@ export function AddEditServiceAssignmentClient({
                     Assignment Details
                   </h2>
                   <p className="text-supporting-sm text-on-surface-muted mt-0.5">
-                    Zone responsibility and shift schedule.
+                    Floor responsibility and shift schedule.
                   </p>
                 </div>
                 <span
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-supporting text-supporting-sm ${
                     form.onDuty
-                      ? "bg-success-container text-on-success-container"
-                      : "bg-surface-muted text-on-surface-muted"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-surface-muted text-on-surface-muted border-border"
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      form.onDuty ? "bg-emerald-500" : "bg-on-surface-muted/50"
+                    }`}
+                  />
                   {form.onDuty ? "On Duty" : "Off Duty"}
                 </span>
               </div>
@@ -414,7 +675,7 @@ export function AddEditServiceAssignmentClient({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="sm-staff" className="font-label text-label-md text-on-surface">
-                    Service Manager
+                    Service Manager <span className="text-error">*</span>
                   </label>
                   <input
                     id="sm-staff"
@@ -422,12 +683,13 @@ export function AddEditServiceAssignmentClient({
                     required
                     value={form.managerName}
                     onChange={(event) => setFormValue("managerName", event.currentTarget.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    placeholder="Enter service manager name"
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="sm-role" className="font-label text-label-md text-on-surface">
-                    Role
+                    Role <span className="text-error">*</span>
                   </label>
                   <input
                     id="sm-role"
@@ -435,7 +697,8 @@ export function AddEditServiceAssignmentClient({
                     required
                     value={form.role}
                     onChange={(event) => setFormValue("role", event.currentTarget.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    placeholder="Enter role "
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -443,15 +706,33 @@ export function AddEditServiceAssignmentClient({
                     htmlFor="sm-organisation"
                     className="font-label text-label-md text-on-surface"
                   >
-                    Organisation
+                    Organisation <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="sm-organisation"
-                    required
+                    aria-label="Organisation"
                     value={form.hotelId}
-                    onChange={(event) => setFormValue("hotelId", event.currentTarget.value)}
+                    onChange={(event) => {
+                      const nextHotelId = event.target.value;
+                      const nextOrg = organizations.find((o) => o.id === nextHotelId);
+                      const validFloors = buildFloorOptions(nextOrg?.totalFloors);
+                      setForm((current) => {
+                        if (current.floor.trim().toLowerCase() === "all floors") {
+                          return { ...current, hotelId: nextHotelId, floor: "All Floors" };
+                        }
+                        const kept = parseFloorList(current.floor).filter((fl) =>
+                          validFloors.includes(fl),
+                        );
+                        return {
+                          ...current,
+                          hotelId: nextHotelId,
+                          floor: kept.join(", "),
+                        };
+                      });
+                    }}
                     disabled={organizationsLoading || organizations.length === 0}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-surface-muted"
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full disabled:bg-surface-muted disabled:text-on-surface-muted"
                   >
                     <option value="">
                       {organizationsLoading
@@ -465,51 +746,58 @@ export function AddEditServiceAssignmentClient({
                         {organization.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="sm-zone" className="font-label text-label-md text-on-surface">
-                    Assigned Wing / Floor
+                    Assigned Floor <span className="text-error">*</span>
                   </label>
-                  <select
+                  <MultiSelect
                     id="sm-zone"
-                    value={form.floor}
-                    onChange={(event) => setFormValue("floor", event.currentTarget.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  >
-                    <option value="4th Floor • Executive Suites (18 Rooms)">
-                      4th Floor • Executive Suites (18 Rooms)
-                    </option>
-                    <option value="3rd Floor • Standard Wing (24 Rooms)">
-                      3rd Floor • Standard Wing (24 Rooms)
-                    </option>
-                    <option value="2nd Floor • Deluxe Wing (22 Rooms)">
-                      2nd Floor • Deluxe Wing (22 Rooms)
-                    </option>
-                    <option value="1st Floor • Vididhillu Courtyard (16 Rooms)">
-                      1st Floor • Vididhillu Courtyard (16 Rooms)
-                    </option>
-                  </select>
+                    aria-label="Assigned Floor"
+                    options={multiSelectFloorOptions}
+                    selectedValues={selectedFloors}
+                    placeholder="Select floor"
+                    allLabel="All Floors"
+                    showAllOption
+                    onChange={(nextValues) => {
+                      if (nextValues.length === 0) {
+                        setFormValue("floor", "");
+                      } else if (
+                        floorOptions.length > 0 &&
+                        floorOptions.every((fl) => nextValues.includes(fl))
+                      ) {
+                        setFormValue("floor", "All Floors");
+                      } else {
+                        setFormValue("floor", nextValues.join(", "));
+                      }
+                    }}
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="sm-shift" className="font-label text-label-md text-on-surface">
-                    Shift Window
+                    Shift Window <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="sm-shift"
+                    aria-label="Shift Window"
                     value={form.shift}
                     onChange={(event) =>
                       setFormValue(
                         "shift",
-                        event.currentTarget.value as AssignmentFormValues["shift"],
+                        event.target.value as AssignmentFormValues["shift"],
                       )
                     }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full"
                   >
-                    <option value="morning">Morning Shift (07:00 – 15:00)</option>
-                    <option value="evening">Evening Shift (15:00 – 23:00)</option>
-                    <option value="night">Night Shift (23:00 – 07:00)</option>
-                  </select>
+                    <option value="">Select shift</option>
+                    {shiftOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="sm-phone" className="font-label text-label-md text-on-surface">
@@ -518,12 +806,30 @@ export function AddEditServiceAssignmentClient({
                   <input
                     id="sm-phone"
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={form.escalationContact}
-                    onChange={(event) =>
-                      setFormValue("escalationContact", event.currentTarget.value)
-                    }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(event) => {
+                      const digitsOnly = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
+                      setFormValue("escalationContact", digitsOnly);
+                      if (escalationError) {
+                        setEscalationError(validateIndianMobile(digitsOnly));
+                      }
+                    }}
+                    onBlur={() => setEscalationError(validateIndianMobile(form.escalationContact))}
+                    placeholder="Enter 10-digit mobile number (starts with 6-9)"
+                    aria-invalid={Boolean(escalationError)}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border font-body text-body-md tabular-nums focus:outline-none focus:ring-2 ${
+                      escalationError
+                        ? "border-error focus:border-error focus:ring-error/20"
+                        : "border-border focus:border-primary focus:ring-primary/20"
+                    }`}
                   />
+                  {escalationError ? (
+                    <p role="alert" className="font-supporting text-supporting-sm text-error">
+                      {escalationError}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </section>
@@ -541,7 +847,7 @@ export function AddEditServiceAssignmentClient({
                     type="checkbox"
                     checked={form.onDuty}
                     onChange={(event) => setFormValue("onDuty", event.currentTarget.checked)}
-                    className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30"
+                    className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30 cursor-pointer"
                   />
                   <span className="font-label text-label-md text-on-surface">
                     {form.onDuty ? "On Duty (Enabled)" : "Off Duty (Disabled)"}
@@ -550,11 +856,6 @@ export function AddEditServiceAssignmentClient({
               </div>
             </section>
 
-            {assignmentLoading ? (
-              <p role="status" className="text-sm text-on-surface-muted">
-                Loading assignment details...
-              </p>
-            ) : null}
             {assignmentError && !isNew ? (
               <p role="alert" className="text-sm text-on-error-container">
                 {assignmentError}
@@ -565,55 +866,18 @@ export function AddEditServiceAssignmentClient({
                 {organizationError}
               </p>
             ) : null}
-            {saveMessage ? (
-              <p role="alert" className="text-sm text-on-error-container">
-                {saveMessage}
-              </p>
-            ) : null}
-
-            <footer className="pt-gutter-lg border-t border-border flex items-center justify-end gap-gutter-md">
-              <Link
-                href="/dashboard/service-manager-assignments"
-                className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                Cancel
-              </Link>
-              <PermissionGate
-                permission={
-                  isNew
-                    ? "service_manager_assignments.create"
-                    : "service_manager_assignments.update"
-                }
-                hotelId={form.hotelId}
-              >
-                <button
-                  type="submit"
-                  disabled={
-                    isSaving ||
-                    assignmentLoading ||
-                    (Boolean(assignmentError) && !isNew) ||
-                    organizationsLoading ||
-                    organizations.length === 0
-                  }
-                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="w-4 h-4"
-                    aria-hidden="true"
-                  >
-                    <path d="m20 6-11 11-5-5" />
-                  </svg>
-                  {isSaving ? "Saving..." : "Save Assignment"}
-                </button>
-              </PermissionGate>
-            </footer>
           </form>
+          )}
         </main>
       </div>
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
+      ) : null}
     </div>
   );
 }
