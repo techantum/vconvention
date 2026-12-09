@@ -44,6 +44,24 @@ async function channexFetch(
   return { ok: response.ok, status: response.status, data };
 }
 
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function extractChannexErrorDetail(data: unknown): string {
+  if (!data) return "";
+  try {
+    const raw = typeof data === "string" ? data : JSON.stringify(data);
+    return raw.length > 240 ? `${raw.slice(0, 240)}...` : raw;
+  } catch {
+    return "";
+  }
+}
+
 function parseBookingRevisionData(
   revisionId: string,
   raw: Record<string, unknown>,
@@ -83,9 +101,12 @@ function parseBookingRevisionData(
   const paymentCollectionType =
     paymentCollect === "property" || paymentCollect === "hotel" ? "pay_at_hotel" : "ota_prepaid";
 
+  const summedRoomAmounts = rooms.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const grossAmount = Number(attrs.amount ?? 0) || summedRoomAmounts || 0;
+
   return {
     revisionId: String(attrs.revision_id ?? revisionId),
-    bookingId: String(attrs.booking_id ?? attrs.unique_id ?? revisionId),
+    bookingId: String(attrs.ota_reservation_code ?? attrs.unique_id ?? attrs.booking_id ?? revisionId),
     propertyId: String(attrs.property_id ?? ""),
     channelName: String(attrs.ota_name ?? attrs.channel_name ?? "Channex OTA"),
     status,
@@ -98,7 +119,7 @@ function parseBookingRevisionData(
     adults: Number(occupancy.adults ?? 1) || 1,
     children: Number(occupancy.children ?? 0) || 0,
     currency: String(attrs.currency ?? "INR"),
-    grossAmount: Number(attrs.amount ?? firstRoom.amount ?? 0) || 0,
+    grossAmount,
     paymentCollectionType,
     raw,
   };
@@ -172,30 +193,48 @@ export class ChannexAdapter implements OtaProviderAdapter {
       };
     }
 
-    const body = {
-      values: input.updates.map((u) => ({
-        property_id: u.propertyId,
-        room_type_id: u.roomTypeId,
-        date_from: u.dateFrom,
-        date_to: u.dateTo,
-        availability: Math.max(0, Math.floor(u.availability)),
-      })),
-    };
+    const batches = chunkArray(input.updates, 300);
+    let pushedTotal = 0;
+    let lastStatus = 200;
+    let lastData: unknown = null;
 
     try {
-      const res = await channexFetch("/availability", apiKey, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      for (const batch of batches) {
+        const body = {
+          values: batch.map((u) => ({
+            property_id: u.propertyId,
+            room_type_id: u.roomTypeId,
+            date_from: u.dateFrom,
+            date_to: u.dateTo,
+            availability: Math.max(0, Math.floor(u.availability)),
+          })),
+        };
+        const res = await channexFetch("/availability", apiKey, {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        lastStatus = res.status;
+        lastData = res.data;
+        if (!res.ok) {
+          const detail = extractChannexErrorDetail(res.data);
+          return {
+            ok: false,
+            mode: "live",
+            httpStatus: res.status,
+            message: `Channex availability push failed (HTTP ${res.status})${detail ? `: ${detail}` : "."}`,
+            pushedCount: pushedTotal,
+            rawResponse: res.data,
+          };
+        }
+        pushedTotal += batch.length;
+      }
       return {
-        ok: res.ok,
+        ok: true,
         mode: "live",
-        httpStatus: res.status,
-        message: res.ok
-          ? `Pushed ${input.updates.length} availability updates to Channex.`
-          : `Channex availability push failed (HTTP ${res.status}).`,
-        pushedCount: res.ok ? input.updates.length : 0,
-        rawResponse: res.data,
+        httpStatus: lastStatus,
+        message: `Pushed ${pushedTotal} availability updates to Channex.`,
+        pushedCount: pushedTotal,
+        rawResponse: lastData,
       };
     } catch (error) {
       return {
@@ -203,7 +242,7 @@ export class ChannexAdapter implements OtaProviderAdapter {
         mode: "live",
         httpStatus: 502,
         message: error instanceof Error ? error.message : "Channex network error.",
-        pushedCount: 0,
+        pushedCount: pushedTotal,
       };
     }
   }
@@ -233,31 +272,49 @@ export class ChannexAdapter implements OtaProviderAdapter {
       };
     }
 
-    const body = {
-      values: input.updates.map((u) => ({
-        property_id: u.propertyId,
-        rate_plan_id: u.ratePlanId,
-        date_from: u.dateFrom,
-        date_to: u.dateTo,
-        rate: u.rate,
-        ...(u.stopSell !== undefined ? { stop_sell: u.stopSell } : {}),
-      })),
-    };
+    const batches = chunkArray(input.updates, 300);
+    let pushedTotal = 0;
+    let lastStatus = 200;
+    let lastData: unknown = null;
 
     try {
-      const res = await channexFetch("/restrictions", apiKey, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      for (const batch of batches) {
+        const body = {
+          values: batch.map((u) => ({
+            property_id: u.propertyId,
+            rate_plan_id: u.ratePlanId,
+            date_from: u.dateFrom,
+            date_to: u.dateTo,
+            ...(u.rate !== undefined ? { rate: u.rate } : {}),
+            ...(u.stopSell !== undefined ? { stop_sell: u.stopSell } : {}),
+          })),
+        };
+        const res = await channexFetch("/restrictions", apiKey, {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        lastStatus = res.status;
+        lastData = res.data;
+        if (!res.ok) {
+          const detail = extractChannexErrorDetail(res.data);
+          return {
+            ok: false,
+            mode: "live",
+            httpStatus: res.status,
+            message: `Channex rate push failed (HTTP ${res.status})${detail ? `: ${detail}` : "."}`,
+            pushedCount: pushedTotal,
+            rawResponse: res.data,
+          };
+        }
+        pushedTotal += batch.length;
+      }
       return {
-        ok: res.ok,
+        ok: true,
         mode: "live",
-        httpStatus: res.status,
-        message: res.ok
-          ? `Pushed ${input.updates.length} rate updates to Channex.`
-          : `Channex rate push failed (HTTP ${res.status}).`,
-        pushedCount: res.ok ? input.updates.length : 0,
-        rawResponse: res.data,
+        httpStatus: lastStatus,
+        message: `Pushed ${pushedTotal} rate updates to Channex.`,
+        pushedCount: pushedTotal,
+        rawResponse: lastData,
       };
     } catch (error) {
       return {
@@ -265,7 +322,7 @@ export class ChannexAdapter implements OtaProviderAdapter {
         mode: "live",
         httpStatus: 502,
         message: error instanceof Error ? error.message : "Channex network error.",
-        pushedCount: 0,
+        pushedCount: pushedTotal,
       };
     }
   }
@@ -302,8 +359,14 @@ export class ChannexAdapter implements OtaProviderAdapter {
     }
 
     const [rtRes, rpRes] = await Promise.all([
-      channexFetch(`/room_types?filter[property_id]=${encodeURIComponent(input.propertyId)}`, apiKey),
-      channexFetch(`/rate_plans?filter[property_id]=${encodeURIComponent(input.propertyId)}`, apiKey),
+      channexFetch(
+        `/room_types?filter[property_id]=${encodeURIComponent(input.propertyId)}&pagination[limit]=100`,
+        apiKey,
+      ),
+      channexFetch(
+        `/rate_plans?filter[property_id]=${encodeURIComponent(input.propertyId)}&pagination[limit]=100`,
+        apiKey,
+      ),
     ]);
 
     const roomTypes = new Map<string, string>();
@@ -490,7 +553,7 @@ export class ChannexAdapter implements OtaProviderAdapter {
       return { mode: "simulated", roomTypes: [] };
     }
     const rtRes = await channexFetch(
-      `/room_types?filter[property_id]=${encodeURIComponent(input.propertyId)}`,
+      `/room_types?filter[property_id]=${encodeURIComponent(input.propertyId)}&pagination[limit]=100`,
       apiKey,
     );
     const rtData =
@@ -606,7 +669,8 @@ export class ChannexAdapter implements OtaProviderAdapter {
             {
               occupancy: Math.max(1, input.occupancy),
               is_primary: true,
-              rate: Math.max(1, Math.round(input.rate * 100) / 100),
+              // Channex /rate_plans expects integer minor units (paise for INR): ₹5999 -> 599900
+              rate: Math.max(100, Math.round(input.rate * 100)),
             },
           ],
         },

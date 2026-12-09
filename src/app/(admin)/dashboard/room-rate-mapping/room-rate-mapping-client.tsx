@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Select } from "@/components/ui/select";
 import type { OtaExternalListing } from "@/lib/ota/types";
 import type { ChannelConnectionDTO } from "@/server/services/ota-channel-service";
 
@@ -41,6 +42,14 @@ type CategoryOption = {
   totalRooms: number;
 };
 
+type RatePlanOption = {
+  id: string;
+  roomCategoryId: string;
+  name: string;
+  weekdayRate: number;
+  weekendRate: number;
+};
+
 export function RoomRateMappingClient({
   hotels,
   hotelId,
@@ -48,6 +57,7 @@ export function RoomRateMappingClient({
   initialSelectedConnectionId,
   initialMappings,
   categories,
+  ratePlans = [],
 }: {
   hotels: HotelOption[];
   hotelId: string;
@@ -55,6 +65,7 @@ export function RoomRateMappingClient({
   initialSelectedConnectionId: string;
   initialMappings: MappingRow[];
   categories: CategoryOption[];
+  ratePlans?: RatePlanOption[];
 }) {
   const router = useRouter();
   const [mappings, setMappings] = useState<MappingRow[]>(initialMappings);
@@ -78,12 +89,15 @@ export function RoomRateMappingClient({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<MappingRow | null>(null);
   const [formCategoryId, setFormCategoryId] = useState(categories[0]?.id ?? "");
+  const [formRatePlanId, setFormRatePlanId] = useState("");
   const [formExtRoomId, setFormExtRoomId] = useState("");
   const [formExtRoomName, setFormExtRoomName] = useState("");
   const [formExtRateId, setFormExtRateId] = useState("");
   const [formExtRateName, setFormExtRateName] = useState("BAR • Room Only");
   const [formMarkup, setFormMarkup] = useState("0");
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const activeConnectionId =
     selectedConnectionId !== "all" ? selectedConnectionId : connections[0]?.id;
@@ -104,25 +118,33 @@ export function RoomRateMappingClient({
     }
   }
 
-  function openAddModal(prefill?: OtaExternalListing) {
+  function openAddModal(prefill?: OtaExternalListing, prefillCategoryId?: string) {
     setEditingRow(null);
-    const matchedCat = prefill
-      ? categories.find((c) =>
-          prefill.externalRoomTypeName.toLowerCase().includes(c.name.toLowerCase()),
-        )
-      : undefined;
-    setFormCategoryId(matchedCat?.id ?? categories[0]?.id ?? "");
+    setConfirmDelete(false);
+    const matchedCat = prefillCategoryId
+      ? categories.find((c) => c.id === prefillCategoryId)
+      : prefill
+        ? categories.find((c) =>
+            prefill.externalRoomTypeName.toLowerCase().includes(c.name.toLowerCase()),
+          )
+        : undefined;
+    const nextCatId = matchedCat?.id ?? categories[0]?.id ?? "";
+    const defaultPlan = ratePlans.find((rp) => rp.roomCategoryId === nextCatId);
+    setFormCategoryId(nextCatId);
+    setFormRatePlanId(defaultPlan?.id ?? "");
     setFormExtRoomId(prefill?.externalRoomTypeId ?? "");
-    setFormExtRoomName(prefill?.externalRoomTypeName ?? "");
+    setFormExtRoomName(prefill?.externalRoomTypeName ?? matchedCat?.name ?? "");
     setFormExtRateId(prefill?.externalRatePlanId ?? "");
-    setFormExtRateName(prefill?.externalRatePlanName ?? "BAR • Room Only");
+    setFormExtRateName(prefill?.externalRatePlanName ?? defaultPlan?.name ?? "BAR • Room Only");
     setFormMarkup("0");
     setModalOpen(true);
   }
 
   function openEditModal(row: MappingRow) {
     setEditingRow(row);
+    setConfirmDelete(false);
     setFormCategoryId(row.roomCategoryId);
+    setFormRatePlanId(row.ratePlanId ?? "");
     setFormExtRoomId(row.externalRoomTypeId);
     setFormExtRoomName(row.externalRoomTypeName);
     setFormExtRateId(row.externalRatePlanId);
@@ -243,6 +265,15 @@ export function RoomRateMappingClient({
   async function handleSaveMapping(e: React.FormEvent) {
     e.preventDefault();
     if (!hotelId || !activeConnectionId || !formCategoryId) return;
+    const parsedMarkup = formMarkup.trim() === "" ? 0 : Number(formMarkup);
+    if (!Number.isFinite(parsedMarkup) || parsedMarkup < -50 || parsedMarkup > 200) {
+      setFeedback({
+        type: "error",
+        text: "Channel markup must be a valid number between -50% and +200%.",
+      });
+      return;
+    }
+
     setSaving(true);
     setFeedback(null);
     try {
@@ -252,11 +283,12 @@ export function RoomRateMappingClient({
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            ratePlanId: formRatePlanId || null,
             externalRoomTypeId: formExtRoomId,
             externalRoomTypeName: formExtRoomName,
             externalRatePlanId: formExtRateId,
             externalRatePlanName: formExtRateName,
-            markupPercent: Number(formMarkup),
+            markupPercent: parsedMarkup,
             status: "mapped",
             isActive: true,
           }),
@@ -265,7 +297,7 @@ export function RoomRateMappingClient({
         if (!res.ok || !json.ok) {
           throw new Error(json?.error?.message ?? "Failed to update mapping.");
         }
-        setFeedback({ type: "success", text: "Room mapping updated." });
+        setFeedback({ type: "success", text: "Room mapping updated and synced to Channex." });
       } else {
         const res = await fetch("/api/ota/mappings", {
           method: "POST",
@@ -275,11 +307,12 @@ export function RoomRateMappingClient({
             hotelId,
             channelConnectionId: activeConnectionId,
             roomCategoryId: formCategoryId,
+            ratePlanId: formRatePlanId || null,
             externalRoomTypeId: formExtRoomId,
             externalRoomTypeName: formExtRoomName,
             externalRatePlanId: formExtRateId,
             externalRatePlanName: formExtRateName,
-            markupPercent: Number(formMarkup),
+            markupPercent: parsedMarkup,
             status: "mapped",
             isActive: true,
           }),
@@ -288,7 +321,7 @@ export function RoomRateMappingClient({
         if (!res.ok || !json.ok) {
           throw new Error(json?.error?.message ?? "Failed to save mapping.");
         }
-        setFeedback({ type: "success", text: "Room mapping saved." });
+        setFeedback({ type: "success", text: "Room mapping saved and synced to Channex." });
       }
       setModalOpen(false);
       await refreshMappings();
@@ -303,18 +336,35 @@ export function RoomRateMappingClient({
   }
 
   async function handleToggleMapping(row: MappingRow) {
-    const nextActive = !row.isActive;
-    const res = await fetch(`/api/ota/mappings/${row.id}`, {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        isActive: nextActive,
-        status: nextActive ? "mapped" : "disabled",
-      }),
-    });
-    if (res.ok) {
+    setTogglingId(row.id);
+    setFeedback(null);
+    try {
+      const nextActive = !row.isActive;
+      const res = await fetch(`/api/ota/mappings/${row.id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isActive: nextActive,
+          status: nextActive ? "mapped" : "disabled",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json?.error?.message ?? "Failed to update mapping status.");
+      }
+      setFeedback({
+        type: "success",
+        text: `${row.roomCategoryName} mapping ${nextActive ? "enabled" : "disabled"}.`,
+      });
       await refreshMappings();
+    } catch (error) {
+      setFeedback({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to update mapping status.",
+      });
+    } finally {
+      setTogglingId(null);
     }
   }
 
@@ -360,14 +410,28 @@ export function RoomRateMappingClient({
   }
 
   async function handleDeleteMapping(row: MappingRow) {
-    const res = await fetch(`/api/ota/mappings/${row.id}`, {
-      method: "DELETE",
-      credentials: "same-origin",
-    });
-    if (res.ok) {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/ota/mappings/${row.id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json?.ok === false) {
+        throw new Error(json?.error?.message ?? "Failed to remove mapping.");
+      }
       setModalOpen(false);
+      setConfirmDelete(false);
       setFeedback({ type: "success", text: `Removed mapping for ${row.roomCategoryName}.` });
       await refreshMappings();
+    } catch (error) {
+      setFeedback({
+        type: "error",
+        text: error instanceof Error ? error.message : "Failed to remove mapping.",
+      });
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -384,7 +448,7 @@ export function RoomRateMappingClient({
     return true;
   });
 
-  const mappedCategoryCount = new Set(
+  const mappedCategoryIds = new Set(
     mappings
       .filter(
         (m) =>
@@ -393,7 +457,10 @@ export function RoomRateMappingClient({
           m.status === "mapped",
       )
       .map((m) => m.roomCategoryId),
-  ).size;
+  );
+  const mappedCategoryCount = mappedCategoryIds.size;
+  const unmappedCategories = categories.filter((cat) => !mappedCategoryIds.has(cat.id));
+  const formCategoryRatePlans = ratePlans.filter((rp) => rp.roomCategoryId === formCategoryId);
 
   return (
     <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl min-w-0">
@@ -411,7 +478,8 @@ export function RoomRateMappingClient({
             type="button"
             disabled={pushingCatalog || connections.length === 0 || categories.length === 0}
             onClick={handleAutoMapAndSync}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50"
+            title="Creates any missing VCONVENTION room categories in Channex, saves their mappings, and pushes 30-day availability & rates"
+            className="cursor-pointer inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="font-label text-label-md">
               {pushingCatalog ? "Mapping & Syncing..." : "Auto-Map & Sync All Rooms"}
@@ -419,19 +487,10 @@ export function RoomRateMappingClient({
           </button>
           <button
             type="button"
-            disabled={autoMapping || connections.length === 0 || categories.length === 0}
-            onClick={handleAutoMatchExisting}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted disabled:opacity-50"
-          >
-            <span className="font-label text-label-md">
-              {autoMapping ? "Auto-Matching..." : "Auto-Match OTA Listings"}
-            </span>
-          </button>
-          <button
-            type="button"
             disabled={syncing || connections.length === 0 || mappings.length === 0}
             onClick={handleSyncNow}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted disabled:opacity-50"
+            title="Pushes the latest 30-day room availability and INR rates for already-mapped categories without changing mappings"
+            className="cursor-pointer inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span className="font-label text-label-md">
               {syncing ? "Syncing..." : "Sync Availability & Rates"}
@@ -484,48 +543,47 @@ export function RoomRateMappingClient({
       {/* Main Mapping Card */}
       <section
         aria-label="Category Mapping Table"
-        className="bg-surface-card border border-border rounded-card overflow-hidden"
+        className="bg-surface-card border border-border rounded-card"
       >
         <div className="p-gutter-lg border-b border-border flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
           <div className="flex flex-wrap items-center gap-gutter-sm">
             {hotels.length > 1 ? (
-              <select
+              <Select
                 aria-label="Select Hotel"
                 value={hotelId}
                 onChange={(e) =>
                   router.push(`/dashboard/room-rate-mapping?hotelId=${e.target.value}`)
                 }
-                className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                className="w-44 max-w-[180px] truncate"
               >
                 {hotels.map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : null}
 
-            {connections.length > 0 ? (
-              <select
+            {connections.length > 1 ? (
+              <Select
                 aria-label="Select OTA Channel"
                 value={selectedConnectionId}
                 onChange={(e) => setSelectedConnectionId(e.target.value)}
-                className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                className="max-w-[200px] truncate"
               >
-                {connections.length > 1 ? <option value="all">All Connected Channels</option> : null}
+                <option value="all">All Connected Channels</option>
                 {connections.map((conn) => (
                   <option key={conn.id} value={conn.id}>
                     {conn.channelName}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : null}
 
-            <select
+            <Select
               aria-label="Filter by Room Category"
               value={selectedCategoryId}
               onChange={(e) => setSelectedCategoryId(e.target.value)}
-              className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
               <option value="all">All Categories</option>
               {categories.map((cat) => (
@@ -533,19 +591,18 @@ export function RoomRateMappingClient({
                   {cat.name}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               aria-label="Filter by Mapping Status"
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
             >
               <option value="all">All Statuses</option>
               <option value="mapped">Mapped</option>
               <option value="review_rate">Review Rate</option>
               <option value="disabled">Disabled</option>
-            </select>
+            </Select>
 
             {selectedCategoryId !== "all" || selectedStatus !== "all" ? (
               <button
@@ -578,14 +635,25 @@ export function RoomRateMappingClient({
         {showAdvancedTools ? (
           <div className="px-gutter-xl py-gutter-md bg-surface border-b border-border flex flex-wrap items-center justify-between gap-gutter-md">
             <p className="font-supporting text-supporting-sm text-on-surface-muted">
-              Manually pull existing Channex listings or map custom Room Type &amp; Rate Plan IDs.
+              Already have rooms created in Channex? Auto-match existing listings, inspect them, or
+              map custom IDs manually.
             </p>
-            <div className="flex items-center gap-gutter-sm">
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              <button
+                type="button"
+                disabled={autoMapping || connections.length === 0 || categories.length === 0}
+                onClick={handleAutoMatchExisting}
+                title="Pulls existing room types & rate plans already in Channex and auto-matches them to your VCONVENTION categories by name"
+                className="cursor-pointer h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {autoMapping ? "Auto-Matching..." : "Auto-Match Existing Listings"}
+              </button>
               <button
                 type="button"
                 disabled={pulling || connections.length === 0}
                 onClick={handlePullListings}
-                className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm disabled:opacity-50"
+                title="Inspect raw room types and rate plans currently stored in Channex"
+                className="cursor-pointer h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {pulling ? "Pulling..." : "Pull Channex Listings"}
               </button>
@@ -593,7 +661,8 @@ export function RoomRateMappingClient({
                 type="button"
                 disabled={connections.length === 0 || categories.length === 0}
                 onClick={() => openAddModal()}
-                className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm disabled:opacity-50"
+                title="Manually link a VCONVENTION room category to a specific Channex Room Type & Rate Plan UUID"
+                className="cursor-pointer h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm disabled:cursor-not-allowed disabled:opacity-50"
               >
                 + Manual Map
               </button>
@@ -656,6 +725,27 @@ export function RoomRateMappingClient({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        ) : null}
+
+        {connections.length > 0 && unmappedCategories.length > 0 ? (
+          <div className="px-gutter-lg py-gutter-md bg-warning-container/40 border-b border-border flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface">
+              <span className="font-semibold text-on-warning-container">
+                Unmapped Categories ({unmappedCategories.length}):
+              </span>
+              {unmappedCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => openAddModal(undefined, cat.id)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300 bg-surface-card px-2.5 py-0.5 text-xs font-medium text-on-surface hover:bg-amber-50"
+                >
+                  <span>{cat.name}</span>
+                  <span className="text-primary">+ Map</span>
+                </button>
+              ))}
             </div>
           </div>
         ) : null}
@@ -725,7 +815,10 @@ export function RoomRateMappingClient({
                         {row.externalRoomTypeName}
                       </td>
                       <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                        {row.externalRatePlanName}
+                        <div>{row.externalRatePlanName}</div>
+                        {row.ratePlanName ? (
+                          <div className="text-[11px] text-primary">PMS: {row.ratePlanName}</div>
+                        ) : null}
                       </td>
                       <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">
                         {row.markupPercent >= 0 ? `+${row.markupPercent}%` : `${row.markupPercent}%`}
@@ -765,14 +858,19 @@ export function RoomRateMappingClient({
                           </button>
                           <button
                             type="button"
+                            disabled={togglingId === row.id}
                             onClick={() => handleToggleMapping(row)}
-                            className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
+                            className={`h-8 cursor-pointer px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm disabled:cursor-not-allowed disabled:opacity-50 ${
                               row.isActive
                                 ? "text-on-error-container hover:bg-error-container"
                                 : "text-on-success-container hover:bg-success-container"
                             }`}
                           >
-                            {row.isActive ? "Disable" : "Enable"}
+                            {togglingId === row.id
+                              ? "Updating..."
+                              : row.isActive
+                                ? "Disable"
+                                : "Enable"}
                           </button>
                         </div>
                       </td>
@@ -810,18 +908,44 @@ export function RoomRateMappingClient({
                 <label className="font-label text-label-md text-on-surface">
                   V Convention Room Category
                 </label>
-                <select
+                <Select
                   value={formCategoryId}
                   disabled={Boolean(editingRow)}
-                  onChange={(e) => setFormCategoryId(e.target.value)}
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md disabled:opacity-60"
+                  onChange={(e) => {
+                    const nextCatId = e.target.value;
+                    setFormCategoryId(nextCatId);
+                    const defaultPlan = ratePlans.find((rp) => rp.roomCategoryId === nextCatId);
+                    setFormRatePlanId(defaultPlan?.id ?? "");
+                  }}
+                  wrapperClassName="relative w-full"
+                  className="w-full"
                 >
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
-                      {cat.name} ({cat.code}) — ₹{cat.baseRate.toLocaleString()}
+                      {cat.name} ({cat.code}) — ₹{cat.baseRate.toLocaleString("en-IN")}
                     </option>
                   ))}
-                </select>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="font-label text-label-md text-on-surface">
+                  V Convention Rate Plan (Optional)
+                </label>
+                <Select
+                  value={formRatePlanId}
+                  onChange={(e) => setFormRatePlanId(e.target.value)}
+                  wrapperClassName="relative w-full"
+                  className="w-full"
+                >
+                  <option value="">Category Base Rate (Auto)</option>
+                  {formCategoryRatePlans.map((rp) => (
+                    <option key={rp.id} value={rp.id}>
+                      {rp.name} — ₹{rp.weekdayRate.toLocaleString("en-IN")} wkday / ₹
+                      {rp.weekendRate.toLocaleString("en-IN")} wkend
+                    </option>
+                  ))}
+                </Select>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
@@ -881,10 +1005,12 @@ export function RoomRateMappingClient({
 
               <div className="flex flex-col gap-1.5">
                 <label className="font-label text-label-md text-on-surface">
-                  Channel Markup (%)
+                  Channel Markup (%) <span className="text-xs font-normal text-on-surface-muted">(-50% to +200%)</span>
                 </label>
                 <input
                   type="number"
+                  min={-50}
+                  max={200}
                   step="0.5"
                   value={formMarkup}
                   onChange={(e) => setFormMarkup(e.target.value)}
@@ -894,14 +1020,35 @@ export function RoomRateMappingClient({
 
               <footer className="pt-gutter-md border-t border-border flex items-center justify-between gap-gutter-md">
                 {editingRow ? (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleDeleteMapping(editingRow)}
-                    className="h-10 px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container font-label text-label-md disabled:opacity-50"
-                  >
-                    Remove Mapping
-                  </button>
+                  confirmDelete ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleDeleteMapping(editingRow)}
+                        className="h-10 cursor-pointer px-gutter-md rounded-control bg-error text-on-error font-label text-label-md disabled:opacity-50"
+                      >
+                        {saving ? "Removing..." : "Confirm Remove"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => setConfirmDelete(false)}
+                        className="h-10 cursor-pointer px-gutter-sm text-xs text-on-surface-muted hover:text-on-surface"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setConfirmDelete(true)}
+                      className="h-10 cursor-pointer px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container font-label text-label-md disabled:opacity-50"
+                    >
+                      Remove Mapping
+                    </button>
+                  )
                 ) : (
                   <span />
                 )}

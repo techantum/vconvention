@@ -11,11 +11,13 @@ const globalForDb = globalThis as unknown as {
 };
 
 function createPool(databaseUrl: string) {
+  const isProd = process.env.NODE_ENV === "production";
   const pool = new Pool({
     connectionString: databaseUrl,
-    max: 10,
+    max: isProd ? 5 : 2,
     connectionTimeoutMillis: 15_000,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: isProd ? 10_000 : 5_000,
+    allowExitOnIdle: true,
     ssl: databaseSslFor(databaseUrl),
   });
 

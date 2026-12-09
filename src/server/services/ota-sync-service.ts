@@ -1,7 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   otaChannelConnections,
+  otaReservations,
   otaRoomRateMappings,
   otaSyncLogs,
   roomAllocations,
@@ -14,6 +15,7 @@ import {
   addDaysIso,
   computeRoomAvailabilityState,
   detectOtaInventoryConflict,
+  staysOverlap,
   todayIsoDate,
 } from "@/lib/rooms/rules";
 import { channexAdapter } from "@/server/integrations/channex/client";
@@ -44,35 +46,53 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
     roomConditions.push(eq(rooms.categoryId, input.affectedCategoryId));
   }
 
-  const [hotelRooms, activeBlocks, activeAllocations] = await Promise.all([
-    db
-      .select({
-        id: rooms.id,
-        categoryId: rooms.categoryId,
-        status: rooms.status,
-        isActive: rooms.isActive,
-      })
-      .from(rooms)
-      .where(and(...roomConditions)),
-    db
-      .select({
-        roomId: roomBlocks.roomId,
-        startDate: roomBlocks.startDate,
-        endDate: roomBlocks.endDate,
-        status: roomBlocks.status,
-      })
-      .from(roomBlocks)
-      .where(and(eq(roomBlocks.hotelId, input.hotelId), eq(roomBlocks.status, "active"))),
-    db
-      .select({
-        roomId: roomAllocations.roomId,
-        checkInDate: roomAllocations.checkInDate,
-        checkOutDate: roomAllocations.checkOutDate,
-        status: roomAllocations.status,
-      })
-      .from(roomAllocations)
-      .where(eq(roomAllocations.hotelId, input.hotelId)),
-  ]);
+  const otaResvConditions = [
+    eq(otaReservations.hotelId, input.hotelId),
+    isNull(otaReservations.allocationId),
+    ne(otaReservations.bookingStatus, "cancelled"),
+  ];
+  if (input.affectedCategoryId) {
+    otaResvConditions.push(eq(otaReservations.roomCategoryId, input.affectedCategoryId));
+  }
+
+  const [hotelRooms, activeBlocks, activeAllocations, unassignedOtaReservations] =
+    await Promise.all([
+      db
+        .select({
+          id: rooms.id,
+          categoryId: rooms.categoryId,
+          status: rooms.status,
+          isActive: rooms.isActive,
+        })
+        .from(rooms)
+        .where(and(...roomConditions)),
+      db
+        .select({
+          roomId: roomBlocks.roomId,
+          startDate: roomBlocks.startDate,
+          endDate: roomBlocks.endDate,
+          status: roomBlocks.status,
+        })
+        .from(roomBlocks)
+        .where(and(eq(roomBlocks.hotelId, input.hotelId), eq(roomBlocks.status, "active"))),
+      db
+        .select({
+          roomId: roomAllocations.roomId,
+          checkInDate: roomAllocations.checkInDate,
+          checkOutDate: roomAllocations.checkOutDate,
+          status: roomAllocations.status,
+        })
+        .from(roomAllocations)
+        .where(eq(roomAllocations.hotelId, input.hotelId)),
+      db
+        .select({
+          roomCategoryId: otaReservations.roomCategoryId,
+          checkInDate: otaReservations.checkInDate,
+          checkOutDate: otaReservations.checkOutDate,
+        })
+        .from(otaReservations)
+        .where(and(...otaResvConditions)),
+    ]);
 
   let centralAvailableCount = 0;
   for (const room of hotelRooms) {
@@ -86,6 +106,10 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
     );
     if (state === "available") centralAvailableCount += 1;
   }
+  const todayUnassignedOtaHolds = unassignedOtaReservations.filter((res) =>
+    staysOverlap(res.checkInDate, res.checkOutDate, today, tomorrow),
+  ).length;
+  centralAvailableCount = Math.max(0, centralAvailableCount - todayUnassignedOtaHolds);
 
   const channelName = input.channelName ?? "Central Channel Manager";
   let syncStatus: "success" | "failed" | "conflict" = "success";
@@ -137,7 +161,7 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
         const decryptedKey = decryptOtaSecret(conn.encryptedApiKey);
         const targetPropertyId = conn.channexPropertyId || conn.externalPropertyId;
         const updates: AvailabilityUpdateItem[] = [];
-        const daysToPush = 14;
+        const daysToPush = 30;
 
         for (const mapping of targetMappings) {
           const catRooms = hotelRooms.filter((r) => r.categoryId === mapping.roomCategoryId);
@@ -159,6 +183,12 @@ export async function triggerOtaAvailabilityRecalculation(input: TriggerOtaSyncI
                 avail += 1;
               }
             }
+            const unassignedHolds = unassignedOtaReservations.filter(
+              (res) =>
+                res.roomCategoryId === mapping.roomCategoryId &&
+                staysOverlap(res.checkInDate, res.checkOutDate, d, nextD),
+            ).length;
+            avail = Math.max(0, avail - unassignedHolds);
             updates.push({
               propertyId: targetPropertyId,
               roomTypeId: mapping.externalRoomTypeId,
