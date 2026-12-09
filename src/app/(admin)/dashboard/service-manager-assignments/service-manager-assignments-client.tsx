@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
@@ -357,98 +356,7 @@ export function ServiceManagerAssignmentsClient({
   }
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-clip">
-      <AdminSidebar
-        activeHref="/dashboard/service-manager-assignments"
-        companyName={companyName}
-        logoUrl={logoUrl}
-        mobileOpen={mobileSidebarOpen}
-        onMobileClose={() => setMobileSidebarOpen(false)}
-      />
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 bg-surface-card border-b border-border px-gutter-lg sm:px-gutter-xl flex items-center justify-between sticky top-0 z-20">
-          <button
-            type="button"
-            aria-label="Open navigation menu"
-            onClick={() => setMobileSidebarOpen(true)}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer lg:hidden"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="w-5 h-5"
-              aria-hidden="true"
-            >
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <div className="ml-auto flex items-center gap-gutter-md">
-            <div className="relative" ref={notifRef}>
-              <button
-                type="button"
-                aria-label="Notifications"
-                aria-expanded={notificationsOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setNotificationsOpen((open) => !open);
-                  setProfileOpen(false);
-                }}
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="w-5 h-5"
-                  aria-hidden="true"
-                >
-                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-                </svg>
-              </button>
-              {notificationsOpen ? (
-                <div className="absolute right-0 mt-gutter-sm w-72 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden">
-                  <div className="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between">
-                    <span className="font-label text-label-md text-on-surface">Notifications</span>
-                  </div>
-                  <div className="px-gutter-lg py-gutter-md text-supporting-sm text-on-surface-muted">
-                    No new notifications.
-                  </div>
-                </div>
-              ) : null}
-            </div>
-            <div className="relative" ref={profileRef}>
-              <button
-                type="button"
-                aria-label="User profile menu"
-                aria-expanded={profileOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setProfileOpen((open) => !open);
-                  setNotificationsOpen(false);
-                }}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                <span className="font-label text-label-md">{getInitials(userName)}</span>
-              </button>
-              {profileOpen ? (
-                <div className="absolute right-0 mt-gutter-sm w-48 bg-surface-card border border-border rounded-card shadow-sm py-gutter-xs z-30">
-                  <button
-                    type="button"
-                    onClick={() => void handleLogout()}
-                    className="w-full text-left px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container transition-colors cursor-pointer"
-                  >
-                    Log out
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </header>
-
+    <>
         <main className="flex-1 p-gutter-md sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
           <div
             ref={pageHeaderRef}
@@ -926,7 +834,6 @@ export function ServiceManagerAssignmentsClient({
             />
           </section>
         </main>
-      </div>
 
       {toast ? (
         <Toast
@@ -935,6 +842,6 @@ export function ServiceManagerAssignmentsClient({
           onDismiss={() => setToast(null)}
         />
       ) : null}
-    </div>
+    </>
   );
 }

@@ -2,7 +2,6 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Select } from "@/components/ui/select";
 
@@ -676,80 +675,7 @@ function StayExtensionFormInner({
     : editingExtension?.additionalCharges ?? 0;
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-clip">
-      <AdminSidebar
-        activeHref="/dashboard/stay-extensions"
-        mobileOpen={mobileSidebarOpen}
-        onMobileClose={() => setMobileSidebarOpen(false)}
-      />
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 bg-surface-card border-b border-border px-gutter-lg sm:px-gutter-xl flex items-center justify-between lg:justify-end gap-gutter-md sticky top-0 z-20">
-          <div className="flex items-center gap-gutter-sm lg:hidden">
-            <button
-              id="mobile-menu-btn"
-              type="button"
-              aria-label="Open navigation menu"
-              aria-expanded={mobileSidebarOpen}
-              aria-controls="app-sidebar"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="4" x2="20" y1="12" y2="12" />
-                <line x1="4" x2="20" y1="6" y2="6" />
-                <line x1="4" x2="20" y1="18" y2="18" />
-              </svg>
-            </button>
-            <span data-design-text-token="section-heading" className="font-section text-section-heading tracking-tight text-on-surface">
-              VCONVENTION
-            </span>
-          </div>
-
-          <div className="flex items-center gap-gutter-md">
-            <div className="relative" ref={notifRef}>
-              <button
-                type="button"
-                aria-label="Notifications"
-                aria-expanded={notifOpen}
-                onClick={() => {
-                  setProfileOpen(false);
-                  setNotifOpen((p) => !p);
-                }}
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                </svg>
-              </button>
-              <div hidden={!notifOpen} className="absolute right-0 mt-gutter-sm w-64 bg-surface-card border border-border rounded-card shadow-sm z-30 p-gutter-md">
-                <p className="font-supporting text-supporting-sm text-on-surface-muted">All alerts up to date.</p>
-              </div>
-            </div>
-
-            <div className="relative" ref={profileRef}>
-              <button
-                type="button"
-                aria-label="User profile menu"
-                aria-expanded={profileOpen}
-                onClick={() => {
-                  setNotifOpen(false);
-                  setProfileOpen((p) => !p);
-                }}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"
-              >
-                <span data-design-text-token="label-md" className="font-label text-label-md">SA</span>
-              </button>
-              <div hidden={!profileOpen} className="absolute right-0 mt-gutter-sm w-48 bg-surface-card border border-border rounded-card shadow-sm py-gutter-xs z-30">
-                <a href="#logout" onClick={handleLogout} className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container">
-                  <span className="font-body text-body-md">Logout</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        </header>
-
+    <>
         <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl w-full">
           <div className="sticky top-16 z-10 -mx-gutter-lg -mt-gutter-lg sm:-mx-gutter-xl sm:-mt-gutter-xl flex flex-col gap-gutter-sm border-b border-border bg-surface/95 px-gutter-lg sm:px-gutter-xl py-gutter-md backdrop-blur-sm">
             <button
@@ -1493,7 +1419,6 @@ function StayExtensionFormInner({
             </form>
           )}
         </main>
-      </div>
 
       {rejectModalOpen ? (
         <div
@@ -1586,7 +1511,7 @@ function StayExtensionFormInner({
           <span>{toast.message}</span>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 

@@ -30,6 +30,7 @@ import {
   type UpdateReservationInput,
 } from "@/lib/validations/reservations";
 import { listHotels } from "@/server/repositories/hotel-repository";
+import { listChannelConnectionsByHotelIds } from "@/server/repositories/ota-repository";
 import {
   findReservationById,
   listReservationsForHotels,
@@ -261,8 +262,32 @@ export async function listReservationsWorkspace(userId: string, query: ListReser
       : "all";
 
   const scopedHotelIds = selectedHotelId === "all" ? hotelIds : [selectedHotelId];
-  const allHotelRows = await listReservationsForHotels(scopedHotelIds);
+  const [allHotelRows, channelConnections] = await Promise.all([
+    listReservationsForHotels(scopedHotelIds),
+    listChannelConnectionsByHotelIds(scopedHotelIds),
+  ]);
   const allDtos = allHotelRows.map(toReservationDto);
+
+  const sourceMap = new Map<string, string>();
+  for (const item of allDtos) {
+    if (item.sourceKey && !sourceMap.has(item.sourceKey)) {
+      sourceMap.set(item.sourceKey, item.sourceLabel);
+    }
+  }
+  for (const conn of channelConnections) {
+    if (conn.status === "disconnected") continue;
+    const mapped = mapAllocationSourceToKeys("ota", conn.channelName);
+    if (mapped.sourceKey && !sourceMap.has(mapped.sourceKey)) {
+      sourceMap.set(mapped.sourceKey, mapped.sourceLabel);
+    }
+  }
+  const sources = Array.from(sourceMap.entries())
+    .sort(([aKey, aLabel], [bKey, bLabel]) => {
+      if (aKey === "walk-in") return -1;
+      if (bKey === "walk-in") return 1;
+      return aLabel.localeCompare(bLabel);
+    })
+    .map(([value, label]) => ({ value, label }));
 
   const nowMs = Date.now();
   const sevenDaysAgoMs = nowMs - 7 * 86_400_000;
@@ -316,6 +341,7 @@ export async function listReservationsWorkspace(userId: string, query: ListReser
       code: h.code,
     })),
     selectedHotelId,
+    sources,
     summary: {
       totalReservations: allDtos.length,
       recent7DaysCount,

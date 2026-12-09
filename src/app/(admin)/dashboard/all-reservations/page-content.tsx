@@ -285,6 +285,7 @@ type ReservationDto = {
 type ReservationsWorkspaceResponse = {
   hotels: HotelOptionDto[];
   selectedHotelId: string;
+  sources?: SmartSelectOption[];
   summary: {
     totalReservations: number;
     recent7DaysCount: number;
@@ -297,14 +298,6 @@ type ReservationsWorkspaceResponse = {
 };
 
 const FLASH_TOAST_KEY = "vconvention.reservations.flashToast";
-
-const SOURCE_OPTIONS: readonly SmartSelectOption[] = [
-  { value: "all", label: "All Sources" },
-  { value: "walk-in", label: "Walk-In" },
-  { value: "booking-com", label: "Booking.com" },
-  { value: "makemytrip", label: "MakeMyTrip" },
-  { value: "agoda", label: "Agoda" },
-];
 
 const STATUS_OPTIONS: readonly SmartSelectOption[] = [
   { value: "all", label: "All Statuses" },
@@ -395,6 +388,7 @@ export function AllReservationsContent() {
   const router = useRouter();
 
   const [hotels, setHotels] = useState<HotelOptionDto[]>([]);
+  const [sources, setSources] = useState<SmartSelectOption[]>([]);
   const [selectedHotelId, setSelectedHotelId] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -444,6 +438,11 @@ export function AllReservationsContent() {
           `/api/reservations${qs ? `?${qs}` : ""}`,
         );
         setHotels(data.hotels ?? []);
+        const nextSources = data.sources ?? [];
+        setSources(nextSources);
+        setSourceFilter((prev) =>
+          prev === "all" || nextSources.some((opt) => opt.value === prev) ? prev : "all",
+        );
         setSummary(data.summary);
         setReservations(data.reservations ?? []);
       } catch (err: unknown) {
@@ -486,6 +485,28 @@ export function AllReservationsContent() {
       ...hotels.map((h) => ({ value: h.id, label: h.name })),
     ];
   }, [hotels]);
+
+  const sourceOptions = useMemo<SmartSelectOption[]>(() => {
+    if (sources.length > 0) {
+      return [{ value: "all", label: "All Sources" }, ...sources];
+    }
+    const seen = new Map<string, string>();
+    for (const item of reservations) {
+      if (item.sourceKey && !seen.has(item.sourceKey)) {
+        seen.set(item.sourceKey, item.sourceLabel);
+      }
+    }
+    return [
+      { value: "all", label: "All Sources" },
+      ...Array.from(seen.entries())
+        .sort(([aKey, aLabel], [bKey, bLabel]) => {
+          if (aKey === "walk-in") return -1;
+          if (bKey === "walk-in") return 1;
+          return aLabel.localeCompare(bLabel);
+        })
+        .map(([value, label]) => ({ value, label })),
+    ];
+  }, [reservations, sources]);
 
   const filteredReservations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -633,8 +654,8 @@ export function AllReservationsContent() {
               aria-hidden="true"
             >
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" x2="12" y1="15" y2="3" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" x2="12" y1="3" y2="15" />
             </svg>
             <span data-design-text-token="label-md" className="font-label text-label-md">
               {"Export CSV"}
@@ -642,7 +663,7 @@ export function AllReservationsContent() {
           </Button>
           <Button
             variant="primary"
-            href="/dashboard/add-reservation"
+            href="/dashboard/walk-in-booking"
             data-component-id="button-with-icon"
             data-component-type="button"
             data-component-variant="with-icon"
@@ -927,7 +948,7 @@ export function AllReservationsContent() {
                   id="filter-source"
                   ariaLabel="Filter by Booking Source"
                   value={sourceFilter}
-                  options={SOURCE_OPTIONS}
+                  options={sourceOptions}
                   onChange={(next) => {
                     setSourceFilter(next);
                     setPage(1);

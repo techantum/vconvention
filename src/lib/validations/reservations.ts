@@ -53,7 +53,7 @@ const isoDateString = z
 
 export const listReservationsQuerySchema = z.object({
   hotelId: z.string().trim().optional(),
-  source: z.enum(RESERVATION_SOURCE_FILTERS).optional().default("all"),
+  source: z.string().trim().min(1).max(80).optional().default("all"),
   status: z.enum(RESERVATION_STATUS_FILTERS).optional().default("all"),
   q: z.string().trim().max(120).optional(),
 });
@@ -112,7 +112,7 @@ export const updateReservationSchema = z
     roomId: z.string().uuid("Please select an assigned room."),
     checkInDate: isoDateString,
     checkOutDate: isoDateString,
-    sourceKey: z.enum(RESERVATION_EDIT_SOURCES),
+    sourceKey: z.string().trim().min(1).max(80),
     totalPayable: z.preprocess(
       (raw) => parseCurrencyAmount(raw),
       z
@@ -129,7 +129,16 @@ export const updateReservationSchema = z
 
 export type UpdateReservationInput = z.infer<typeof updateReservationSchema>;
 
-export function mapEditSourceToAllocation(sourceKey: ReservationEditSource): {
+function slugifySourceKey(label: string): string {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "direct";
+}
+
+export function mapEditSourceToAllocation(sourceKey: string): {
   source: AllocationSource;
   channelName: string;
 } {
@@ -144,6 +153,8 @@ export function mapEditSourceToAllocation(sourceKey: ReservationEditSource): {
       return { source: "ota", channelName: "Agoda" };
     case "direct":
       return { source: "direct", channelName: "Direct Booking" };
+    default:
+      return { source: "ota", channelName: sourceKey };
   }
 }
 
@@ -151,14 +162,15 @@ export function mapAllocationSourceToKeys(
   source: AllocationSource,
   channelName: string | null,
 ): {
-  sourceKey: ReservationEditSource;
+  sourceKey: string;
   sourceLabel: string;
 } {
   if (source === "walk_in") {
     return { sourceKey: "walk-in", sourceLabel: "Walk-In" };
   }
-  const normalizedChannel = (channelName ?? "").toLowerCase();
-  if (normalizedChannel.includes("booking")) {
+  const trimmedChannel = (channelName ?? "").trim();
+  const normalizedChannel = trimmedChannel.toLowerCase();
+  if (normalizedChannel.includes("booking.com") || normalizedChannel === "booking") {
     return { sourceKey: "booking-com", sourceLabel: "Booking.com" };
   }
   if (normalizedChannel.includes("makemytrip") || normalizedChannel.includes("mmt")) {
@@ -167,10 +179,13 @@ export function mapAllocationSourceToKeys(
   if (normalizedChannel.includes("agoda")) {
     return { sourceKey: "agoda", sourceLabel: "Agoda" };
   }
-  if (channelName && channelName.trim().length > 0) {
-    return { sourceKey: "direct", sourceLabel: channelName.trim() };
+  if (source === "direct" && (!trimmedChannel || normalizedChannel === "direct" || normalizedChannel === "direct booking")) {
+    return { sourceKey: "direct", sourceLabel: "Direct" };
   }
-  return { sourceKey: "direct", sourceLabel: source === "ota" ? "OTA" : "Direct" };
+  if (trimmedChannel.length > 0) {
+    return { sourceKey: slugifySourceKey(trimmedChannel), sourceLabel: trimmedChannel };
+  }
+  return { sourceKey: source === "ota" ? "ota" : "direct", sourceLabel: source === "ota" ? "OTA" : "Direct" };
 }
 
 export function mapEditStatusToDb(statusKey: ReservationEditStatus): {

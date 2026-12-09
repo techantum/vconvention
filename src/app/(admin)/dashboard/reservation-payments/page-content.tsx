@@ -198,7 +198,7 @@ export function ReservationPaymentsContent() {
       }
 
       showToast(
-        `Recorded ₹${formatInr(amount)} for ${reservation.bookingCode}.`,
+        `Recorded ₹${formatInr(amount)} for ${reservation.bookingCode} (${reservation.guestName}).`,
         "success",
       );
       setPayRef("");

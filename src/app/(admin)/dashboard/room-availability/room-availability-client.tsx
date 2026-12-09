@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
@@ -891,111 +890,7 @@ export function RoomAvailabilityClient({
     floorFilter !== "all";
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-clip">
-      <AdminSidebar
-        activeHref="/dashboard/room-availability"
-        companyName={companyName}
-        logoUrl={logoUrl}
-        mobileOpen={mobileSidebarOpen}
-        onMobileClose={() => setMobileSidebarOpen(false)}
-      />
-
-      {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Navigation Bar */}
-        <header className="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-between lg:justify-end gap-gutter-md sticky top-0 z-20">
-          <button
-            type="button"
-            aria-label="Open navigation menu"
-            onClick={() => setMobileSidebarOpen(true)}
-            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="4" x2="20" y1="12" y2="12" />
-              <line x1="4" x2="20" y1="6" y2="6" />
-              <line x1="4" x2="20" y1="18" y2="18" />
-            </svg>
-          </button>
-
-          <div className="flex items-center gap-gutter-md">
-            <div className="relative" ref={notifRef}>
-              <button
-                type="button"
-                aria-label="Notifications"
-                aria-expanded={notifOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setProfileOpen(false);
-                  setNotifOpen((v) => !v);
-                }}
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                </svg>
-                {openConflicts.length > 0 ? (
-                  <span aria-hidden="true" className="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-error text-on-primary font-supporting text-[10px] font-medium leading-none">
-                    {openConflicts.length}
-                  </span>
-                ) : null}
-              </button>
-              {notifOpen ? (
-                <div className="absolute right-0 mt-gutter-sm w-80 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden">
-                  <div className="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between">
-                    <span className="font-body text-card-title text-on-surface">Notifications</span>
-                    <span className="font-supporting text-supporting-sm text-primary">
-                      {openConflicts.length} open conflict{openConflicts.length === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                  <div className="px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-surface-muted">
-                    {openConflicts.length > 0
-                      ? `${openConflicts.length} OTA inventory conflict(s) require attention.`
-                      : "All OTA inventory channels are synchronised."}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="relative" ref={profileRef}>
-              <button
-                type="button"
-                aria-label="User profile menu"
-                aria-expanded={profileOpen}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setNotifOpen(false);
-                  setProfileOpen((v) => !v);
-                }}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"
-              >
-                <span data-design-text-token="label-md" className="font-label text-label-md">
-                  {initials}
-                </span>
-              </button>
-              {profileOpen ? (
-                <div className="absolute right-0 mt-gutter-sm w-48 bg-surface-card border border-border rounded-card shadow-sm py-gutter-xs z-30">
-                  <Link
-                    href="/dashboard/hotel-settings"
-                    prefetch={false}
-                    className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-surface hover:bg-surface-muted"
-                  >
-                    <span className="font-body text-body-md">Hotel Settings</span>
-                  </Link>
-                  <div className="my-gutter-xs border-t border-border" />
-                  <a
-                    href="#logout"
-                    onClick={handleLogout}
-                    className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container"
-                  >
-                    <span className="font-body text-body-md">Logout</span>
-                  </a>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </header>
-
+    <>
         {/* Main Content */}
         <main className="flex-1 p-4 sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl min-w-0">
           <div className="lg:sticky lg:top-16 lg:z-10 -mx-4 sm:-mx-gutter-xl -mt-4 sm:-mt-gutter-xl bg-surface px-4 sm:px-gutter-xl pt-4 sm:pt-gutter-xl pb-gutter-md flex flex-col gap-gutter-md sm:gap-gutter-lg">
@@ -1526,7 +1421,6 @@ export function RoomAvailabilityClient({
             </section>
           )}
         </main>
-      </div>
 
       {/* Quick Allocate Modal */}
       {allocateRoom ? (
@@ -2182,6 +2076,6 @@ export function RoomAvailabilityClient({
           onDismiss={() => setToast(null)}
         />
       ) : null}
-    </div>
+    </>
   );
 }
