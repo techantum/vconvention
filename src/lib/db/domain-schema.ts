@@ -890,3 +890,66 @@ export const miscellaneousCharges = pgTable("miscellaneous_charges", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/** M10 – Guest Stay Extensions, Room Transfers & Revision History. */
+export const stayExtensions = pgTable(
+  "stay_extensions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    walkInBookingId: uuid("walk_in_booking_id").references(() => walkInBookings.id, {
+      onDelete: "set null",
+    }),
+    allocationId: uuid("allocation_id").references(() => roomAllocations.id, {
+      onDelete: "set null",
+    }),
+    bookingCode: text("booking_code").notNull(),
+    guestName: text("guest_name").notNull(),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => roomCategories.id, { onDelete: "restrict" }),
+    originalRoomId: uuid("original_room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    assignedRoomId: uuid("assigned_room_id")
+      .notNull()
+      .references(() => rooms.id, { onDelete: "restrict" }),
+    previousCheckoutDate: date("previous_checkout_date").notNull(),
+    previousCheckoutTime: text("previous_checkout_time").notNull().default("11:00"),
+    requestedCheckoutDate: date("requested_checkout_date").notNull(),
+    requestedCheckoutTime: text("requested_checkout_time").notNull().default("11:00"),
+    extraNights: integer("extra_nights").notNull().default(1),
+    nightlyRate: numeric("nightly_rate", { precision: 12, scale: 2 }).notNull().default("0"),
+    additionalTariff: numeric("additional_tariff", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    additionalGst: numeric("additional_gst", { precision: 12, scale: 2 }).notNull().default("0"),
+    additionalCharges: numeric("additional_charges", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    availabilityNote: text("availability_note"),
+    status: text("status").notNull().default("pending"),
+    remarks: text("remarks"),
+    rejectionReason: text("rejection_reason"),
+    requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
+    requestedByName: text("requested_by_name"),
+    approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    rejectedBy: text("rejected_by").references(() => user.id, { onDelete: "set null" }),
+    rejectedByName: text("rejected_by_name"),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("stay_extensions_hotel_created_idx").on(table.hotelId, table.createdAt),
+    index("stay_extensions_status_idx").on(table.hotelId, table.status),
+    index("stay_extensions_booking_idx").on(table.hotelId, table.bookingCode),
+    check("stay_extensions_status_valid", sql`${table.status} IN ('pending', 'confirmed', 'rejected')`),
+    check("stay_extensions_extra_nights_non_negative", sql`${table.extraNights} >= 0`),
+    check("stay_extensions_charges_non_negative", sql`${table.additionalCharges} >= 0`),
+  ],
+);
