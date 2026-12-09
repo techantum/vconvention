@@ -41,6 +41,7 @@ export const completeCheckoutSchema = z.object({
   paymentMode: z.enum(CHECKOUT_PAYMENT_MODES).optional().default("upi"),
   inspectionAction: z.enum(CHECKOUT_INSPECTION_ACTIONS).optional().default("keep"),
   nextRoomStatus: z.enum(CHECKOUT_ROOM_NEXT_STATUSES).optional().default("cleaning"),
+  confirmScheduleOverride: z.boolean().optional().default(false),
   remarks: z.string().trim().max(300, "Remarks must be 300 characters or fewer.").optional(),
 });
 

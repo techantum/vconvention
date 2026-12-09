@@ -172,7 +172,7 @@ export async function listCheckoutSourceRecords(
       .where(
         and(
           inArray(walkInBookings.hotelId, hotelIds),
-          inArray(walkInBookings.bookingStatus, ["checked_in", "checked_out"]),
+          eq(walkInBookings.bookingStatus, "checked_in"),
         ),
       )
       .orderBy(walkInBookings.checkOutDate, desc(walkInBookings.createdAt)),
@@ -214,7 +214,7 @@ export async function listCheckoutSourceRecords(
       .where(
         and(
           inArray(roomAllocations.hotelId, hotelIds),
-          inArray(roomAllocations.status, ["checked_in", "checked_out"]),
+          eq(roomAllocations.status, "checked_in"),
         ),
       )
       .orderBy(roomAllocations.checkOutDate, desc(roomAllocations.createdAt)),

@@ -88,15 +88,9 @@ const INSPECTION_FILTER_OPTIONS = [
 ] as const;
 
 const FOLIO_FILTER_OPTIONS = [
-  { value: "all", label: "All Folio Statuses" },
-  { value: "pending", label: "Pending Balance" },
+  { value: "all", label: "All Payment Statuses" },
+  { value: "pending", label: "Pending Payment" },
   { value: "settled", label: "Settled" },
-] as const;
-
-const STAY_STATUS_OPTIONS = [
-  { value: "all", label: "All Stay Statuses" },
-  { value: "checked-in", label: "Checked In" },
-  { value: "checked-out", label: "Checked Out" },
 ] as const;
 
 const PAYMENT_MODE_OPTIONS = [
@@ -217,7 +211,6 @@ export function CheckoutsContent() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [inspectionFilter, setInspectionFilter] = useState("all");
   const [folioFilter, setFolioFilter] = useState("all");
-  const [stayStatusFilter, setStayStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   const [page, setPage] = useState(1);
@@ -235,6 +228,7 @@ export function CheckoutsContent() {
   >("keep");
   const [nextRoomStatus, setNextRoomStatus] = useState<"cleaning" | "maintenance">("cleaning");
   const [remarks, setRemarks] = useState("");
+  const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
 
@@ -256,12 +250,11 @@ export function CheckoutsContent() {
     if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
     if (inspectionFilter !== "all") params.set("inspection", inspectionFilter);
     if (folioFilter !== "all") params.set("folioStatus", folioFilter);
-    if (stayStatusFilter !== "all") params.set("stayStatus", stayStatusFilter);
     if (searchQuery.trim()) params.set("q", searchQuery.trim());
 
     const qs = params.toString();
     return apiJson<CheckoutsWorkspaceResponse>(`/api/checkouts${qs ? `?${qs}` : ""}`);
-  }, [hotelFilter, categoryFilter, inspectionFilter, folioFilter, stayStatusFilter, searchQuery]);
+  }, [hotelFilter, categoryFilter, inspectionFilter, folioFilter, searchQuery]);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -340,7 +333,6 @@ export function CheckoutsContent() {
       categoryFilter !== "all" ||
       inspectionFilter !== "all" ||
       folioFilter !== "all" ||
-      stayStatusFilter !== "all" ||
       searchQuery.trim() !== "",
   );
 
@@ -349,7 +341,6 @@ export function CheckoutsContent() {
     setCategoryFilter("all");
     setInspectionFilter("all");
     setFolioFilter("all");
-    setStayStatusFilter("all");
     setSearchQuery("");
     setPage(1);
   }
@@ -371,6 +362,7 @@ export function CheckoutsContent() {
     setInspectionAction(stay.inspectionKey === "cleared" ? "keep" : "mark_passed");
     setNextRoomStatus("cleaning");
     setRemarks("");
+    setScheduleConfirmed(false);
   }
 
   const checkoutScheduleValidation = useMemo(() => {
@@ -382,7 +374,7 @@ export function CheckoutsContent() {
       return {
         allowed: false,
         kind: "early" as const,
-        message: `Checkout cannot be completed before the scheduled checkout date & time (${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}). Today is ${formatDateShort(serverToday)} (${nowTime12}).`,
+        message: `Scheduled checkout date & time is ${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}, while today is ${formatDateShort(serverToday)} (${nowTime12}). This is not the scheduled checkout time. Are you sure you want to checkout?`,
       };
     }
     if (
@@ -392,28 +384,27 @@ export function CheckoutsContent() {
       return {
         allowed: false,
         kind: "early_time" as const,
-        message: `Checkout cannot be completed before the scheduled checkout time (${checkoutTarget.expectedCheckoutTime12}) on ${formatDateShort(checkoutTarget.checkOutDate)}. Current time is ${nowTime12}.`,
+        message: `Scheduled checkout time is ${checkoutTarget.expectedCheckoutTime12} on ${formatDateShort(checkoutTarget.checkOutDate)}, while current time is ${nowTime12}. This is not the scheduled checkout time. Are you sure you want to checkout?`,
       };
     }
     if (serverToday > checkoutTarget.checkOutDate) {
       return {
         allowed: false,
         kind: "past" as const,
-        message: `Scheduled checkout date (${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}) has passed. Extend the stay or update the booking checkout date before completing checkout.`,
+        message: `Scheduled checkout date & time was ${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}, while today is ${formatDateShort(serverToday)} (${nowTime12}). Are you sure you want to checkout?`,
       };
     }
     return { allowed: true, kind: "match" as const, message: null as string | null };
   }, [checkoutTarget, serverToday, serverCurrentTime]);
 
+  const isCheckoutReadyToSubmit = checkoutScheduleValidation.allowed || scheduleConfirmed;
+
   async function handleConfirmCheckout() {
     if (!checkoutTarget || isSubmittingCheckout) return;
     setModalError(null);
 
-    if (!checkoutScheduleValidation.allowed) {
-      setModalError(
-        checkoutScheduleValidation.message ??
-          "Checkout is only allowed when the scheduled checkout date and time are met.",
-      );
+    if (!isCheckoutReadyToSubmit) {
+      setModalError("Please click Yes to confirm checkout before proceeding.");
       return;
     }
 
@@ -423,7 +414,7 @@ export function CheckoutsContent() {
     if (requiresSettlement) {
       if (!Number.isFinite(parsedAmount) || parsedAmount + 0.01 < checkoutTarget.pendingBalance) {
         setModalError(
-          `Please collect the full pending folio balance of ${formatInr(checkoutTarget.pendingBalance)} before completing checkout.`,
+          `Please collect the full pending payment balance of ${formatInr(checkoutTarget.pendingBalance)} before completing checkout.`,
         );
         return;
       }
@@ -449,6 +440,7 @@ export function CheckoutsContent() {
           paymentMode,
           inspectionAction,
           nextRoomStatus,
+          confirmScheduleOverride: !checkoutScheduleValidation.allowed && scheduleConfirmed,
           remarks: remarks.trim() || undefined,
         }),
       });
@@ -487,7 +479,7 @@ export function CheckoutsContent() {
             data-design-text-token="body-md"
             className="font-body text-body-md text-on-surface-muted"
           >
-            {`Active guest stays and departures for ${subtitleHotelName} with room inspection and folio settlement.`}
+            {`Active guest stays and departures for ${subtitleHotelName} with room inspection and payment settlement.`}
           </p>
         </div>
         <button
@@ -627,7 +619,7 @@ export function CheckoutsContent() {
               ))}
             </Select>
             <Select
-              aria-label="Filter by Folio Status"
+              aria-label="Filter by Payment Status"
               value={folioFilter}
               onChange={(e) => {
                 setFolioFilter(e.target.value);
@@ -637,22 +629,6 @@ export function CheckoutsContent() {
               iconClassName="w-4 h-4 right-3"
             >
               {FOLIO_FILTER_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-            <Select
-              aria-label="Filter by Stay Status"
-              value={stayStatusFilter}
-              onChange={(e) => {
-                setStayStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="pl-3 pr-9"
-              iconClassName="w-4 h-4 right-3"
-            >
-              {STAY_STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -684,7 +660,7 @@ export function CheckoutsContent() {
                   scope="col"
                   className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                 >
-                  {"Room & Hotel"}
+                  {"Category & Room"}
                 </th>
                 <th
                   scope="col"
@@ -708,7 +684,7 @@ export function CheckoutsContent() {
                   scope="col"
                   className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                 >
-                  {"Pending Folio"}
+                  {"Pending Payment"}
                 </th>
                 <th
                   scope="col"
@@ -750,7 +726,7 @@ export function CheckoutsContent() {
                     </td>
                     <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                       <p className="font-label text-label-md text-primary">
-                        {`${item.roomNumber} • ${item.categoryName}`}
+                        {`${item.categoryName} • Room ${item.roomNumber}`}
                       </p>
                       <p className="font-supporting text-supporting-sm text-on-surface-muted">
                         {item.hotelName}
@@ -843,7 +819,7 @@ export function CheckoutsContent() {
                   className="font-section text-section-heading text-on-surface"
                 >
                   {checkoutTarget.actionMode === "settle_and_checkout"
-                    ? "Settle Folio & Complete Checkout"
+                    ? "Settle Payment & Complete Checkout"
                     : "Complete Guest Checkout"}
                 </h2>
                 <p className="font-supporting text-supporting-sm text-on-surface-muted">
@@ -1020,7 +996,7 @@ export function CheckoutsContent() {
                   maxLength={300}
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Enter keycard return or folio settlement note..."
+                  placeholder="Enter keycard return or payment settlement note..."
                   className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
               </div>
@@ -1028,9 +1004,32 @@ export function CheckoutsContent() {
               {checkoutScheduleValidation.message ? (
                 <div
                   role="alert"
-                  className="px-gutter-md py-2.5 rounded-control border border-error/30 bg-error-container text-on-error-container font-supporting text-supporting-sm"
+                  className="px-gutter-md py-3 rounded-control border border-warning/30 bg-warning-container text-on-warning-container font-supporting text-supporting-sm flex flex-col gap-2.5"
                 >
-                  {checkoutScheduleValidation.message}
+                  <p>{checkoutScheduleValidation.message}</p>
+                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                    <button
+                      type="button"
+                      disabled={scheduleConfirmed || isSubmittingCheckout}
+                      onClick={() => {
+                        setModalError(null);
+                        setScheduleConfirmed(true);
+                      }}
+                      className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      {scheduleConfirmed ? "Confirmed ✓" : "Yes, Proceed"}
+                    </button>
+                    {!scheduleConfirmed ? (
+                      <button
+                        type="button"
+                        disabled={isSubmittingCheckout}
+                        onClick={() => setCheckoutTarget(null)}
+                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm cursor-pointer"
+                      >
+                        No
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
 
@@ -1080,7 +1079,7 @@ export function CheckoutsContent() {
               ) : null}
               <button
                 type="button"
-                disabled={isSubmittingCheckout || !checkoutScheduleValidation.allowed}
+                disabled={isSubmittingCheckout || !isCheckoutReadyToSubmit}
                 onClick={() => void handleConfirmCheckout()}
                 className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
@@ -1179,7 +1178,7 @@ export function CheckoutsContent() {
               </div>
               <div>
                 <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Final Folio Total
+                  Final Payment Total
                 </span>
                 <span className="font-label text-label-md text-on-surface tabular-nums">
                   {`${formatInr(detailsTarget.finalTotalPayable)} (Settled)`}

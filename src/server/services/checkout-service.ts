@@ -219,7 +219,11 @@ function assertCheckoutAllowedForSchedule(
   hotelCheckOutTime: string | null | undefined,
   today: string,
   nowTime24: string,
+  confirmScheduleOverride = false,
 ): void {
+  if (confirmScheduleOverride) {
+    return;
+  }
   const { time24, time12 } = normalizeCheckoutTime(hotelCheckOutTime);
   const { time12: nowTime12 } = normalizeCheckoutTime(nowTime24);
 
@@ -628,6 +632,7 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
 
   const qLower = query.q.trim().toLowerCase();
   const filteredStays = stays.filter((item) => {
+    if (item.stayStatus !== "checked-in") return false;
     if (query.hotelId !== "all" && item.hotelId !== query.hotelId) return false;
     if (query.categoryId !== "all" && item.categoryId !== query.categoryId) return false;
     if (query.inspection !== "all" && item.inspectionKey !== query.inspection) return false;
@@ -763,7 +768,13 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
       .where(eq(hotels.id, hotelId))
       .limit(1);
 
-    assertCheckoutAllowedForSchedule(checkOutDate, hotelRow?.checkOutTime, today, nowTime24);
+    assertCheckoutAllowedForSchedule(
+      checkOutDate,
+      hotelRow?.checkOutTime,
+      today,
+      nowTime24,
+      input.confirmScheduleOverride,
+    );
 
     const roomChargesRows = await tx
       .select({
@@ -988,6 +999,7 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
         finalTotalPayable: txResult.finalTotalPayable,
         nextRoomStatus: txResult.nextRoomStatus,
         inspectionLabel: txResult.inspectionLabel,
+        scheduleOverrideConfirmed: input.confirmScheduleOverride,
         remarks: input.remarks ?? null,
         actualCheckoutAt: checkoutTimestamp.toISOString(),
       },
