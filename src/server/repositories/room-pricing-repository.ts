@@ -1,8 +1,9 @@
-import { and, desc, eq, gte, inArray, lte, ne, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { user } from "@/lib/db/auth-schema";
 import { db } from "@/lib/db/client";
-import { hotels, roomCategories, roomRatePlans } from "@/lib/db/domain-schema";
+import { auditLogs, hotels, roomCategories, roomRatePlans, rooms } from "@/lib/db/domain-schema";
 
-export type MealPlanCode = "cp" | "ep" | "map";
+export type MealPlanCode = string;
 
 export type RoomRatePlanRecord = {
   id: string;
@@ -46,7 +47,7 @@ type SelectedRow = {
   updatedAt: Date;
 };
 
-function mapRatePlanRow(row: SelectedRow): RoomRatePlanRecord {
+function mapRatePlanRow(row: SelectedRow, liveRoomCount?: number): RoomRatePlanRecord {
   return {
     id: row.id,
     hotelId: row.hotelId,
@@ -54,19 +55,49 @@ function mapRatePlanRow(row: SelectedRow): RoomRatePlanRecord {
     roomCategoryId: row.roomCategoryId,
     categoryName: row.categoryName,
     categoryCode: row.categoryCode,
-    totalRooms: row.totalRooms,
+    totalRooms: liveRoomCount ?? row.totalRooms,
     planName: row.planName,
     weekdayRate: Number(row.weekdayRate),
     weekendRate: Number(row.weekendRate),
     corporateRate: Number(row.corporateRate),
     extraAdultCharge: Number(row.extraAdultCharge),
-    defaultMealPlan: (row.defaultMealPlan as MealPlanCode) ?? "cp",
+    defaultMealPlan: row.defaultMealPlan || "cp",
     effectiveFrom: row.effectiveFrom,
     effectiveUntil: row.effectiveUntil,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+async function computeInventoryRoomCountMap(
+  pairs: Array<{ hotelId: string; categoryId: string }>,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (pairs.length === 0) return counts;
+
+  const hotelIds = Array.from(new Set(pairs.map((p) => p.hotelId)));
+  const categoryIds = Array.from(new Set(pairs.map((p) => p.categoryId)));
+
+  const roomRows = await db
+    .select({
+      hotelId: rooms.hotelId,
+      categoryId: rooms.categoryId,
+    })
+    .from(rooms)
+    .where(
+      and(
+        eq(rooms.isActive, true),
+        inArray(rooms.hotelId, hotelIds),
+        inArray(rooms.categoryId, categoryIds),
+      ),
+    );
+
+  for (const r of roomRows) {
+    const key = `${r.hotelId}::${r.categoryId}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
 }
 
 const selectColumns = {
@@ -112,7 +143,15 @@ export async function findRoomCategorySummaryById(roomCategoryId: string) {
     .from(roomCategories)
     .where(eq(roomCategories.id, roomCategoryId))
     .limit(1);
-  return cat ?? null;
+  if (!cat) return null;
+
+  const countMap = await computeInventoryRoomCountMap([
+    { hotelId: cat.hotelId, categoryId: cat.id },
+  ]);
+  return {
+    ...cat,
+    totalRooms: countMap.get(`${cat.hotelId}::${cat.id}`) ?? 0,
+  };
 }
 
 export async function listRatePlans(params: {
@@ -138,7 +177,13 @@ export async function listRatePlans(params: {
     .where(filters.length > 0 ? and(...filters) : undefined)
     .orderBy(desc(roomRatePlans.weekdayRate), desc(roomRatePlans.effectiveFrom));
 
-  return rows.map(mapRatePlanRow);
+  const countMap = await computeInventoryRoomCountMap(
+    rows.map((r) => ({ hotelId: r.hotelId, categoryId: r.roomCategoryId })),
+  );
+
+  return rows.map((row) =>
+    mapRatePlanRow(row, countMap.get(`${row.hotelId}::${row.roomCategoryId}`) ?? 0),
+  );
 }
 
 export async function findRatePlanById(id: string): Promise<RoomRatePlanRecord | null> {
@@ -149,7 +194,39 @@ export async function findRatePlanById(id: string): Promise<RoomRatePlanRecord |
     .innerJoin(roomCategories, eq(roomCategories.id, roomRatePlans.roomCategoryId))
     .where(eq(roomRatePlans.id, id))
     .limit(1);
-  return row ? mapRatePlanRow(row) : null;
+  if (!row) return null;
+  const countMap = await computeInventoryRoomCountMap([
+    { hotelId: row.hotelId, categoryId: row.roomCategoryId },
+  ]);
+  return mapRatePlanRow(row, countMap.get(`${row.hotelId}::${row.roomCategoryId}`) ?? 0);
+}
+
+export async function listRatePlanAuditHistory(
+  ratePlanId: string,
+  roomCategoryId: string,
+  hotelId: string,
+) {
+  return db
+    .select({
+      id: auditLogs.id,
+      action: auditLogs.action,
+      metadata: auditLogs.metadata,
+      createdAt: auditLogs.createdAt,
+      updatedBy: user.name,
+    })
+    .from(auditLogs)
+    .leftJoin(user, eq(auditLogs.userId, user.id))
+    .where(
+      and(
+        eq(auditLogs.entityType, "room_rate_plan"),
+        eq(auditLogs.hotelId, hotelId),
+        or(
+          eq(auditLogs.entityId, ratePlanId),
+          sql`${auditLogs.metadata}->>'roomCategoryId' = ${roomCategoryId}`,
+        ),
+      ),
+    )
+    .orderBy(desc(auditLogs.createdAt));
 }
 
 export async function insertRatePlanWithOverlapGuard(

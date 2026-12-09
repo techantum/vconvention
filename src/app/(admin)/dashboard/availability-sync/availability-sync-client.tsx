@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { Select } from "@/components/ui/select";
-import { addDaysIso } from "@/lib/rooms/rules";
+import {
+  addDaysIso,
+  computeRoomAvailabilityState,
+  staysOverlap,
+  type AllocationWindow,
+  type BlockWindow,
+  type RoomStatus,
+} from "@/lib/rooms/rules";
 import {
   formatInr,
   formatIstDate,
@@ -30,8 +37,21 @@ type CategoryOption = {
 type AvailabilityRoom = {
   id: string;
   categoryId: string;
-  state: "available" | "reserved" | "occupied" | "blocked" | "cleaning" | "maintenance";
+  status?: RoomStatus;
+  availabilityState?: "available" | "reserved" | "occupied" | "blocked" | "cleaning" | "maintenance";
+  state?: "available" | "reserved" | "occupied" | "blocked" | "cleaning" | "maintenance";
   isActive?: boolean;
+  overlappingAllocations?: AllocationWindow[];
+  overlappingBlocks?: BlockWindow[];
+};
+
+type DailyAvailabilityPoint = {
+  date: string;
+  available: number;
+  occupied: number;
+  blocked: number;
+  cleaning: number;
+  unassignedOta: number;
 };
 
 type OtaConnection = {
@@ -53,36 +73,113 @@ type OtaMapping = {
 type OtaSyncLog = {
   id: string;
   affectedCategoryId: string | null;
+  triggerEvent: string;
   status: "success" | "failed" | "conflict" | "pending";
+  payload?: Record<string, unknown>;
   createdAt: string;
+};
+
+type OtaReservationItem = {
+  id: string;
+  roomCategoryId: string | null;
+  allocationId: string | null;
+  checkInDate: string;
+  checkOutDate: string;
+  bookingStatus: "new" | "modified" | "cancelled";
 };
 
 type StopSellStatus = "open" | "low" | "stopped";
 
-function deriveStopSell(available: number): {
+function deriveStopSell(opts: {
+  isMultiDay: boolean;
+  available: number;
+  maxDailyAvailable: number;
+  openNights: number;
+  totalNights: number;
+  totalAvailableRoomNights: number;
+  totalCapacityRoomNights: number;
+  physicalPool: number;
+  manualStopSell: boolean;
+}): {
   key: StopSellStatus;
   label: string;
   className: string;
 } {
-  if (available <= 0) {
+  if (opts.manualStopSell) {
     return {
       key: "stopped",
-      label: "Stopped (0 left)",
+      label: "Stop-Sell",
       className: "bg-error-container text-on-error-container",
     };
   }
-  if (available <= 2) {
+  if (opts.maxDailyAvailable <= 0) {
+    return {
+      key: "stopped",
+      label: "Sold Out",
+      className: "bg-error-container text-on-error-container",
+    };
+  }
+  if (opts.isMultiDay && opts.openNights < opts.totalNights) {
     return {
       key: "low",
-      label: "Low Threshold",
+      label: `${opts.openNights}/${opts.totalNights} Open`,
+      className: "bg-warning-container text-on-warning-container",
+    };
+  }
+  const isLow = opts.isMultiDay
+    ? opts.totalCapacityRoomNights > 0 &&
+      opts.totalAvailableRoomNights < opts.totalCapacityRoomNights &&
+      opts.totalAvailableRoomNights / opts.totalCapacityRoomNights <= 0.35
+    : opts.physicalPool > 0 &&
+      opts.available < opts.physicalPool &&
+      (opts.available <= 1 || opts.available / opts.physicalPool <= 0.35);
+  if (isLow) {
+    return {
+      key: "low",
+      label: "Low",
       className: "bg-warning-container text-on-warning-container",
     };
   }
   return {
     key: "open",
     label: "Open",
-    className: "bg-surface-muted text-on-surface-muted",
+    className: "bg-success-container text-on-success-container",
   };
+}
+
+function buildDateRange(start: string, end: string, maxDays = 60): string[] {
+  const dates: string[] = [];
+  let cursor = start;
+  let guard = 0;
+  while (cursor <= end && guard < maxDays) {
+    dates.push(cursor);
+    cursor = addDaysIso(cursor, 1);
+    guard += 1;
+  }
+  return dates.length > 0 ? dates : [start];
+}
+
+function formatShortDayIst(iso: string): string {
+  const dt = new Date(`${iso}T00:00:00+05:30`);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+  }).format(dt);
+}
+
+function formatCompactIstTime(iso: string | null): string {
+  if (!iso) return "Never";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "—";
+  const time = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(dt);
+  return `${time} IST`;
 }
 
 export function AvailabilitySyncClient({
@@ -92,9 +189,13 @@ export function AvailabilitySyncClient({
   branding: BrandingTheme;
   userInitials: string;
 }) {
+  const todayIst = useMemo(() => todayIsoDateIst(), []);
+
   const [hotels, setHotels] = useState<HotelOption[]>([]);
   const [selectedHotelId, setSelectedHotelId] = useState<string>("");
-  const [horizonDays, setHorizonDays] = useState<number>(1);
+  const [horizonMode, setHorizonMode] = useState<"1" | "7" | "30" | "custom">("1");
+  const [customStartDate, setCustomStartDate] = useState<string>(todayIst);
+  const [customEndDate, setCustomEndDate] = useState<string>(() => addDaysIso(todayIst, 7));
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [stopSellFilter, setStopSellFilter] = useState<string>("all");
 
@@ -103,57 +204,84 @@ export function AvailabilitySyncClient({
   const [connections, setConnections] = useState<OtaConnection[]>([]);
   const [mappings, setMappings] = useState<OtaMapping[]>([]);
   const [logs, setLogs] = useState<OtaSyncLog[]>([]);
+  const [otaReservations, setOtaReservations] = useState<OtaReservationItem[]>([]);
+
+  // Per-category OTA Cap inputs (empty string = use full central availability)
+  const [otaCaps, setOtaCaps] = useState<Record<string, string>>({});
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState<Record<string, boolean>>({});
 
   const [loading, setLoading] = useState(true);
   const [pushingAll, setPushingAll] = useState(false);
-  const [pushingCategoryId, setPushingCategoryId] = useState<string | null>(null);
+  const [busyCategoryId, setBusyCategoryId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [autoPushEnabled, setAutoPushEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    const saved = window.localStorage.getItem("vconvention_ota_autosync_5m");
+    return saved === null ? true : saved === "true";
+  });
+  const autoPushBusyRef = useRef(false);
+  const capTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
-  const todayIst = useMemo(() => todayIsoDateIst(), []);
-  const endDateIst = useMemo(() => addDaysIso(todayIst, horizonDays), [todayIst, horizonDays]);
+  const windowStart = horizonMode === "custom" ? customStartDate : todayIst;
+  const windowEnd =
+    horizonMode === "custom"
+      ? customEndDate >= customStartDate
+        ? customEndDate
+        : customStartDate
+      : addDaysIso(todayIst, Number(horizonMode) - 1);
+  // room-availability API expects exclusive endDate > startDate
+  const queryEndExclusive = addDaysIso(windowEnd, 1);
 
-  const loadHotelAvailability = useCallback(async (hotelId: string, start: string, end: string) => {
-    if (!hotelId) return;
-    setLoading(true);
-    try {
-      const [catRes, availRes, connRes, mapRes, logRes] = await Promise.all([
-        fetch(`/api/room-categories?hotelId=${encodeURIComponent(hotelId)}&status=active`, {
-          credentials: "same-origin",
-        }),
-        fetch(
-          `/api/room-availability?hotelId=${encodeURIComponent(hotelId)}&startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`,
-          { credentials: "same-origin" },
-        ),
-        fetch(`/api/ota/connections?hotelId=${encodeURIComponent(hotelId)}`, {
-          credentials: "same-origin",
-        }),
-        fetch(`/api/ota/mappings?hotelId=${encodeURIComponent(hotelId)}`, {
-          credentials: "same-origin",
-        }),
-        fetch(`/api/ota-sync?hotelId=${encodeURIComponent(hotelId)}`, {
-          credentials: "same-origin",
-        }),
-      ]);
+  const loadHotelAvailability = useCallback(
+    async (hotelId: string, start: string, endExclusive: string) => {
+      if (!hotelId) return;
+      setLoading(true);
+      try {
+        const [catRes, availRes, connRes, mapRes, logRes, resvRes] = await Promise.all([
+          fetch(`/api/room-categories?hotelId=${encodeURIComponent(hotelId)}&status=active`, {
+            credentials: "same-origin",
+          }),
+          fetch(
+            `/api/room-availability?hotelId=${encodeURIComponent(hotelId)}&startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(endExclusive)}`,
+            { credentials: "same-origin" },
+          ),
+          fetch(`/api/ota/connections?hotelId=${encodeURIComponent(hotelId)}`, {
+            credentials: "same-origin",
+          }),
+          fetch(`/api/ota/mappings?hotelId=${encodeURIComponent(hotelId)}`, {
+            credentials: "same-origin",
+          }),
+          fetch(`/api/ota-sync?hotelId=${encodeURIComponent(hotelId)}`, {
+            credentials: "same-origin",
+          }),
+          fetch(`/api/ota/reservations?hotelId=${encodeURIComponent(hotelId)}`, {
+            credentials: "same-origin",
+          }),
+        ]);
 
-      const [catJson, availJson, connJson, mapJson, logJson] = await Promise.all([
-        catRes.json(),
-        availRes.json(),
-        connRes.json(),
-        mapRes.json(),
-        logRes.json(),
-      ]);
+        const [catJson, availJson, connJson, mapJson, logJson, resvJson] = await Promise.all([
+          catRes.json(),
+          availRes.json(),
+          connRes.json(),
+          mapRes.json(),
+          logRes.json(),
+          resvRes.json(),
+        ]);
 
-      setCategories(catJson.ok ? (catJson.data.categories ?? []) : []);
-      setRooms(availJson.ok ? (availJson.data.rooms ?? []) : []);
-      setConnections(connJson.ok ? (connJson.data.connections ?? []) : []);
-      setMappings(mapJson.ok ? (mapJson.data.mappings ?? []) : []);
-      setLogs(logJson.ok ? (logJson.data.logs ?? []) : []);
-    } catch {
-      setBanner({ type: "error", text: "Failed to load availability synchronisation data." });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+        setCategories(catJson.ok ? (catJson.data.categories ?? []) : []);
+        setRooms(availJson.ok ? (availJson.data.rooms ?? []) : []);
+        setConnections(connJson.ok ? (connJson.data.connections ?? []) : []);
+        setMappings(mapJson.ok ? (mapJson.data.mappings ?? []) : []);
+        setLogs(logJson.ok ? (logJson.data.logs ?? []) : []);
+        setOtaReservations(resvJson.ok ? (resvJson.data.reservations ?? []) : []);
+      } catch {
+        setBanner({ type: "error", text: "Failed to load availability synchronisation data." });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -180,12 +308,12 @@ export function AvailabilitySyncClient({
     let active = true;
     async function load() {
       try {
-        const [catRes, availRes, connRes, mapRes, logRes] = await Promise.all([
+        const [catRes, availRes, connRes, mapRes, logRes, resvRes] = await Promise.all([
           fetch(`/api/room-categories?hotelId=${encodeURIComponent(selectedHotelId)}&status=active`, {
             credentials: "same-origin",
           }),
           fetch(
-            `/api/room-availability?hotelId=${encodeURIComponent(selectedHotelId)}&startDate=${encodeURIComponent(todayIst)}&endDate=${encodeURIComponent(endDateIst)}`,
+            `/api/room-availability?hotelId=${encodeURIComponent(selectedHotelId)}&startDate=${encodeURIComponent(windowStart)}&endDate=${encodeURIComponent(queryEndExclusive)}`,
             { credentials: "same-origin" },
           ),
           fetch(`/api/ota/connections?hotelId=${encodeURIComponent(selectedHotelId)}`, {
@@ -197,13 +325,17 @@ export function AvailabilitySyncClient({
           fetch(`/api/ota-sync?hotelId=${encodeURIComponent(selectedHotelId)}`, {
             credentials: "same-origin",
           }),
+          fetch(`/api/ota/reservations?hotelId=${encodeURIComponent(selectedHotelId)}`, {
+            credentials: "same-origin",
+          }),
         ]);
-        const [catJson, availJson, connJson, mapJson, logJson] = await Promise.all([
+        const [catJson, availJson, connJson, mapJson, logJson, resvJson] = await Promise.all([
           catRes.json(),
           availRes.json(),
           connRes.json(),
           mapRes.json(),
           logRes.json(),
+          resvRes.json(),
         ]);
         if (!active) return;
         setCategories(catJson.ok ? (catJson.data.categories ?? []) : []);
@@ -211,6 +343,7 @@ export function AvailabilitySyncClient({
         setConnections(connJson.ok ? (connJson.data.connections ?? []) : []);
         setMappings(mapJson.ok ? (mapJson.data.mappings ?? []) : []);
         setLogs(logJson.ok ? (logJson.data.logs ?? []) : []);
+        setOtaReservations(resvJson.ok ? (resvJson.data.reservations ?? []) : []);
       } catch {
         if (active) {
           setBanner({ type: "error", text: "Failed to load availability synchronisation data." });
@@ -223,7 +356,7 @@ export function AvailabilitySyncClient({
     return () => {
       active = false;
     };
-  }, [selectedHotelId, todayIst, endDateIst]);
+  }, [selectedHotelId, windowStart, queryEndExclusive]);
 
   const activeConnectionIds = useMemo(
     () =>
@@ -234,6 +367,66 @@ export function AvailabilitySyncClient({
       ),
     [connections],
   );
+  const hasActiveConnections = activeConnectionIds.size > 0;
+
+  // Clean up any pending OTA cap debounce timers on unmount
+  useEffect(() => {
+    const timers = capTimersRef.current;
+    return () => {
+      for (const timer of Object.values(timers)) {
+        clearTimeout(timer);
+      }
+    };
+  }, []);
+
+  // Automatic background availability push every 5 minutes when Auto-Push is enabled
+  useEffect(() => {
+    if (!autoPushEnabled || !selectedHotelId || !hasActiveConnections) return;
+
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || autoPushBusyRef.current) return;
+      autoPushBusyRef.current = true;
+      try {
+        const daysAhead = horizonMode === "custom" ? 30 : Math.max(Number(horizonMode), 14);
+        const res = await fetch("/api/ota/auto-sync", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hotelId: selectedHotelId,
+            daysAhead,
+            includeRates: false,
+            pullBookings: false,
+          }),
+        });
+        if (res.ok) {
+          await loadHotelAvailability(selectedHotelId, windowStart, queryEndExclusive);
+        }
+      } catch {
+        // Silent retry on next 5m cycle
+      } finally {
+        autoPushBusyRef.current = false;
+      }
+    }, 5 * 60 * 1000);
+
+    return () => window.clearInterval(timer);
+  }, [
+    autoPushEnabled,
+    selectedHotelId,
+    hasActiveConnections,
+    horizonMode,
+    windowStart,
+    queryEndExclusive,
+    loadHotelAvailability,
+  ]);
+
+  function handleToggleAutoPush() {
+    const next = !autoPushEnabled;
+    setAutoPushEnabled(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("vconvention_ota_autosync_5m", String(next));
+    }
+  }
 
   const latestGlobalSync = useMemo(() => {
     const times = [
@@ -243,15 +436,83 @@ export function AvailabilitySyncClient({
     return times[0] ?? null;
   }, [connections, logs]);
 
+  const windowDates = useMemo(
+    () => buildDateRange(windowStart, windowEnd, 60),
+    [windowStart, windowEnd],
+  );
+  const isMultiDay = windowDates.length > 1;
+
   const matrixRows = useMemo(() => {
     return categories.map((cat) => {
       const catRooms = rooms.filter((r) => r.categoryId === cat.id);
+      const catUnassignedOta = otaReservations.filter(
+        (res) =>
+          res.roomCategoryId === cat.id &&
+          !res.allocationId &&
+          res.bookingStatus !== "cancelled",
+      );
       const physicalPool = catRooms.length || cat.totalRooms;
-      const available = catRooms.filter((r) => r.state === "available").length;
-      const blocked = catRooms.filter((r) => r.state === "blocked" || r.state === "maintenance").length;
-      const occupiedOrReserved = catRooms.filter(
-        (r) => r.state === "occupied" || r.state === "reserved",
-      ).length;
+
+      const daily: DailyAvailabilityPoint[] = windowDates.map((date) => {
+        const nextDate = addDaysIso(date, 1);
+        let roomLevelAvailable = 0;
+        let occupied = 0;
+        let blocked = 0;
+        let cleaning = 0;
+
+        for (const r of catRooms) {
+          const state =
+            r.status !== undefined
+              ? computeRoomAvailabilityState(
+                  { id: r.id, status: r.status, isActive: r.isActive !== false },
+                  date,
+                  nextDate,
+                  r.overlappingAllocations ?? [],
+                  r.overlappingBlocks ?? [],
+                  todayIst,
+                )
+              : (r.availabilityState ?? r.state ?? "available");
+
+          if (state === "available") roomLevelAvailable += 1;
+          else if (state === "occupied" || state === "reserved") occupied += 1;
+          else if (state === "blocked" || state === "maintenance") blocked += 1;
+          else if (state === "cleaning") cleaning += 1;
+        }
+
+        const unassignedOta = catUnassignedOta.filter((res) =>
+          staysOverlap(res.checkInDate, res.checkOutDate, date, nextDate),
+        ).length;
+
+        return {
+          date,
+          available: Math.max(0, roomLevelAvailable - unassignedOta),
+          occupied,
+          blocked,
+          cleaning,
+          unassignedOta,
+        };
+      });
+
+      const firstDay = daily[0] ?? {
+        date: windowStart,
+        available: 0,
+        occupied: 0,
+        blocked: 0,
+        cleaning: 0,
+        unassignedOta: 0,
+      };
+      const totalNights = daily.length;
+      const openNights = daily.filter((d) => d.available > 0).length;
+      const minDailyAvailable = Math.min(...daily.map((d) => d.available));
+      const maxDailyAvailable = Math.max(...daily.map((d) => d.available));
+      const totalAvailableRoomNights = daily.reduce((sum, d) => sum + d.available, 0);
+      const totalCapacityRoomNights = physicalPool * totalNights;
+
+      const available = isMultiDay ? maxDailyAvailable : firstDay.available;
+      const occupiedOrReserved = firstDay.occupied;
+      const blocked = firstDay.blocked;
+      const cleaning = firstDay.cleaning;
+      const unassignedOtaHolds = firstDay.unassignedOta;
 
       const mappedConnections = new Set(
         mappings
@@ -264,25 +525,66 @@ export function AvailabilitySyncClient({
           .map((m) => m.channelConnectionId),
       ).size;
 
-      const lastCatLog = logs.find(
-        (l) => l.affectedCategoryId === cat.id || l.affectedCategoryId === null,
+      // Check most recent category-specific log for manual stop-sell / cap state
+      const latestCatSpecificLog = logs.find((l) => l.affectedCategoryId === cat.id);
+      const manualStopSell = Boolean(
+        latestCatSpecificLog?.payload &&
+          latestCatSpecificLog.payload.stopSell === true &&
+          latestCatSpecificLog.status === "success",
       );
+      const lastCapValue =
+        latestCatSpecificLog?.payload && typeof latestCatSpecificLog.payload.otaCap === "number"
+          ? latestCatSpecificLog.payload.otaCap
+          : null;
 
-      const stopSell = deriveStopSell(available);
+      const lastSyncAt = latestCatSpecificLog?.createdAt ?? latestGlobalSync;
+      const stopSell = deriveStopSell({
+        isMultiDay,
+        available: firstDay.available,
+        maxDailyAvailable,
+        openNights,
+        totalNights,
+        totalAvailableRoomNights,
+        totalCapacityRoomNights,
+        physicalPool,
+        manualStopSell,
+      });
 
       return {
         category: cat,
         physicalPool,
         available,
+        minDailyAvailable,
+        maxDailyAvailable,
+        openNights,
+        totalNights,
+        totalAvailableRoomNights,
+        totalCapacityRoomNights,
+        daily,
         occupiedOrReserved,
         blocked,
+        cleaning,
+        unassignedOtaHolds,
         mappedConnections,
+        manualStopSell,
+        lastCapValue,
         stopSell,
-        lastSyncAt: lastCatLog?.createdAt ?? latestGlobalSync,
-        lastSyncStatus: lastCatLog?.status ?? (mappedConnections > 0 ? "success" : "pending"),
+        lastSyncAt,
       };
     });
-  }, [categories, rooms, mappings, activeConnectionIds, logs, latestGlobalSync]);
+  }, [
+    categories,
+    rooms,
+    otaReservations,
+    windowDates,
+    windowStart,
+    isMultiDay,
+    todayIst,
+    mappings,
+    activeConnectionIds,
+    logs,
+    latestGlobalSync,
+  ]);
 
   const filteredRows = useMemo(() => {
     return matrixRows.filter((row) => {
@@ -294,6 +596,14 @@ export function AvailabilitySyncClient({
 
   const totalPhysical = matrixRows.reduce((sum, r) => sum + r.physicalPool, 0);
   const totalAvailable = matrixRows.reduce((sum, r) => sum + r.available, 0);
+  const totalAvailableRoomNights = matrixRows.reduce(
+    (sum, r) => sum + r.totalAvailableRoomNights,
+    0,
+  );
+  const totalCapacityRoomNights = matrixRows.reduce(
+    (sum, r) => sum + r.totalCapacityRoomNights,
+    0,
+  );
   const lowOrStoppedCount = matrixRows.filter(
     (r) => r.stopSell.key === "low" || r.stopSell.key === "stopped",
   ).length;
@@ -303,13 +613,14 @@ export function AvailabilitySyncClient({
     setPushingAll(true);
     setBanner(null);
     try {
+      const daysAhead = horizonMode === "custom" ? 30 : Math.max(Number(horizonMode), 14);
       const res = await fetch("/api/ota/auto-sync", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hotelId: selectedHotelId,
-          daysAhead: Math.max(horizonDays, 14),
+          daysAhead,
           includeRates: false,
           pullBookings: false,
         }),
@@ -321,42 +632,90 @@ export function AvailabilitySyncClient({
       }
       setBanner({
         type: "success",
-        text: `Pushed live availability (${Math.max(horizonDays, 14)}d horizon) to ${json.data.syncedCount} active channel(s).`,
+        text: `Pushed live availability (${daysAhead}d horizon) to ${json.data.syncedCount} active channel(s).`,
       });
-      await loadHotelAvailability(selectedHotelId, todayIst, endDateIst);
+      await loadHotelAvailability(selectedHotelId, windowStart, queryEndExclusive);
     } finally {
       setPushingAll(false);
     }
   }
 
-  async function handlePushCategory(categoryId: string, categoryName: string) {
+  async function handleCategoryAction(
+    categoryId: string,
+    categoryName: string,
+    options: { stopSell: boolean; overrideCapRaw?: string },
+  ) {
     if (!selectedHotelId) return;
-    setPushingCategoryId(categoryId);
+    setBusyCategoryId(categoryId);
     setBanner(null);
     try {
-      const res = await fetch("/api/ota-sync", {
+      const rawCap = (
+        options.overrideCapRaw !== undefined ? options.overrideCapRaw : (otaCaps[categoryId] ?? "")
+      ).trim();
+      const parsedCap =
+        !options.stopSell && rawCap !== "" && Number.isFinite(Number(rawCap))
+          ? Math.max(0, Math.floor(Number(rawCap)))
+          : null;
+
+      const res = await fetch("/api/ota/availability-sync", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hotelId: selectedHotelId,
-          categoryId,
-          channelName: "Channex",
+          roomCategoryId: categoryId,
+          startDate: windowStart,
+          endDate: windowEnd,
+          stopSell: options.stopSell,
+          otaCap: parsedCap,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        setBanner({ type: "error", text: json.error?.message ?? "Category push failed." });
+        setBanner({ type: "error", text: json.error?.message ?? "Availability action failed." });
         return;
       }
+
+      const modeLabel = json.data.mode === "live" ? "Channex Live" : "Simulated";
       setBanner({
         type: "success",
-        text: `Pushed authoritative availability for ${categoryName} to Channex.`,
+        text: options.stopSell
+          ? `Stop-Sell activated for ${categoryName} (${formatIstDate(windowStart)} – ${formatIstDate(windowEnd)}) on ${json.data.pushedChannels} channel(s) [${modeLabel}].`
+          : parsedCap !== null
+            ? `Auto-pushed OTA Cap (${parsedCap} room max) for ${categoryName} (${formatIstDate(windowStart)} – ${formatIstDate(windowEnd)}) [${modeLabel}].`
+            : `Auto-pushed full central availability for ${categoryName} (${formatIstDate(windowStart)} – ${formatIstDate(windowEnd)}) [${modeLabel}].`,
       });
-      await loadHotelAvailability(selectedHotelId, todayIst, endDateIst);
+      await loadHotelAvailability(selectedHotelId, windowStart, queryEndExclusive);
+    } catch {
+      setBanner({ type: "error", text: "Network error while pushing availability." });
     } finally {
-      setPushingCategoryId(null);
+      setBusyCategoryId(null);
     }
+  }
+
+  function handleOtaCapChange(
+    categoryId: string,
+    categoryName: string,
+    nextValue: string,
+    mappedConnections: number,
+  ) {
+    setOtaCaps((prev) => ({
+      ...prev,
+      [categoryId]: nextValue,
+    }));
+
+    if (capTimersRef.current[categoryId]) {
+      clearTimeout(capTimersRef.current[categoryId]);
+    }
+    if (mappedConnections === 0) return;
+
+    capTimersRef.current[categoryId] = setTimeout(() => {
+      delete capTimersRef.current[categoryId];
+      void handleCategoryAction(categoryId, categoryName, {
+        stopSell: false,
+        overrideCapRaw: nextValue,
+      });
+    }, 700);
   }
 
   return (
@@ -373,8 +732,8 @@ export function AvailabilitySyncClient({
               Availability Synchronisation
             </h1>
             <p className="mt-1 text-sm text-on-surface-muted">
-              Monitor central room availability, stop-sell thresholds, and push live inventory to
-              Channex ({formatIstDate(todayIst)} IST).
+              Control central room availability, OTA allocation caps, and instant Stop-Sell across
+              connected Channex channels ({formatIstDate(todayIst)} IST).
             </p>
           </div>
 
@@ -398,11 +757,33 @@ export function AvailabilitySyncClient({
 
             <button
               type="button"
+              role="switch"
+              aria-checked={autoPushEnabled}
+              onClick={handleToggleAutoPush}
+              title="Automatically push live availability to Channex every 5 minutes and on every OTA Cap change"
+              className="cursor-pointer inline-flex items-center gap-2 h-10 px-3 rounded-control border border-border bg-surface-card hover:bg-surface-muted transition-colors whitespace-nowrap shrink-0"
+            >
+              <span
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+                  autoPushEnabled ? "bg-primary" : "bg-border"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                    autoPushEnabled ? "translate-x-4.5" : "translate-x-1"
+                  }`}
+                />
+              </span>
+              <span className="text-sm font-medium text-on-surface">Auto-Push (5m)</span>
+            </button>
+
+            <button
+              type="button"
               disabled={pushingAll || activeConnectionIds.size === 0}
               onClick={() => void handlePushAllAvailability()}
-              className="inline-flex h-10 shrink-0 whitespace-nowrap items-center gap-2 rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-10 shrink-0 cursor-pointer whitespace-nowrap items-center gap-2 rounded-control border border-border bg-surface-card px-4 text-sm font-medium text-on-surface hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {pushingAll ? "Pushing..." : "Push All Availability"}
+              {pushingAll ? "Syncing..." : "Sync Now"}
             </button>
           </div>
         </div>
@@ -442,13 +823,24 @@ export function AvailabilitySyncClient({
 
           <div className="min-w-0 rounded-card border border-border bg-surface-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <p className="text-xs font-medium uppercase tracking-wide text-on-surface-muted">
-              Available ({horizonDays === 1 ? "Today IST" : `Next ${horizonDays}d`})
+              Available ({isMultiDay ? `${windowDates.length} Nights` : "Today IST"})
             </p>
             <p className="mt-2 text-2xl font-semibold tabular-nums text-on-surface">
-              {totalAvailable}
+              {isMultiDay ? (
+                <>
+                  {totalAvailableRoomNights}
+                  <span className="ml-1 text-sm font-normal text-on-surface-muted">
+                    / {totalCapacityRoomNights} rm-nights
+                  </span>
+                </>
+              ) : (
+                totalAvailable
+              )}
             </p>
             <p className="mt-1 text-xs text-on-success-container">
-              Central inventory authoritative
+              {isMultiDay
+                ? `${formatIstDate(windowStart)} – ${formatIstDate(windowEnd)}`
+                : "Central inventory authoritative"}
             </p>
           </div>
 
@@ -477,7 +869,7 @@ export function AvailabilitySyncClient({
               }`}
             >
               {lowOrStoppedCount > 0
-                ? "Categories at ≤2 rooms or sold out"
+                ? "Categories stopped or at ≤2 rooms"
                 : "Healthy availability across categories"}
             </p>
           </div>
@@ -486,20 +878,46 @@ export function AvailabilitySyncClient({
         {/* Allocation Matrix Table */}
         <section
           aria-label="Inventory Allocation Matrix"
-          className="overflow-hidden rounded-card border border-border bg-surface-card"
+          className="rounded-card border border-border bg-surface-card"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <div className="flex flex-wrap items-center gap-3">
               <Select
                 aria-label="Filter by Date Horizon"
-                value={String(horizonDays)}
-                onChange={(e) => setHorizonDays(Number(e.target.value))}
+                value={horizonMode}
+                onChange={(e) => setHorizonMode(e.target.value as "1" | "7" | "30" | "custom")}
                 className="text-sm"
               >
                 <option value="1">Today ({formatIstDate(todayIst)})</option>
                 <option value="7">Next 7 Days</option>
                 <option value="30">Next 30 Days</option>
+                <option value="custom">Custom Date Range</option>
               </Select>
+
+              {horizonMode === "custom" ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Start Date"
+                    value={customStartDate}
+                    min={todayIst}
+                    onChange={(e) => {
+                      setCustomStartDate(e.target.value);
+                      if (e.target.value > customEndDate) setCustomEndDate(e.target.value);
+                    }}
+                    className="h-10 rounded-control border border-border bg-surface px-2.5 text-sm text-on-surface"
+                  />
+                  <span className="text-xs text-on-surface-muted">to</span>
+                  <input
+                    type="date"
+                    aria-label="End Date"
+                    value={customEndDate}
+                    min={customStartDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="h-10 rounded-control border border-border bg-surface px-2.5 text-sm text-on-surface"
+                  />
+                </div>
+              ) : null}
 
               <Select
                 aria-label="Filter by Room Category"
@@ -547,75 +965,243 @@ export function AvailabilitySyncClient({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-border bg-surface text-xs uppercase text-on-surface-muted">
+                <thead className="border-b border-border bg-surface text-[11px] uppercase text-on-surface-muted">
                   <tr>
-                    <th className="whitespace-nowrap px-4 py-3">Room Category</th>
-                    <th className="whitespace-nowrap px-4 py-3">Physical Pool</th>
-                    <th className="whitespace-nowrap px-4 py-3">Available</th>
-                    <th className="whitespace-nowrap px-4 py-3">Occupied / Blocked</th>
-                    <th className="whitespace-nowrap px-4 py-3">Mapped Channels</th>
-                    <th className="whitespace-nowrap px-4 py-3">Stop-Sell</th>
-                    <th className="whitespace-nowrap px-4 py-3">Last Synced (IST)</th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right">Action</th>
+                    <th className="whitespace-nowrap px-3 py-3">Room Category</th>
+                    <th className="whitespace-nowrap px-3 py-3">Pool</th>
+                    <th className="whitespace-nowrap px-3 py-3">Avail.</th>
+                    <th className="whitespace-nowrap px-3 py-3">OTA Cap</th>
+                    <th className="whitespace-nowrap px-3 py-3">Mapped</th>
+                    <th className="whitespace-nowrap px-3 py-3">Status</th>
+                    <th className="whitespace-nowrap px-3 py-3">Synced (IST)</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {filteredRows.map((row) => {
-                    const isPushing = pushingCategoryId === row.category.id;
+                    const isBusy = busyCategoryId === row.category.id;
+                    const isExpanded = Boolean(expandedCategoryIds[row.category.id]);
+                    const capValue =
+                      otaCaps[row.category.id] !== undefined
+                        ? otaCaps[row.category.id]
+                        : row.lastCapValue !== null
+                          ? String(row.lastCapValue)
+                          : "";
+
                     return (
-                      <tr key={row.category.id} className="hover:bg-surface/60">
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <p className="font-medium text-on-surface">{row.category.name}</p>
-                          <p className="text-xs text-on-surface-muted">
-                            {row.category.code} • Base {formatInr(row.category.baseRate)}
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-on-surface-muted">
-                          {row.physicalPool}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold tabular-nums text-on-surface">
-                          {row.available}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-on-surface-muted">
-                          {row.occupiedOrReserved} occ / {row.blocked} blk
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-on-surface">
-                          {row.mappedConnections > 0 ? (
-                            <span className="inline-flex rounded-full bg-primary-container px-2.5 py-0.5 text-xs font-medium text-primary">
-                              {row.mappedConnections} active
-                            </span>
-                          ) : (
-                            <Link
-                              href="/dashboard/room-rate-mapping"
-                              className="text-xs font-medium text-amber-700 hover:underline"
-                            >
-                              Not mapped
-                            </Link>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${row.stopSell.className}`}
-                          >
-                            {row.stopSell.label}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-xs text-on-surface-muted">
-                          {row.lastSyncAt ? formatIstDateTime(row.lastSyncAt) : "Never"}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            disabled={isPushing}
-                            onClick={() =>
-                              void handlePushCategory(row.category.id, row.category.name)
+                      <Fragment key={row.category.id}>
+                        <tr className="hover:bg-surface/60">
+                          <td className="px-3 py-3">
+                            <p className="font-medium text-on-surface">{row.category.name}</p>
+                            <p className="text-xs text-on-surface-muted">
+                              {row.category.code} • {formatInr(row.category.baseRate)}
+                            </p>
+                            {isMultiDay ? (
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <div
+                                  className="flex items-center gap-0.5"
+                                  aria-label={`Daily availability strip for ${row.category.name}`}
+                                >
+                                  {row.daily.map((d) => {
+                                    const reservedTotal =
+                                      d.occupied + d.unassignedOta + d.blocked + d.cleaning;
+                                    const barColor =
+                                      d.available <= 0
+                                        ? "bg-rose-500"
+                                        : d.available < row.physicalPool
+                                          ? "bg-amber-400"
+                                          : "bg-emerald-500";
+                                    return (
+                                      <span
+                                        key={d.date}
+                                        title={`${formatShortDayIst(d.date)}: ${d.available}/${row.physicalPool} free${reservedTotal > 0 ? ` · ${reservedTotal} reserved/held` : ""}`}
+                                        className={`inline-block h-2.5 rounded-[2px] ${
+                                          row.daily.length > 14 ? "w-1" : "w-2"
+                                        } ${barColor}`}
+                                      />
+                                    );
+                                  })}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedCategoryIds((prev) => ({
+                                      ...prev,
+                                      [row.category.id]: !prev[row.category.id],
+                                    }))
+                                  }
+                                  className="cursor-pointer text-[11px] font-medium text-primary hover:underline"
+                                >
+                                  {isExpanded ? "Hide dates ▲" : "Dates ▾"}
+                                </button>
+                              </div>
+                            ) : null}
+                          </td>
+                          <td
+                            className="whitespace-nowrap px-3 py-3 tabular-nums text-on-surface-muted"
+                            title={
+                              isMultiDay
+                                ? `${row.physicalPool} physical rooms · ${row.totalCapacityRoomNights} total room-nights across ${row.totalNights} days`
+                                : `${row.occupiedOrReserved} occupied/reserved · ${row.blocked} blocked/maintenance${row.cleaning > 0 ? ` · ${row.cleaning} cleaning` : ""}${row.unassignedOtaHolds > 0 ? ` · ${row.unassignedOtaHolds} unassigned OTA hold(s)` : ""}`
                             }
-                            className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-50"
                           >
-                            {isPushing ? "Pushing..." : "Push Now"}
-                          </button>
-                        </td>
-                      </tr>
+                            <span className="font-medium text-on-surface">{row.physicalPool}</span>
+                            {isMultiDay ? (
+                              <span className="ml-1 text-[11px]">
+                                ({row.openNights}/{row.totalNights}d free)
+                              </span>
+                            ) : (
+                              <span className="ml-1 text-[11px]">
+                                ({row.occupiedOrReserved}o/{row.blocked}b
+                                {row.cleaning > 0 ? `/${row.cleaning}c` : ""}
+                                {row.unassignedOtaHolds > 0 ? `/${row.unassignedOtaHolds}u` : ""})
+                              </span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 tabular-nums text-on-surface">
+                            {isMultiDay ? (
+                              <div>
+                                <span className="font-semibold">
+                                  {row.minDailyAvailable === row.maxDailyAvailable
+                                    ? row.maxDailyAvailable
+                                    : `${row.minDailyAvailable}–${row.maxDailyAvailable}`}
+                                </span>
+                                <span className="ml-0.5 text-[11px] text-on-surface-muted">/night</span>
+                                <p className="text-[11px] text-on-surface-muted">
+                                  {row.totalAvailableRoomNights}/{row.totalCapacityRoomNights} rn
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="font-semibold">{row.available}</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3">
+                            <input
+                              type="number"
+                              min={0}
+                              max={row.physicalPool}
+                              aria-label={`OTA cap for ${row.category.name}`}
+                              title="Changes auto-push to Channex immediately"
+                              value={capValue}
+                              placeholder={String(row.available)}
+                              onChange={(e) =>
+                                handleOtaCapChange(
+                                  row.category.id,
+                                  row.category.name,
+                                  e.target.value,
+                                  row.mappedConnections,
+                                )
+                              }
+                              className="h-8 w-16 rounded-control border border-border bg-surface px-2 text-xs tabular-nums text-on-surface placeholder:text-on-surface-muted"
+                            />
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-on-surface">
+                            {row.mappedConnections > 0 ? (
+                              <span className="inline-flex rounded-full bg-primary-container px-2 py-0.5 text-xs font-medium text-primary">
+                                {row.mappedConnections} active
+                              </span>
+                            ) : (
+                              <Link
+                                href="/dashboard/room-rate-mapping"
+                                className="text-xs font-medium text-amber-700 hover:underline"
+                              >
+                                Not mapped
+                              </Link>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${row.stopSell.className}`}
+                            >
+                              {row.stopSell.label}
+                            </span>
+                          </td>
+                          <td
+                            title={row.lastSyncAt ? formatIstDateTime(row.lastSyncAt) : "Never"}
+                            className="whitespace-nowrap px-3 py-3 text-xs tabular-nums text-on-surface-muted"
+                          >
+                            {formatCompactIstTime(row.lastSyncAt)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              {isBusy ? (
+                                <span className="text-[11px] font-medium text-primary">
+                                  Auto-syncing...
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                disabled={isBusy || row.mappedConnections === 0}
+                                onClick={() =>
+                                  void handleCategoryAction(row.category.id, row.category.name, {
+                                    stopSell: !row.manualStopSell,
+                                  })
+                                }
+                                className={`h-8 cursor-pointer rounded-control px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                  row.manualStopSell
+                                    ? "bg-success-container text-on-success-container hover:opacity-90"
+                                    : "border border-rose-200 text-rose-700 hover:bg-rose-50"
+                                }`}
+                              >
+                                {row.manualStopSell ? "Re-Open" : "Stop-Sell"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                        {isMultiDay && isExpanded ? (
+                          <tr className="bg-surface/40">
+                            <td colSpan={8} className="px-4 py-3">
+                              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-muted">
+                                <span className="font-medium text-on-surface">
+                                  Day-by-Day Schedule — {row.category.name} ({row.totalNights} nights)
+                                </span>
+                                <div className="flex items-center gap-3">
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                    Free
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                                    Partial
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                                    Sold Out / Reserved
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-10">
+                                {row.daily.map((d) => {
+                                  const reservedCount = d.occupied + d.unassignedOta;
+                                  const blockedCount = d.blocked + d.cleaning;
+                                  const tone =
+                                    d.available <= 0
+                                      ? "border-rose-200 bg-rose-50 text-rose-800"
+                                      : d.available < row.physicalPool
+                                        ? "border-amber-200 bg-amber-50 text-amber-900"
+                                        : "border-emerald-200 bg-emerald-50 text-emerald-900";
+                                  return (
+                                    <div
+                                      key={d.date}
+                                      title={`${formatIstDate(d.date)} · ${d.available} free · ${reservedCount} reserved · ${blockedCount} blocked/cleaning`}
+                                      className={`rounded-control border px-2 py-1.5 text-[11px] tabular-nums ${tone}`}
+                                    >
+                                      <p className="font-semibold">{formatShortDayIst(d.date)}</p>
+                                      <p className="mt-0.5 text-[10px]">
+                                        {d.available <= 0
+                                          ? reservedCount > 0
+                                            ? `Reserved (${reservedCount})`
+                                            : "Blocked"
+                                          : `${d.available}/${row.physicalPool} free`}
+                                      </p>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
                     );
                   })}
                 </tbody>

@@ -69,21 +69,11 @@ export function ChannelConnectionsClient({
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
     null,
   );
-
-  // Auto-Sync State (persisted in localStorage)
   const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
-    const saved = window.localStorage.getItem("vconvention_ota_autosync_enabled");
+    const saved = window.localStorage.getItem("vconvention_ota_autosync_5m");
     return saved === null ? true : saved === "true";
   });
-  const [autoSyncIntervalSec, setAutoSyncIntervalSec] = useState<number>(() => {
-    if (typeof window === "undefined") return 300;
-    const saved = Number(window.localStorage.getItem("vconvention_ota_autosync_interval"));
-    return saved === 120 || saved === 300 || saved === 900 ? saved : 300;
-  });
-  const [secondsUntilNextSync, setSecondsUntilNextSync] = useState<number>(300);
-  const [autoSyncRunning, setAutoSyncRunning] = useState(false);
-  const [lastAutoSyncSummary, setLastAutoSyncSummary] = useState<string | null>(null);
   const autoSyncBusyRef = useRef(false);
 
   // Connect / Configure Modal State
@@ -108,6 +98,8 @@ export function ChannelConnectionsClient({
   const [loadingChannexProps, setLoadingChannexProps] = useState(false);
   const [creatingChannexProp, setCreatingChannexProp] = useState(false);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const hotelNameById = new Map(hotels.map((h) => [h.id, h.name]));
@@ -133,16 +125,16 @@ export function ChannelConnectionsClient({
     }
   }, []);
 
-  const runAutoSyncNow = useCallback(
-    async (silent = false) => {
-      if (autoSyncBusyRef.current) return;
-      const enabledCount = overview.connections.filter(
-        (c) => c.isSyncEnabled && c.status !== "disabled",
-      ).length;
-      if (enabledCount === 0) return;
+  const hasEnabledChannels = overview.connections.some(
+    (c) => c.isSyncEnabled && c.status !== "disabled",
+  );
 
+  useEffect(() => {
+    if (!autoSyncEnabled || !hasEnabledChannels) return;
+
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || autoSyncBusyRef.current) return;
       autoSyncBusyRef.current = true;
-      setAutoSyncRunning(true);
       try {
         const res = await fetch("/api/ota/auto-sync", {
           method: "POST",
@@ -155,75 +147,24 @@ export function ChannelConnectionsClient({
             pullBookings: true,
           }),
         });
-        const json = await res.json();
-        if (res.ok && json.ok) {
-          const d = json.data as {
-            syncedCount: number;
-            failedCount: number;
-            bookingsIngested: number;
-          };
-          const summaryText = `Synced ${d.syncedCount} channel${d.syncedCount === 1 ? "" : "s"}${
-            d.bookingsIngested > 0 ? ` • ${d.bookingsIngested} new OTA booking(s)` : ""
-          }${d.failedCount > 0 ? ` • ${d.failedCount} warning(s)` : ""}`;
-          setLastAutoSyncSummary(summaryText);
-          if (!silent) {
-            setFeedback({ type: d.failedCount > 0 ? "error" : "success", text: `Auto-sync: ${summaryText}.` });
-          }
+        if (res.ok) {
           await refreshOverview(selectedHotelId);
-        } else if (!silent) {
-          setFeedback({
-            type: "error",
-            text: json?.error?.message ?? "Auto-sync cycle failed.",
-          });
         }
       } catch {
-        if (!silent) {
-          setFeedback({ type: "error", text: "Network error during auto-sync." });
-        }
+        // Silent background retry on next cycle
       } finally {
         autoSyncBusyRef.current = false;
-        setAutoSyncRunning(false);
-        setSecondsUntilNextSync(autoSyncIntervalSec);
       }
-    },
-    [overview.connections, selectedHotelId, autoSyncIntervalSec, refreshOverview],
-  );
+    }, 5 * 60 * 1000);
 
-  useEffect(() => {
-    if (!autoSyncEnabled) return;
-    const enabledChannelsCount = overview.connections.filter(
-      (c) => c.isSyncEnabled && c.status !== "disabled",
-    ).length;
-    if (enabledChannelsCount === 0) return;
-
-    const tick = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      setSecondsUntilNextSync((prev) => {
-        if (prev <= 1) {
-          void runAutoSyncNow(true);
-          return autoSyncIntervalSec;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(tick);
-  }, [autoSyncEnabled, autoSyncIntervalSec, overview.connections, runAutoSyncNow]);
+    return () => window.clearInterval(timer);
+  }, [autoSyncEnabled, hasEnabledChannels, selectedHotelId, refreshOverview]);
 
   function handleToggleAutoSync() {
     const next = !autoSyncEnabled;
     setAutoSyncEnabled(next);
-    setSecondsUntilNextSync(autoSyncIntervalSec);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("vconvention_ota_autosync_enabled", String(next));
-    }
-  }
-
-  function handleAutoSyncIntervalChange(nextSec: number) {
-    setAutoSyncIntervalSec(nextSec);
-    setSecondsUntilNextSync(nextSec);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("vconvention_ota_autosync_interval", String(nextSec));
+      window.localStorage.setItem("vconvention_ota_autosync_5m", String(next));
     }
   }
 
@@ -249,6 +190,8 @@ export function ChannelConnectionsClient({
     setFormCommission(String(first.defaultCommission));
     setFormIsSyncEnabled(true);
     setModalNotice(null);
+    setModalError(null);
+    setConfirmDelete(false);
     setShowAdvanced(false);
     setModalOpen(true);
   }
@@ -264,6 +207,8 @@ export function ChannelConnectionsClient({
     setFormCommission(String(conn.commissionPercent));
     setFormIsSyncEnabled(conn.isSyncEnabled);
     setModalNotice(null);
+    setModalError(null);
+    setConfirmDelete(false);
     setShowAdvanced(true);
     setModalOpen(true);
   }
@@ -336,8 +281,18 @@ export function ChannelConnectionsClient({
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     const targetHotelId = editingConnection ? editingConnection.hotelId : formHotelId;
-    if (!targetHotelId) return;
+    if (!targetHotelId) {
+      setModalError("Please select a hotel property.");
+      return;
+    }
+    const parsedCommission = formCommission.trim() === "" ? NaN : Number(formCommission);
+    if (!Number.isFinite(parsedCommission) || parsedCommission < 0 || parsedCommission > 100) {
+      setModalError("OTA Commission must be a valid percentage between 0% and 100%.");
+      return;
+    }
+
     setSavingForm(true);
+    setModalError(null);
     setFeedback(null);
 
     try {
@@ -351,7 +306,7 @@ export function ChannelConnectionsClient({
             externalPropertyId: formExternalPropertyId,
             channexPropertyId: formChannexPropertyId || null,
             ...(formApiKey.trim() ? { apiKey: formApiKey.trim() } : {}),
-            commissionPercent: Number(formCommission),
+            commissionPercent: parsedCommission,
             isSyncEnabled: formIsSyncEnabled,
           }),
         });
@@ -370,7 +325,7 @@ export function ChannelConnectionsClient({
             hotelId: targetHotelId,
             channelCode: formChannelCode,
             channelName: formChannelName,
-            commissionPercent: Number(formCommission),
+            commissionPercent: parsedCommission,
           }),
         });
         const json = await res.json();
@@ -395,7 +350,7 @@ export function ChannelConnectionsClient({
             externalPropertyId: formExternalPropertyId,
             channexPropertyId: formChannexPropertyId || null,
             apiKey: formApiKey.trim() || null,
-            commissionPercent: Number(formCommission),
+            commissionPercent: parsedCommission,
             isSyncEnabled: formIsSyncEnabled,
           }),
         });
@@ -414,10 +369,9 @@ export function ChannelConnectionsClient({
       setModalOpen(false);
       await refreshOverview(selectedHotelId);
     } catch (error) {
-      setFeedback({
-        type: "error",
-        text: error instanceof Error ? error.message : "Could not save channel connection.",
-      });
+      setModalError(
+        error instanceof Error ? error.message : "Could not save channel connection.",
+      );
     } finally {
       setSavingForm(false);
     }
@@ -425,6 +379,7 @@ export function ChannelConnectionsClient({
 
   async function handleDeleteConnection(conn: ChannelConnectionDTO) {
     setSavingForm(true);
+    setModalError(null);
     setFeedback(null);
     try {
       const res = await fetch(`/api/ota/connections/${conn.id}`, {
@@ -436,13 +391,13 @@ export function ChannelConnectionsClient({
         throw new Error(json?.error?.message ?? "Failed to delete channel connection.");
       }
       setModalOpen(false);
+      setConfirmDelete(false);
       setFeedback({ type: "success", text: `${conn.channelName} connection removed.` });
       await refreshOverview(selectedHotelId);
     } catch (error) {
-      setFeedback({
-        type: "error",
-        text: error instanceof Error ? error.message : "Could not delete channel connection.",
-      });
+      setModalError(
+        error instanceof Error ? error.message : "Could not delete channel connection.",
+      );
     } finally {
       setSavingForm(false);
     }
@@ -547,23 +502,40 @@ export function ChannelConnectionsClient({
           : [selectedHotelId];
 
       let totalSynced = 0;
+      const failedHotels: string[] = [];
       for (const hid of targetHotelIds) {
-        const res = await fetch("/api/ota/connections/sync-all", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ hotelId: hid, daysAhead: 30, includeRates: true }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json?.error?.message ?? "Global sync failed.");
+        try {
+          const res = await fetch("/api/ota/connections/sync-all", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ hotelId: hid, daysAhead: 30, includeRates: true }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json.ok) {
+            failedHotels.push(
+              `${hotelNameById.get(hid) ?? "Hotel"}: ${json?.error?.message ?? "Sync failed"}`,
+            );
+          } else {
+            totalSynced += json.data?.syncedCount ?? 0;
+          }
+        } catch {
+          failedHotels.push(`${hotelNameById.get(hid) ?? "Hotel"}: Network error`);
         }
-        totalSynced += json.data?.syncedCount ?? 0;
       }
-      setFeedback({
-        type: "success",
-        text: `Synced ${totalSynced} active channel(s) via Channex.`,
-      });
+      if (failedHotels.length > 0 && totalSynced === 0) {
+        setFeedback({ type: "error", text: `Global sync failed — ${failedHotels.join("; ")}` });
+      } else if (failedHotels.length > 0) {
+        setFeedback({
+          type: "error",
+          text: `Synced ${totalSynced} channel(s), with errors: ${failedHotels.join("; ")}`,
+        });
+      } else {
+        setFeedback({
+          type: "success",
+          text: `Synced ${totalSynced} active channel(s) via Channex.`,
+        });
+      }
       await refreshOverview(selectedHotelId);
     } catch (error) {
       setFeedback({
@@ -578,9 +550,9 @@ export function ChannelConnectionsClient({
   const { summary, connections } = overview;
 
   return (
-    <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+    <main className="min-w-0 flex-1 p-gutter-xl flex flex-col gap-gutter-xl overflow-x-clip">
       {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-lg">
         <div className="min-w-0 flex flex-col gap-gutter-xs">
           <h1 className="font-title text-page-title text-on-surface">Channel Connections</h1>
           <p className="font-body text-body-md text-on-surface-muted">
@@ -589,13 +561,13 @@ export function ChannelConnectionsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap lg:flex-nowrap shrink-0 items-center gap-gutter-sm">
+        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
           <Select
             aria-label="Select Hotel"
             value={selectedHotelId}
             disabled={loadingHotel || hotels.length === 0}
             onChange={(e) => handleHotelChange(e.target.value)}
-            className="w-44 max-w-[180px] truncate"
+            className="w-40 max-w-[165px] truncate"
           >
             {hotels.length > 1 ? <option value="all">All Hotels</option> : null}
             {hotels.map((hotel) => (
@@ -604,6 +576,29 @@ export function ChannelConnectionsClient({
               </option>
             ))}
           </Select>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoSyncEnabled}
+            onClick={handleToggleAutoSync}
+            title="Automatically sync availability, rates, and bookings every 5 minutes"
+            className="cursor-pointer inline-flex items-center gap-2 h-10 px-3 rounded-control border border-border bg-surface-card hover:bg-surface-muted transition-colors duration-state-change whitespace-nowrap shrink-0"
+          >
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+                autoSyncEnabled ? "bg-primary" : "bg-border"
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                  autoSyncEnabled ? "translate-x-4.5" : "translate-x-1"
+                }`}
+              />
+            </span>
+            <span className="font-label text-label-md text-on-surface">Auto-Sync (5m)</span>
+          </button>
+
           <button
             type="button"
             disabled={syncingAll || connections.length === 0}
@@ -676,12 +671,12 @@ export function ChannelConnectionsClient({
         aria-label="Channel Connection Metrics"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch"
       >
-        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 transition-colors flex flex-col justify-between gap-3">
+        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 hover:shadow-xs transition-all flex flex-col justify-between gap-3">
           <header className="flex items-center justify-between gap-2">
-            <h2 className="font-label text-xs font-medium uppercase tracking-wide text-on-surface-muted truncate">
+            <h2 className="text-[13px] font-medium text-on-surface-muted truncate">
               Connected Channels
             </h2>
-            <span className="inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-control bg-primary-container text-primary">
+            <span className="inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg bg-primary-container text-primary ring-1 ring-inset ring-black/5">
               <svg
                 className="w-4 h-4"
                 viewBox="0 0 24 24"
@@ -698,29 +693,31 @@ export function ChannelConnectionsClient({
               </svg>
             </span>
           </header>
-          <div className="flex flex-col gap-1">
-            <div className="flex items-baseline gap-2">
-              <p className="font-kpi text-2xl font-semibold tracking-tight text-on-surface tabular-nums">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-baseline gap-1.5">
+              <p className="font-kpi text-[26px] leading-none font-semibold tracking-tight text-on-surface tabular-nums">
                 {summary.activeCount}
               </p>
-              <span className="text-sm font-medium text-on-surface-muted">
+              <span className="text-xs font-medium text-on-surface-muted tabular-nums">
                 / {summary.totalCount} active
               </span>
             </div>
-            <p className="flex items-center gap-1.5 font-supporting text-xs text-on-success-container truncate">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
-              <span className="truncate">Channex REST API connected</span>
-            </p>
+            <div className="pt-2 border-t border-border/60">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-on-success-container truncate">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
+                <span className="truncate">Channex REST API live</span>
+              </p>
+            </div>
           </div>
         </article>
 
-        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 transition-colors flex flex-col justify-between gap-3">
+        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 hover:shadow-xs transition-all flex flex-col justify-between gap-3">
           <header className="flex items-center justify-between gap-2">
-            <h2 className="font-label text-xs font-medium uppercase tracking-wide text-on-surface-muted truncate">
+            <h2 className="text-[13px] font-medium text-on-surface-muted truncate">
               Sync Success Rate
             </h2>
             <span
-              className={`inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-control ${
+              className={`inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg ring-1 ring-inset ring-black/5 ${
                 summary.syncSuccessRate >= 95
                   ? "bg-success-container text-on-success-container"
                   : "bg-warning-container text-on-warning-container"
@@ -741,23 +738,35 @@ export function ChannelConnectionsClient({
               </svg>
             </span>
           </header>
-          <div className="flex flex-col gap-1">
-            <p className="font-kpi text-2xl font-semibold tracking-tight text-on-surface tabular-nums">
-              {summary.syncSuccessRate.toFixed(1)}%
-            </p>
-            <p className="font-supporting text-xs text-on-surface-muted truncate">
-              {summary.updatesToday.toLocaleString()} update{summary.updatesToday === 1 ? "" : "s"}{" "}
-              pushed today
-            </p>
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
+              <p className="font-kpi text-[26px] leading-none font-semibold tracking-tight text-on-surface tabular-nums">
+                {summary.syncSuccessRate.toFixed(1)}%
+              </p>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    summary.syncSuccessRate >= 95 ? "bg-success" : "bg-warning"
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, summary.syncSuccessRate))}%` }}
+                />
+              </div>
+            </div>
+            <div className="pt-2 border-t border-border/60">
+              <p className="text-xs text-on-surface-muted tabular-nums truncate">
+                {summary.updatesToday.toLocaleString()} update{summary.updatesToday === 1 ? "" : "s"}{" "}
+                pushed today
+              </p>
+            </div>
           </div>
         </article>
 
-        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 transition-colors flex flex-col justify-between gap-3">
+        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 hover:shadow-xs transition-all flex flex-col justify-between gap-3">
           <header className="flex items-center justify-between gap-2">
-            <h2 className="font-label text-xs font-medium uppercase tracking-wide text-on-surface-muted truncate">
+            <h2 className="text-[13px] font-medium text-on-surface-muted truncate">
               Last Global Sync
             </h2>
-            <span className="inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-control bg-info-container text-on-info-container">
+            <span className="inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg bg-info-container text-on-info-container ring-1 ring-inset ring-black/5">
               <svg
                 className="w-4 h-4"
                 viewBox="0 0 24 24"
@@ -773,30 +782,30 @@ export function ChannelConnectionsClient({
               </svg>
             </span>
           </header>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2">
             <p
               title={formatIstDateTime(summary.lastGlobalSyncAt)}
-              className="font-kpi text-2xl font-semibold tracking-tight text-on-surface tabular-nums"
+              className="font-kpi text-[26px] leading-none font-semibold tracking-tight text-on-surface tabular-nums"
             >
               {formatCompactRelativeTime(summary.lastGlobalSyncAt)}
             </p>
-            <p className="font-supporting text-xs text-on-surface-muted truncate">
-              {summary.lastGlobalSyncAt
-                ? formatIstDateTime(summary.lastGlobalSyncAt)
-                : autoSyncEnabled
-                  ? "Auto-sync & webhook active"
-                  : "Real-time webhook active"}
-            </p>
+            <div className="pt-2 border-t border-border/60">
+              <p className="text-xs text-on-surface-muted tabular-nums truncate">
+                {summary.lastGlobalSyncAt
+                  ? formatIstDateTime(summary.lastGlobalSyncAt)
+                  : "Auto-sync & webhook active"}
+              </p>
+            </div>
           </div>
         </article>
 
-        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 transition-colors flex flex-col justify-between gap-3">
+        <article className="min-w-0 h-full bg-surface-card border border-border rounded-card p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 hover:shadow-xs transition-all flex flex-col justify-between gap-3">
           <header className="flex items-center justify-between gap-2">
-            <h2 className="font-label text-xs font-medium uppercase tracking-wide text-on-surface-muted truncate">
+            <h2 className="text-[13px] font-medium text-on-surface-muted truncate">
               API Alerts
             </h2>
             <span
-              className={`inline-flex items-center justify-center w-8 h-8 shrink-0 rounded-control ${
+              className={`inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg ring-1 ring-inset ring-black/5 ${
                 summary.alertsCount > 0
                   ? "bg-warning-container text-on-warning-container"
                   : "bg-success-container text-on-success-container"
@@ -834,101 +843,28 @@ export function ChannelConnectionsClient({
               )}
             </span>
           </header>
-          <div className="flex flex-col gap-1">
-            <p className="font-kpi text-2xl font-semibold tracking-tight text-on-surface tabular-nums">
+          <div className="flex flex-col gap-2">
+            <p className="font-kpi text-[26px] leading-none font-semibold tracking-tight text-on-surface tabular-nums">
               {summary.alertsCount}
             </p>
-            <p
-              className={`flex items-center gap-1.5 font-supporting text-xs truncate ${
-                summary.alertsCount > 0 ? "text-on-warning-container" : "text-on-success-container"
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  summary.alertsCount > 0 ? "bg-warning" : "bg-success"
-                }`}
-              />
-              <span className="truncate">
-                {summary.firstAlertMessage ?? "All channels healthy"}
-              </span>
-            </p>
-          </div>
-        </article>
-      </section>
-
-      {/* Auto-Sync Control Bar */}
-      <section
-        aria-label="Automatic Channel Synchronisation"
-        className="bg-surface-card border border-border rounded-card px-gutter-xl py-gutter-lg flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-md"
-      >
-        <div className="flex items-start sm:items-center gap-gutter-md">
-          <span
-            className={`mt-1 sm:mt-0 inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-              autoSyncRunning
-                ? "bg-primary animate-pulse"
-                : autoSyncEnabled && summary.activeCount > 0
-                  ? "bg-success"
-                  : "bg-on-surface-muted/40"
-            }`}
-          />
-          <div>
-            <p className="font-label text-label-md text-on-surface">
-              Two-Way Auto-Sync{" "}
-              <span
-                className={`ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                  autoSyncEnabled
-                    ? "bg-success-container text-on-success-container"
-                    : "bg-surface-muted text-on-surface-muted"
+            <div className="pt-2 border-t border-border/60">
+              <p
+                className={`flex items-center gap-1.5 text-xs font-medium truncate ${
+                  summary.alertsCount > 0 ? "text-on-warning-container" : "text-on-success-container"
                 }`}
               >
-                {autoSyncRunning ? "Syncing..." : autoSyncEnabled ? "Active" : "Paused"}
-              </span>
-            </p>
-            <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-              {autoSyncRunning
-                ? "Pushing availability & rates and pulling new Channex bookings..."
-                : autoSyncEnabled && summary.activeCount > 0
-                  ? `Auto-syncs on room/rate changes & every ${Math.round(autoSyncIntervalSec / 60)}m (next in ${Math.floor(secondsUntilNextSync / 60)}m ${String(secondsUntilNextSync % 60).padStart(2, "0")}s)${lastAutoSyncSummary ? ` • Last: ${lastAutoSyncSummary}` : ""}`
-                  : summary.activeCount === 0
-                    ? "Enable at least one channel connection to run automatic two-way sync."
-                    : "Periodic auto-sync is paused. Room & rate changes still push automatically for enabled channels."}
-            </p>
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    summary.alertsCount > 0 ? "bg-warning" : "bg-success"
+                  }`}
+                />
+                <span className="truncate">
+                  {summary.firstAlertMessage ?? "All channels healthy"}
+                </span>
+              </p>
+            </div>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
-          <Select
-            aria-label="Auto-Sync Interval"
-            value={autoSyncIntervalSec}
-            onChange={(e) => handleAutoSyncIntervalChange(Number(e.target.value))}
-            className="h-9 bg-surface text-supporting-sm"
-          >
-            <option value={120}>Every 2 min</option>
-            <option value={300}>Every 5 min</option>
-            <option value={900}>Every 15 min</option>
-          </Select>
-
-          <button
-            type="button"
-            onClick={handleToggleAutoSync}
-            className={`h-9 px-gutter-md rounded-control border font-label text-supporting-sm transition-colors ${
-              autoSyncEnabled
-                ? "border-border bg-surface-card text-on-surface hover:bg-surface-muted"
-                : "border-primary bg-primary text-on-primary hover:bg-primary-hover"
-            }`}
-          >
-            {autoSyncEnabled ? "Pause Auto-Sync" : "Enable Auto-Sync"}
-          </button>
-
-          <button
-            type="button"
-            disabled={autoSyncRunning || summary.activeCount === 0}
-            onClick={() => void runAutoSyncNow(false)}
-            className="h-9 px-gutter-md rounded-control bg-primary-container text-primary hover:bg-primary hover:text-on-primary font-label text-supporting-sm transition-colors disabled:opacity-50"
-          >
-            {autoSyncRunning ? "Syncing..." : "Run Now"}
-          </button>
-        </div>
+        </article>
       </section>
 
       {/* Connected OTA Channels Grid */}
@@ -952,7 +888,7 @@ export function ChannelConnectionsClient({
       ) : (
         <section
           aria-label="OTA Channel Cards"
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg items-stretch"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch"
         >
           {connections.map((conn) => {
             const catalog = findCatalogChannel(conn.channelCode);
@@ -966,92 +902,99 @@ export function ChannelConnectionsClient({
                 conn.mappedCategoriesCount < conn.totalCategoriesCount);
             const isDisabled = !conn.isSyncEnabled || conn.status === "disabled";
             const isBusy = busyId === conn.id;
+            const hotelLabel = hotelNameById.get(conn.hotelId);
 
             return (
               <article
                 key={conn.id}
-                className="h-full bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col justify-between gap-gutter-lg"
+                className="min-w-0 h-full bg-surface-card border border-border rounded-card p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-primary/30 transition-colors flex flex-col justify-between gap-4"
               >
-                <div className="flex flex-col gap-gutter-md">
-                  <header className="flex items-start justify-between gap-gutter-sm">
-                    <div className="flex items-center gap-gutter-md">
+                <div className="flex flex-col gap-4">
+                  <header className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 flex items-start gap-3">
                       <span
-                        className={`inline-flex items-center justify-center w-10 h-10 rounded-control font-section text-card-title ${badgeToneClasses(badgeTone)}`}
+                        className={`inline-flex shrink-0 items-center justify-center w-10 h-10 rounded-control font-semibold text-sm ${badgeToneClasses(badgeTone)}`}
                       >
                         {badgeText}
                       </span>
-                      <div>
-                        <h3 className="font-body text-card-title text-on-surface">
+                      <div className="min-w-0 flex-1">
+                        <h3
+                          title={conn.channelName}
+                          className="font-semibold text-[15px] leading-snug text-on-surface truncate"
+                        >
                           {conn.channelName}
                         </h3>
-                        <p className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
+                        <p
+                          title={`${idLabel}: ${conn.externalPropertyId}`}
+                          className="mt-0.5 font-mono text-xs text-on-surface-muted truncate"
+                        >
                           {idLabel}: {conn.externalPropertyId}
                         </p>
-                        {selectedHotelId === "all" && hotelNameById.get(conn.hotelId) ? (
-                          <p className="font-supporting text-supporting-sm text-primary">
-                            {hotelNameById.get(conn.hotelId)}
-                          </p>
+                        {selectedHotelId === "all" && hotelLabel ? (
+                          <span
+                            title={hotelLabel}
+                            className="mt-1.5 inline-flex max-w-full items-center rounded-md bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-on-surface-muted truncate"
+                          >
+                            {hotelLabel}
+                          </span>
                         ) : null}
                       </div>
                     </div>
 
                     {isDisabled ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm">
+                      <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted text-xs font-medium">
                         <span className="w-1.5 h-1.5 rounded-full bg-on-surface-muted" aria-hidden="true" />
                         <span>Disabled</span>
                       </span>
                     ) : hasMappingWarning ? (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm">
+                      <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container text-xs font-medium">
                         <span className="w-1.5 h-1.5 rounded-full bg-warning" aria-hidden="true" />
                         <span>Sync Warning</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm">
+                      <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container text-xs font-medium">
                         <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
                         <span>Connected</span>
                       </span>
                     )}
                   </header>
 
-                  <div className="border-t border-border pt-gutter-md flex flex-col gap-gutter-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                        Rooms Mapped
-                      </span>
-                      <span
-                        className={`font-label text-label-md tabular-nums ${
+                  <dl className="rounded-control border border-border/70 bg-surface/70 px-3.5 py-2.5 flex flex-col gap-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-on-surface-muted">Rooms Mapped</dt>
+                      <dd
+                        className={`font-semibold tabular-nums ${
                           hasMappingWarning ? "text-on-warning-container" : "text-on-surface"
                         }`}
                       >
                         {conn.mappedCategoriesCount} / {conn.totalCategoriesCount} Room Types
-                      </span>
+                      </dd>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                        Commission
-                      </span>
-                      <span className="font-label text-label-md text-on-surface tabular-nums">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-on-surface-muted">Commission</dt>
+                      <dd className="font-semibold text-on-surface tabular-nums">
                         {conn.commissionPercent.toFixed(1)}%
-                      </span>
+                      </dd>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                        Last Sync
-                      </span>
-                      <span className="font-supporting text-supporting-sm text-on-surface tabular-nums">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-on-surface-muted">Last Sync</dt>
+                      <dd
+                        title={formatIstDateTime(conn.lastSyncedAt)}
+                        className="font-medium text-on-surface tabular-nums"
+                      >
                         {formatRelativeTime(conn.lastSyncedAt)}
-                      </span>
+                      </dd>
                     </div>
-                  </div>
+                  </dl>
                 </div>
 
-                <footer className="flex items-center gap-gutter-sm pt-gutter-sm border-t border-border">
+                <footer className="flex items-center gap-2 pt-3 border-t border-border">
                   {hasMappingWarning && !isDisabled ? (
                     <>
                       <button
                         type="button"
                         onClick={() => openEditModal(conn)}
-                        className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md transition-colors duration-state-change"
+                        className="cursor-pointer h-9 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted text-xs font-medium whitespace-nowrap transition-colors duration-state-change"
                       >
                         Configure
                       </button>
@@ -1059,13 +1002,13 @@ export function ChannelConnectionsClient({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleAutoFixAndSync(conn)}
-                        className="flex-1 h-9 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md transition-colors duration-state-change disabled:opacity-50"
+                        className="cursor-pointer flex-1 h-9 px-3 rounded-control bg-primary text-on-primary hover:bg-primary-hover text-xs font-medium whitespace-nowrap transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {isBusy ? "Fixing & Syncing..." : "Auto-Fix & Sync"}
+                        {isBusy ? "Fixing..." : "Auto-Fix & Sync"}
                       </button>
                       <Link
                         href={`/dashboard/room-rate-mapping?channelConnectionId=${conn.id}`}
-                        className="inline-flex items-center justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md transition-colors duration-state-change"
+                        className="inline-flex items-center justify-center h-9 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted text-xs font-medium whitespace-nowrap transition-colors duration-state-change"
                       >
                         Mappings
                       </Link>
@@ -1075,7 +1018,7 @@ export function ChannelConnectionsClient({
                       <button
                         type="button"
                         onClick={() => openEditModal(conn)}
-                        className="flex-1 inline-flex items-center justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md transition-colors duration-state-change"
+                        className="cursor-pointer flex-1 inline-flex items-center justify-center h-9 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted text-xs font-medium whitespace-nowrap transition-colors duration-state-change"
                       >
                         Configure
                       </button>
@@ -1083,7 +1026,7 @@ export function ChannelConnectionsClient({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleToggleDisable(conn)}
-                        className={`h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md transition-colors duration-state-change disabled:opacity-50 ${
+                        className={`cursor-pointer h-9 px-3 rounded-control border border-border bg-surface-card text-xs font-medium whitespace-nowrap transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
                           isDisabled
                             ? "text-on-success-container hover:bg-success-container"
                             : "text-on-error-container hover:bg-error-container"
@@ -1095,7 +1038,7 @@ export function ChannelConnectionsClient({
                         type="button"
                         disabled={isBusy || isDisabled}
                         onClick={() => handleSyncChannel(conn)}
-                        className="flex-1 h-9 px-gutter-md rounded-control bg-primary-container text-primary hover:bg-primary hover:text-on-primary font-label text-label-md transition-colors duration-state-change disabled:opacity-50"
+                        className="cursor-pointer flex-1 h-9 px-3 rounded-control bg-primary text-on-primary hover:bg-primary-hover text-xs font-medium whitespace-nowrap transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isBusy ? "Syncing..." : "Sync Now"}
                       </button>
@@ -1116,7 +1059,7 @@ export function ChannelConnectionsClient({
           aria-labelledby="ota-channel-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
         >
-          <div className="w-full max-w-2xl bg-surface-card border border-border rounded-card p-gutter-xl shadow-lg flex flex-col gap-gutter-xl">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-surface-card border border-border rounded-card p-gutter-xl shadow-lg flex flex-col gap-gutter-xl">
             <div className="flex items-start justify-between border-b border-border pb-gutter-md">
               <div>
                 <h2
@@ -1142,6 +1085,21 @@ export function ChannelConnectionsClient({
             </div>
 
             <form onSubmit={handleFormSubmit} className="flex flex-col gap-gutter-lg">
+              {modalError ? (
+                <div
+                  role="alert"
+                  className="px-gutter-md py-gutter-sm rounded-control border border-error/30 bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-2"
+                >
+                  <span>{modalError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setModalError(null)}
+                    className="cursor-pointer underline opacity-80 hover:opacity-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              ) : null}
               {!editingConnection && !showAdvanced ? (
                 <div className="p-gutter-md rounded-control bg-primary-container/60 border border-primary/20">
                   <p className="font-label text-label-md text-on-primary-container">
@@ -1359,16 +1317,37 @@ export function ChannelConnectionsClient({
                 </label>
               </div>
 
-              <footer className="pt-gutter-md border-t border-border flex items-center justify-between gap-gutter-md">
+              <footer className="pt-gutter-md border-t border-border flex flex-wrap items-center justify-between gap-gutter-md">
                 {editingConnection ? (
-                  <button
-                    type="button"
-                    disabled={savingForm}
-                    onClick={() => handleDeleteConnection(editingConnection)}
-                    className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container hover:opacity-90 font-label text-label-md disabled:opacity-50"
-                  >
-                    Remove Channel
-                  </button>
+                  confirmDelete ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={savingForm}
+                        onClick={() => handleDeleteConnection(editingConnection)}
+                        className="cursor-pointer inline-flex items-center justify-center h-10 px-gutter-md rounded-control bg-error text-on-error font-label text-label-md disabled:opacity-50"
+                      >
+                        {savingForm ? "Removing..." : "Confirm Remove"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingForm}
+                        onClick={() => setConfirmDelete(false)}
+                        className="cursor-pointer h-10 px-2 text-xs text-on-surface-muted hover:text-on-surface"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={savingForm}
+                      onClick={() => setConfirmDelete(true)}
+                      className="cursor-pointer inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container hover:opacity-90 font-label text-label-md disabled:opacity-50"
+                    >
+                      Remove Channel
+                    </button>
+                  )
                 ) : (
                   <span />
                 )}

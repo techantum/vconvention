@@ -17,6 +17,7 @@ import {
 } from "@/server/repositories/room-category-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { autoSyncHotelChannels } from "@/server/services/ota-channel-service";
 
 async function requireActiveAccess(userId: string): Promise<AccessContext> {
   const access = await loadAccessContext(userId);
@@ -166,6 +167,13 @@ export async function updateAuthorizedRoomCategory(userId: string, id: string, i
     },
   });
 
+  await autoSyncHotelChannels({
+    hotelId: updated.hotelId,
+    triggerEvent: "room_category_updated_auto_sync",
+    triggeredBy: userId,
+    includeRates: true,
+  }).catch(() => undefined);
+
   return updated;
 }
 
@@ -201,6 +209,13 @@ export async function setAuthorizedRoomCategoryStatus(
       status: updated.status,
     },
   });
+
+  await autoSyncHotelChannels({
+    hotelId: updated.hotelId,
+    triggerEvent: "room_category_status_auto_sync",
+    triggeredBy: userId,
+    includeRates: true,
+  }).catch(() => undefined);
 
   return updated;
 }
