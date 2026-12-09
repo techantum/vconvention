@@ -19,7 +19,7 @@ export const serviceAssignmentPayloadSchema = z
       .trim()
       .min(1, "Role is required.")
       .max(120, "Role must be 120 characters or fewer."),
-    floor: z.string().trim().min(1, "Assigned floor is required.").max(120),
+    floor: z.string().trim().min(1, "Assigned floor is required.").max(300),
     shift: z.enum(["morning", "evening", "night"]),
     escalationContact: z
       .string()

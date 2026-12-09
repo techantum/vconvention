@@ -36,6 +36,18 @@ function normalizeFloorKey(floorLabel: string): string {
   return base.toLowerCase();
 }
 
+function parseAssignedFloors(floorValue: string): { isAll: boolean; keys: Set<string> } {
+  const trimmed = floorValue.trim();
+  if (trimmed.toLowerCase() === "all floors") {
+    return { isAll: true, keys: new Set() };
+  }
+  const parts = trimmed
+    .split(",")
+    .map((part) => normalizeFloorKey(part))
+    .filter(Boolean);
+  return { isAll: false, keys: new Set(parts) };
+}
+
 const serviceAssignmentSelection = {
   id: serviceAssignments.id,
   hotelId: serviceAssignments.hotelId,
@@ -80,16 +92,26 @@ async function enrichServiceAssignments(rows: SelectedRow[]): Promise<ServiceAss
       ),
   ]);
 
+  const roomCountByHotel = new Map<string, number>();
   const roomCountByHotelFloor = new Map<string, number>();
   for (const r of hotelRooms) {
+    roomCountByHotel.set(r.hotelId, (roomCountByHotel.get(r.hotelId) ?? 0) + 1);
     const key = `${r.hotelId}::${normalizeFloorKey(r.floor)}`;
     roomCountByHotelFloor.set(key, (roomCountByHotelFloor.get(key) ?? 0) + 1);
   }
 
   return rows.map((row) => {
-    const floorKey = normalizeFloorKey(row.floor);
+    const parsedFloors = parseAssignedFloors(row.floor);
     const managerKey = row.managerName.trim().toLowerCase();
-    const floorRoomCount = roomCountByHotelFloor.get(`${row.hotelId}::${floorKey}`) ?? 0;
+
+    let floorRoomCount = 0;
+    if (parsedFloors.isAll) {
+      floorRoomCount = roomCountByHotel.get(row.hotelId) ?? 0;
+    } else {
+      for (const fk of parsedFloors.keys) {
+        floorRoomCount += roomCountByHotelFloor.get(`${row.hotelId}::${fk}`) ?? 0;
+      }
+    }
 
     let activeInspections = 0;
     for (const insp of pendingInspections) {
@@ -98,7 +120,8 @@ async function enrichServiceAssignments(rows: SelectedRow[]): Promise<ServiceAss
         Boolean(insp.inspectedByName) &&
         insp.inspectedByName!.trim().toLowerCase() === managerKey;
       const matchesFloor =
-        Boolean(insp.roomFloor) && normalizeFloorKey(insp.roomFloor!) === floorKey;
+        parsedFloors.isAll ||
+        (Boolean(insp.roomFloor) && parsedFloors.keys.has(normalizeFloorKey(insp.roomFloor!)));
       if (matchesManager || matchesFloor) {
         activeInspections += 1;
       }

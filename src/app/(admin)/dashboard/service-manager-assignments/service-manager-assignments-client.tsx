@@ -24,8 +24,13 @@ type ServiceAssignment = {
 };
 
 function formatCleanFloor(floor: string): string {
-  const base = floor.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim();
-  return base || floor.trim();
+  const trimmed = floor.trim();
+  if (trimmed.toLowerCase() === "all floors") return "All Floors";
+  const parts = trimmed
+    .split(",")
+    .map((part) => part.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : trimmed;
 }
 
 type ServiceManagerAssignmentsClientProps = {

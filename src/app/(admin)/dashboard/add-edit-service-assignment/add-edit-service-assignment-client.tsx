@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { buildFloorOptions } from "../room-inventory/room-inventory-data";
@@ -89,8 +90,23 @@ function validateIndianMobile(value: string): string {
 }
 
 function cleanLegacyFloor(floor: string): string {
-  const base = floor.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim();
-  return base || floor.trim();
+  const trimmed = floor.trim();
+  if (trimmed.toLowerCase() === "all floors") return "All Floors";
+  const base = trimmed.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim();
+  return base || trimmed;
+}
+
+function parseFloorList(floorValue: string): string[] {
+  const trimmed = floorValue.trim();
+  if (!trimmed || trimmed.toLowerCase() === "all floors") return [];
+  return Array.from(
+    new Set(
+      trimmed
+        .split(",")
+        .map((part) => cleanLegacyFloor(part))
+        .filter((part) => part.length > 0 && part.toLowerCase() !== "all floors"),
+    ),
+  );
 }
 
 export function AddEditServiceAssignmentClient({
@@ -153,12 +169,22 @@ export function AddEditServiceAssignmentClient({
 
   const floorOptions = useMemo(() => {
     const base = buildFloorOptions(selectedOrg?.totalFloors);
-    const cleaned = cleanLegacyFloor(form.floor);
-    if (cleaned && !base.includes(cleaned)) {
-      return [cleaned, ...base];
-    }
-    return base;
+    const existing = parseFloorList(form.floor);
+    const extras = existing.filter((fl) => !base.includes(fl));
+    return [...extras, ...base];
   }, [selectedOrg?.totalFloors, form.floor]);
+
+  const selectedFloors = useMemo(() => {
+    if (form.floor.trim().toLowerCase() === "all floors") {
+      return floorOptions;
+    }
+    return parseFloorList(form.floor);
+  }, [form.floor, floorOptions]);
+
+  const multiSelectFloorOptions = useMemo(
+    () => floorOptions.map((fl) => ({ value: fl, label: fl })),
+    [floorOptions],
+  );
   const initials =
     userName
       ?.trim()
@@ -180,7 +206,10 @@ export function AddEditServiceAssignmentClient({
       managerName: assignment.managerName,
       role: assignment.role,
       hotelId: assignment.hotelId,
-      floor: cleanLegacyFloor(assignment.floor),
+      floor:
+        assignment.floor.trim().toLowerCase() === "all floors"
+          ? "All Floors"
+          : parseFloorList(assignment.floor).join(", "),
       shift: assignment.shift,
       escalationContact: assignment.escalationContact
         ? normalizeIndianMobileInput(assignment.escalationContact)
@@ -236,7 +265,10 @@ export function AddEditServiceAssignmentClient({
             hotelId: form.hotelId,
             managerName: form.managerName.trim(),
             role: form.role.trim(),
-            floor: cleanLegacyFloor(form.floor),
+            floor:
+              form.floor.trim().toLowerCase() === "all floors"
+                ? "All Floors"
+                : parseFloorList(form.floor).join(", "),
             shift: form.shift,
             escalationContact: form.escalationContact.trim() || null,
             onDuty: form.onDuty,
@@ -684,13 +716,19 @@ export function AddEditServiceAssignmentClient({
                       const nextHotelId = event.target.value;
                       const nextOrg = organizations.find((o) => o.id === nextHotelId);
                       const validFloors = buildFloorOptions(nextOrg?.totalFloors);
-                      setForm((current) => ({
-                        ...current,
-                        hotelId: nextHotelId,
-                        floor: validFloors.includes(cleanLegacyFloor(current.floor))
-                          ? cleanLegacyFloor(current.floor)
-                          : "",
-                      }));
+                      setForm((current) => {
+                        if (current.floor.trim().toLowerCase() === "all floors") {
+                          return { ...current, hotelId: nextHotelId, floor: "All Floors" };
+                        }
+                        const kept = parseFloorList(current.floor).filter((fl) =>
+                          validFloors.includes(fl),
+                        );
+                        return {
+                          ...current,
+                          hotelId: nextHotelId,
+                          floor: kept.join(", "),
+                        };
+                      });
                     }}
                     disabled={organizationsLoading || organizations.length === 0}
                     wrapperClassName="relative flex w-full items-center"
@@ -714,21 +752,27 @@ export function AddEditServiceAssignmentClient({
                   <label htmlFor="sm-zone" className="font-label text-label-md text-on-surface">
                     Assigned Floor <span className="text-error">*</span>
                   </label>
-                  <Select
+                  <MultiSelect
                     id="sm-zone"
                     aria-label="Assigned Floor"
-                    value={cleanLegacyFloor(form.floor)}
-                    onChange={(event) => setFormValue("floor", event.target.value)}
-                    wrapperClassName="relative flex w-full items-center"
-                    className="w-full"
-                  >
-                    <option value="">Select floor</option>
-                    {floorOptions.map((fl) => (
-                      <option key={fl} value={fl}>
-                        {fl}
-                      </option>
-                    ))}
-                  </Select>
+                    options={multiSelectFloorOptions}
+                    selectedValues={selectedFloors}
+                    placeholder="Select floor"
+                    allLabel="All Floors"
+                    showAllOption
+                    onChange={(nextValues) => {
+                      if (nextValues.length === 0) {
+                        setFormValue("floor", "");
+                      } else if (
+                        floorOptions.length > 0 &&
+                        floorOptions.every((fl) => nextValues.includes(fl))
+                      ) {
+                        setFormValue("floor", "All Floors");
+                      } else {
+                        setFormValue("floor", nextValues.join(", "));
+                      }
+                    }}
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="sm-shift" className="font-label text-label-md text-on-surface">
