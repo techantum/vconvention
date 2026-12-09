@@ -456,8 +456,33 @@ export function WalkInBookingContent() {
 
   useEffect(() => {
     let active = true;
+    const urlParams = new URLSearchParams(window.location.search);
+    const prefillHotelId = urlParams.get("hotelId") || undefined;
+    const prefillCategoryId = urlParams.get("categoryId") || undefined;
+    const prefillRoomId = urlParams.get("roomId") || undefined;
+    const prefillCheckIn = urlParams.get("checkInDate") || undefined;
+    const prefillCheckOut = urlParams.get("checkOutDate") || undefined;
+
     void Promise.resolve()
-      .then(() => (active ? loadWorkspace(undefined, undefined, undefined, true) : undefined))
+      .then(() => {
+        if (!active) return undefined;
+        if (prefillCheckIn && prefillCheckOut && prefillCheckOut > prefillCheckIn) {
+          setCheckInDate(prefillCheckIn);
+          setCheckOutDate(prefillCheckOut);
+        }
+        return loadWorkspace(
+          prefillHotelId || (prefillCheckIn && prefillCheckOut)
+            ? {
+                hotelId: prefillHotelId,
+                startDate: prefillCheckIn && prefillCheckOut ? prefillCheckIn : undefined,
+                endDate: prefillCheckIn && prefillCheckOut ? prefillCheckOut : undefined,
+              }
+            : undefined,
+          prefillCategoryId,
+          prefillRoomId,
+          true,
+        );
+      })
       .catch((err: unknown) => {
         if (!active) return;
         if (err instanceof ApiRequestError && err.status === 401) {
