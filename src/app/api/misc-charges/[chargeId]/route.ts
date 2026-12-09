@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const patchChargeSchema = z
   .object({
@@ -27,7 +27,6 @@ export async function GET(
   context: { params: Promise<{ chargeId: string }> },
 ) {
   try {
-    await requireSession(request.headers);
     const { chargeId } = await context.params;
     const validId = z.uuid().parse(chargeId);
 
@@ -63,6 +62,12 @@ export async function GET(
       throw new AppError(404, "CHARGE_NOT_FOUND", "Miscellaneous charge not found.");
     }
 
+    await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.view", "misc_charges.view"],
+      row.hotelId,
+    );
+
     return apiSuccess({
       charge: {
         ...row,
@@ -80,10 +85,25 @@ export async function PATCH(
   context: { params: Promise<{ chargeId: string }> },
 ) {
   try {
-    await requireSession(request.headers);
     const { chargeId } = await context.params;
     const validId = z.uuid().parse(chargeId);
     const body = patchChargeSchema.parse(await request.json());
+
+    const [existing] = await db
+      .select({ hotelId: miscellaneousCharges.hotelId })
+      .from(miscellaneousCharges)
+      .where(eq(miscellaneousCharges.id, validId))
+      .limit(1);
+
+    if (!existing) {
+      throw new AppError(404, "CHARGE_NOT_FOUND", "Miscellaneous charge not found.");
+    }
+
+    await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.update", "misc_charges.update"],
+      body.hotelId ?? existing.hotelId,
+    );
 
     const [updated] = await db
       .update(miscellaneousCharges)

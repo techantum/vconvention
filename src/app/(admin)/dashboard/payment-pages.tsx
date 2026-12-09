@@ -1,8 +1,61 @@
+import { headers } from "next/headers";
 import Link from "next/link";
+import { Suspense } from "react";
+import { requireSession } from "@/lib/auth/session";
+import { listAuthorizedHotels } from "@/server/services/hotel-service";
+import {
+  listPersistedCashCollections,
+  listPersistedPayments,
+} from "@/server/services/payment-service";
+import { listReservationsWorkspace } from "@/server/services/reservation-service";
 import { CashCollectionsClient } from "./cash-collections-client";
 import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
 import { RecordPaymentForm } from "./record-payment/record-payment-form";
 import { PaymentTransactionsTable } from "./payment-transactions-table";
+
+const INR = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+function formatInrDate(value: string) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(value));
+}
+
+function paymentModeLabel(mode: string) {
+  if (mode === "upi") return "UPI";
+  if (mode === "debit_card") return "Debit Card (EDC)";
+  if (mode === "credit_card") return "Credit Card (EDC)";
+  if (mode === "edc" || mode === "card") return "Card / EDC";
+  if (mode === "cash") return "Cash";
+  return "Pay Later";
+}
+
+function paymentStatusLabel(status: string) {
+  if (status === "succeeded") return "Captured";
+  if (status === "pending") return "Pending";
+  if (status === "failed") return "Failed";
+  if (status === "cancelled") return "Cancelled";
+  if (status === "refunded") return "Refunded";
+  return status;
+}
+
+async function loadLivePaymentReservations() {
+  const session = await requireSession(await headers());
+  const data = await listReservationsWorkspace(session.user.id, {
+    hotelId: "all",
+    source: "all",
+    status: "all",
+  });
+  return data.reservations;
+}
 
 export type PaymentPage =
   | "transactions"
@@ -283,30 +336,53 @@ function FormCard({
   );
 }
 
-function PaymentTransactionsPage() {
+async function PaymentTransactionsPage() {
+  const session = await requireSession(await headers());
+  const [persisted, reservationData] = await Promise.all([
+    listPersistedPayments(session.user.id).catch(() => []),
+    listReservationsWorkspace(session.user.id, {
+      hotelId: "all",
+      source: "all",
+      status: "all",
+    }),
+  ]);
+
+  const persistedWalkInIds = new Set(
+    persisted.map((p) => p.walkInId).filter((id): id is string => Boolean(id)),
+  );
+
   const transactions = [
-    {
-      id: "TXN-884120",
-      booking: "VC-2026-4112",
-      guest: "Srinivas Rao",
-      room: "Suite",
-      date: "02 Dec 2026",
-      method: "UPI (Razorpay)",
-      amount: "₹17,000",
-      status: "Captured",
-      reference: "UPI-RZP-884120",
-    },
-    {
-      id: "TXN-884115",
-      booking: "VC-2026-4104",
-      guest: "Arjun Mehta",
-      room: "Standard",
-      date: "01 Dec 2026",
-      method: "EDC Card (HDFC)",
-      amount: "₹9,600",
-      status: "Settled",
-      reference: "EDC-HDFC-884115",
-    },
+    ...persisted.map((p) => ({
+      id: p.id.slice(0, 8).toUpperCase(),
+      booking: p.bookingCode ?? "—",
+      guest: p.guestName ?? "Walk-in / Direct",
+      room: p.hotelName,
+      date: formatInrDate(p.createdAt),
+      method: paymentModeLabel(p.method),
+      amount: INR.format(p.amount),
+      status: paymentStatusLabel(p.status),
+      reference: p.retrievalReferenceNumber ?? p.providerReference ?? p.id.slice(0, 8).toUpperCase(),
+    })),
+    ...reservationData.reservations
+      .filter(
+        (r) =>
+          r.walkInId &&
+          !persistedWalkInIds.has(r.walkInId) &&
+          r.status !== "cancelled" &&
+          r.paymentMode !== "later" &&
+          r.advanceAmount > 0,
+      )
+      .map((r) => ({
+        id: `TXN-${r.bookingCode}`,
+        booking: r.bookingCode,
+        guest: r.guestName,
+        room: `${r.roomNumber} · ${r.categoryName}`,
+        date: formatInrDate(r.createdAt),
+        method: paymentModeLabel(r.paymentMode),
+        amount: INR.format(r.advanceAmount),
+        status: r.dueAmount > 0 ? "Partial" : "Captured",
+        reference: r.bookingCode,
+      })),
   ];
 
   return (
@@ -383,81 +459,57 @@ function PaymentTransactionsPage() {
   );
 }
 
-function EdcPaymentsPage() {
+async function EdcPaymentsPage() {
+  const session = await requireSession(await headers());
+  const [persisted, reservationData] = await Promise.all([
+    listPersistedPayments(session.user.id).catch(() => []),
+    listReservationsWorkspace(session.user.id, {
+      hotelId: "all",
+      source: "all",
+      status: "all",
+    }),
+  ]);
+
+  const edcRows = [
+    ...persisted
+      .filter((p) => p.paymentType === "edc" || p.method !== "cash")
+      .map((p) => ({
+        id: p.id,
+        hotel: p.hotelName,
+        reference: p.retrievalReferenceNumber ?? p.providerReference ?? "—",
+        method: paymentModeLabel(p.method),
+        amount: INR.format(p.amount),
+        status: paymentStatusLabel(p.status),
+      })),
+    ...reservationData.reservations
+      .filter((r) => r.walkInId && r.status !== "cancelled" && (r.paymentMode === "edc" || r.paymentMode === "upi") && r.advanceAmount > 0)
+      .map((r) => ({
+        id: r.id,
+        hotel: r.hotelName,
+        reference: r.bookingCode,
+        method: paymentModeLabel(r.paymentMode),
+        amount: INR.format(r.advanceAmount),
+        status: r.dueAmount > 0 ? "Partial" : "Captured",
+      })),
+  ];
+
   return (
     <PageFrame
       title="EDC Payments"
-      description="POS card terminal transactions, RRN references, and daily batch settlements at V Convention."
+      description="Electronic card and UPI terminal transactions, RRN references, and live statuses."
       action={
-        <button type="button" className={`${buttonClass} h-12 gap-gutter-sm`}>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            className="h-5 w-5"
-          >
-            <path d="M9 5H5v14h14v-4" />
-            <path d="m9 12 3 3L21 6" />
-          </svg>
-          Settle Batch
-        </button>
+        <Link href="/dashboard/record-payment" className={`${buttonClass} h-12 gap-gutter-sm`}>
+          + Record EDC Payment
+        </Link>
       }
+      showPreviewNotice={false}
     >
       <section className="overflow-hidden rounded-card border border-border bg-surface-card">
-        <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-lg lg:flex-row lg:items-center lg:justify-between">
-          <label className="relative block w-full lg:max-w-80">
-            <span className="sr-only">Search RRN or auth code</span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="pointer-events-none absolute left-gutter-md top-1/2 h-5 w-5 -translate-y-1/2 text-on-surface-muted"
-            >
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 4.2 4.2" />
-            </svg>
-            <input
-              className={`${controlClass} h-12 w-full pl-11`}
-              placeholder="Search RRN or auth code..."
-              type="search"
-            />
-          </label>
-          <div className="flex flex-wrap gap-gutter-md">
-            <label>
-              <span className="sr-only">Terminal</span>
-              <select className={`${controlClass} h-12 min-w-56`} defaultValue="all">
-                <option value="all">All Terminals</option>
-                <option value="hdfc">TID-HDFC-01 (Front Desk)</option>
-                <option value="icici">TID-ICICI-02 (Lobby)</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Card network</span>
-              <select className={`${controlClass} h-12 min-w-44`} defaultValue="all">
-                <option value="all">All Networks</option>
-                <option value="visa">Visa</option>
-                <option value="mastercard">Mastercard</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Batch status</span>
-              <select className={`${controlClass} h-12 min-w-52`} defaultValue="all">
-                <option value="all">All Batch Statuses</option>
-                <option value="reconciled">Reconciled</option>
-                <option value="open">Open Batch</option>
-              </select>
-            </label>
-          </div>
-        </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-left">
             <thead className="border-b border-border bg-surface">
               <tr>
-                {["Terminal ID", "RRN / Auth Code", "Card Network", "Amount", "Batch Status"].map(
+                {["Hotel", "RRN / Booking Reference", "Payment Method", "Amount", "Status"].map(
                   (column) => (
                     <th
                       key={column}
@@ -473,48 +525,43 @@ function EdcPaymentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {[
-                {
-                  terminal: "TID-HDFC-01 (Front Desk)",
-                  reference: "433719204118",
-                  network: "Visa •••• 4821",
-                  amount: "₹9,600",
-                  status: "Reconciled",
-                },
-                {
-                  terminal: "TID-ICICI-02 (Lobby)",
-                  reference: "433719204509",
-                  network: "Mastercard •••• 9104",
-                  amount: "₹12,400",
-                  status: "Open Batch",
-                },
-              ].map((transaction) => (
-                <tr key={transaction.terminal} className="hover:bg-surface">
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
-                    {transaction.terminal}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
-                    {transaction.reference}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
-                    {transaction.network}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right font-label text-label-md text-on-surface">
-                    {transaction.amount}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
-                    <span
-                      className={`inline-flex rounded-full px-gutter-md py-gutter-xs font-supporting text-supporting-sm ${
-                        transaction.status === "Reconciled"
-                          ? "bg-success-container text-on-success-container"
-                          : "bg-warning-container text-on-warning-container"
-                      }`}
-                    >
-                      {transaction.status}
-                    </span>
+              {edcRows.length > 0 ? (
+                edcRows.map((transaction) => (
+                  <tr key={transaction.id} className="hover:bg-surface">
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
+                      {transaction.hotel}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
+                      {transaction.reference}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                      {transaction.method}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right font-label text-label-md text-on-surface">
+                      {transaction.amount}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
+                      <span
+                        className={`inline-flex rounded-full px-gutter-md py-gutter-xs font-supporting text-supporting-sm ${
+                          transaction.status === "Captured"
+                            ? "bg-success-container text-on-success-container"
+                            : transaction.status === "Failed" || transaction.status === "Cancelled"
+                              ? "bg-error-container text-on-error-container"
+                              : "bg-warning-container text-on-warning-container"
+                        }`}
+                      >
+                        {transaction.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
+                    No electronic or EDC transactions recorded yet.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
@@ -523,8 +570,18 @@ function EdcPaymentsPage() {
   );
 }
 
-function CashCollectionsPage() {
-  return <CashCollectionsClient />;
+async function CashCollectionsPage() {
+  const session = await requireSession(await headers());
+  const [collections, hotels] = await Promise.all([
+    listPersistedCashCollections(session.user.id).catch(() => []),
+    listAuthorizedHotels(session.user.id, "active").catch(() => []),
+  ]);
+  return (
+    <CashCollectionsClient
+      initialCollections={collections}
+      hotels={hotels.map((h) => ({ id: h.id, name: h.name }))}
+    />
+  );
 }
 
 function InvoicesPage() {
@@ -878,44 +935,106 @@ function OutstandingPaymentsPage() {
 }
 */
 
-function PaymentReportsPage() {
+async function PaymentReportsPage() {
+  const session = await requireSession(await headers());
+  const [persisted, reservationData] = await Promise.all([
+    listPersistedPayments(session.user.id).catch(() => []),
+    listReservationsWorkspace(session.user.id, {
+      hotelId: "all",
+      source: "all",
+      status: "all",
+    }),
+  ]);
+
+  const succeededPersisted = persisted.filter((p) => p.status === "succeeded");
+  const persistedWalkInIds = new Set(
+    succeededPersisted.map((p) => p.walkInId).filter((id): id is string => Boolean(id)),
+  );
+  const legacyPaidWalkIns = reservationData.reservations.filter(
+    (r) =>
+      r.walkInId &&
+      !persistedWalkInIds.has(r.walkInId) &&
+      r.status !== "cancelled" &&
+      r.paymentMode !== "later" &&
+      r.advanceAmount > 0,
+  );
+
+  const methodTotals: Record<string, { count: number; amount: number }> = {
+    upi: { count: 0, amount: 0 },
+    debit_card: { count: 0, amount: 0 },
+    credit_card: { count: 0, amount: 0 },
+    edc: { count: 0, amount: 0 },
+    cash: { count: 0, amount: 0 },
+  };
+
+  for (const p of succeededPersisted) {
+    const key = p.method === "card" ? "edc" : p.method in methodTotals ? p.method : "edc";
+    methodTotals[key]!.count += 1;
+    methodTotals[key]!.amount += p.amount;
+  }
+  for (const r of legacyPaidWalkIns) {
+    const key = r.paymentMode in methodTotals ? r.paymentMode : "edc";
+    methodTotals[key]!.count += 1;
+    methodTotals[key]!.amount += r.advanceAmount;
+  }
+
+  const hotelCollectedTotal = Object.values(methodTotals).reduce((acc, m) => acc + m.amount, 0);
+  const hotelCollectedCount = Object.values(methodTotals).reduce((acc, m) => acc + m.count, 0);
+
+  const otaBookings = reservationData.reservations.filter(
+    (r) => r.sourceKey === "ota" && r.status !== "cancelled",
+  );
+  const otaTotal = otaBookings.reduce((acc, r) => acc + r.totalPayable, 0);
+
   return (
     <PageFrame
       title="Payment Reports"
-      description="Review collections, payment methods, settlements, and refunds for a selected period."
+      description="Live hotel-collected vs OTA-collected summaries broken down by payment method."
+      action={
+        <Link href="/dashboard/payment-transactions" className={secondaryButtonClass}>
+          View Transactions
+        </Link>
+      }
+      showPreviewNotice={false}
     >
-      <section className="flex flex-wrap gap-gutter-md rounded-card border border-border bg-surface-card p-gutter-lg">
-        <FormSelect
-          label="Period"
-          options={["Last 7 days", "Today", "This month", "Custom range"]}
-        />
-        <FormSelect
-          label="Payment method"
-          options={["All methods", "EDC · UPI QR", "EDC · Card", "EDC · Remote online", "Cash"]}
-        />
-        <FormSelect
-          label="Settlement status"
-          options={["All statuses", "Settled", "Pending", "Refunded"]}
-        />
-        <button type="button" className={`${secondaryButtonClass} self-end`}>
-          Export report
-        </button>
-      </section>
       <StatCards
         items={[
-          { label: "Total collected", value: "₹4,76,250", detail: "Across 312 transactions" },
-          { label: "EDC · UPI / online", value: "₹2,18,400", detail: "46% of collections" },
-          { label: "EDC · Card", value: "₹1,84,600", detail: "39% of collections" },
-          { label: "Cash", value: "₹73,250", detail: "15% of collections" },
+          {
+            label: "Hotel-collected total",
+            value: INR.format(hotelCollectedTotal),
+            detail: `Across ${hotelCollectedCount} recorded payments`,
+          },
+          {
+            label: "UPI",
+            value: INR.format(methodTotals.upi.amount),
+            detail: `${methodTotals.upi.count} transactions`,
+          },
+          {
+            label: "Cards (Debit / Credit / EDC)",
+            value: INR.format(
+              methodTotals.debit_card.amount +
+                methodTotals.credit_card.amount +
+                methodTotals.edc.amount,
+            ),
+            detail: `${methodTotals.debit_card.count + methodTotals.credit_card.count + methodTotals.edc.count} transactions`,
+          },
+          {
+            label: "OTA-sourced bookings",
+            value: INR.format(otaTotal),
+            detail: `${otaBookings.length} active OTA bookings`,
+          },
         ]}
       />
       <DataTable
-        title="Collections by payment method"
-        columns={["Method", "Transactions", "Gross amount", "Refunds", "Net amount"]}
+        title="Collections by payment method & source"
+        columns={["Method / Channel", "Transactions", "Gross amount", "Collection Type"]}
         rows={[
-          ["EDC · UPI / online", "148", "₹2,18,400", "₹4,800", "₹2,13,600"],
-          ["EDC · Card", "96", "₹1,84,600", "₹8,000", "₹1,76,600"],
-          ["Cash", "68", "₹73,250", "₹0", "₹73,250"],
+          ["UPI", String(methodTotals.upi.count), INR.format(methodTotals.upi.amount), "Hotel-Collected"],
+          ["Debit Card (EDC)", String(methodTotals.debit_card.count), INR.format(methodTotals.debit_card.amount), "Hotel-Collected"],
+          ["Credit Card (EDC)", String(methodTotals.credit_card.count), INR.format(methodTotals.credit_card.amount), "Hotel-Collected"],
+          ["Card / EDC (Walk-in)", String(methodTotals.edc.count), INR.format(methodTotals.edc.amount), "Hotel-Collected"],
+          ["Cash", String(methodTotals.cash.count), INR.format(methodTotals.cash.amount), "Hotel-Collected"],
+          ["OTA Channels", String(otaBookings.length), INR.format(otaTotal), "OTA-Sourced"],
         ]}
       />
     </PageFrame>
@@ -1233,30 +1352,41 @@ function GstConfigPage() {
   );
 }
 
-function GstReportsPage() {
+async function GstReportsPage() {
+  const reservations = await loadLivePaymentReservations();
+  const active = reservations.filter((r) => r.status !== "cancelled" && r.totalPayable > 0);
+  const totalPayable = active.reduce((acc, r) => acc + r.totalPayable, 0);
+  const estimatedTaxable = Math.round(totalPayable / 1.12);
+  const estimatedTotalTax = totalPayable - estimatedTaxable;
+  const halfTax = Math.round(estimatedTotalTax / 2);
+
   return (
-    <ListScreen
+    <PageFrame
       title="GST Reports"
-      description="Review taxable sales and tax collected by slab for the selected period."
-      action={
-        <button type="button" className={secondaryButtonClass}>
-          Export report
-        </button>
-      }
-      stats={[
-        { label: "Taxable sales", value: "₹32,48,600", detail: "This month" },
-        { label: "CGST collected", value: "₹2,68,515", detail: "This month" },
-        { label: "SGST collected", value: "₹2,68,515", detail: "This month" },
-        { label: "Invoices", value: "186", detail: "This month" },
-      ]}
-      filters={["Tax slab", "Invoice type", "Period"]}
-      columns={["Tax slab & HSN", "Invoices", "Taxable amount", "CGST", "SGST", "Total tax"]}
-      rows={[
-        ["5% · HSN 996311", "42", "₹4,82,000", "₹12,050", "₹12,050", "₹24,100"],
-        ["12% · HSN 996311", "108", "₹18,36,600", "₹1,10,196", "₹1,10,196", "₹2,20,392"],
-        ["18% · HSN 996311", "36", "₹9,30,000", "₹83,700", "₹83,700", "₹1,67,400"],
-      ]}
-    />
+      description="Live taxable booking totals and estimated GST breakdown across active reservations."
+      showPreviewNotice={false}
+    >
+      <StatCards
+        items={[
+          { label: "Taxable value", value: INR.format(estimatedTaxable), detail: `${active.length} active bookings` },
+          { label: "CGST", value: INR.format(halfTax), detail: "Estimated 6%" },
+          { label: "SGST", value: INR.format(estimatedTotalTax - halfTax), detail: "Estimated 6%" },
+          { label: "Total payable", value: INR.format(totalPayable), detail: "Inclusive of tax" },
+        ]}
+      />
+      <DataTable
+        title="Active booking tax summary"
+        columns={["Booking Code", "Guest", "Hotel", "Total Payable", "Advance Paid", "Status"]}
+        rows={active.slice(0, 25).map((r) => [
+          r.bookingCode,
+          r.guestName,
+          r.hotelName,
+          INR.format(r.totalPayable),
+          INR.format(r.advanceAmount),
+          r.statusLabel,
+        ])}
+      />
+    </PageFrame>
   );
 }
 
@@ -1269,17 +1399,37 @@ export function PaymentPageContent({
 }) {
   switch (page) {
     case "transactions":
-      return <PaymentTransactionsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading payment transactions...</div>}>
+          <PaymentTransactionsPage />
+        </Suspense>
+      );
     case "edc":
-      return <EdcPaymentsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading EDC payments...</div>}>
+          <EdcPaymentsPage />
+        </Suspense>
+      );
     case "cash":
-      return <CashCollectionsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading cash collections...</div>}>
+          <CashCollectionsPage />
+        </Suspense>
+      );
     case "invoices":
-      return <InvoicesPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading invoices...</div>}>
+          <InvoicesPage />
+        </Suspense>
+      );
     // case "outstanding":
     //   return <OutstandingPaymentsPage />;
     case "reports":
-      return <PaymentReportsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading payment reports...</div>}>
+          <PaymentReportsPage />
+        </Suspense>
+      );
     case "payment-config":
       return <PaymentConfigPage />;
     case "record-payment":
@@ -1293,6 +1443,10 @@ export function PaymentPageContent({
     case "gst-config":
       return <GstConfigPage />;
     case "gst-reports":
-      return <GstReportsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading GST reports...</div>}>
+          <GstReportsPage />
+        </Suspense>
+      );
   }
 }

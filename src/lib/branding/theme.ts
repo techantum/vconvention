@@ -99,7 +99,15 @@ a.bg-primary svg {
   color: var(--color-primary-button-text) !important;
 }
 .text-primary { color: var(--color-primary-button) !important; }
+.hover\\:text-primary:hover { color: var(--color-hover) !important; }
+.bg-primary-container { background-color: color-mix(in srgb, var(--color-primary-button) 12%, transparent) !important; }
+.text-on-primary-container { color: var(--color-primary-button) !important; }
 .border-primary, .focus\\:border-primary:focus { border-color: var(--color-primary-button) !important; }
+.focus\\:ring-primary\\/20:focus,
+.focus-visible\\:ring-primary\\/30:focus-visible,
+.focus-visible\\:ring-primary\\/35:focus-visible {
+  --tw-ring-color: color-mix(in srgb, var(--color-primary-button) 25%, transparent) !important;
+}
 
 /* Secondary buttons */
 main button.bg-surface-card.border-border:not([data-dropdown-trigger]),

@@ -5,6 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import {
   FALLBACK_HOTELS,
   HOUSEKEEPING_STATUSES,
@@ -63,28 +66,24 @@ export function AddEditRoomClient({
       .map((part) => part[0]?.toUpperCase() ?? "")
       .join("") || "SA";
 
-  const [logoError, setLogoError] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    dashboard: false,
-    "hotel-management": true,
-    reservations: false,
-    ota: false,
-    "room-operations": false,
-    payments: false,
-    users: false,
-    reports: false,
-    settings: false,
-  });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-
-  function toggleNavGroup(key: string) {
-    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
-  }
   const [profileOpen, setProfileOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(
+    null,
+  );
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const [rooms, setRooms] = useState<RoomRecord[]>(() => loadRoomInventory());
+  function showToast(message: string, variant: "success" | "error" = "success") {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, variant });
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  }
+
+  const [rooms, setRooms] = useState<RoomRecord[]>([]);
   const [hotels, setHotels] = useState<FallbackHotelOption[]>([...FALLBACK_HOTELS]);
   const [hotelsLoading, setHotelsLoading] = useState(true);
   const [hotelCategories, setHotelCategories] = useState<string[]>([]);
@@ -116,40 +115,18 @@ export function AddEditRoomClient({
     return rooms[0] ?? null;
   }, [mode, editingRoomId, rooms]);
 
-  const [form, setForm] = useState<RoomFormValues>(() => {
-    if (queryId) {
-      const initialList = loadRoomInventory();
-      const found = initialList.find((r) => r.id === queryId);
-      if (found) {
-        return {
-          hotelId: found.hotelId,
-          hotelCode: found.hotelCode ?? FALLBACK_HOTELS[0].code,
-          hotelName: found.hotelName ?? FALLBACK_HOTELS[0].name,
-          roomNumber: found.roomNumber,
-          category: found.category,
-          floor: found.floor,
-          location: found.location,
-          description: found.description,
-          status: found.status,
-          housekeepingStatus:
-            found.housekeepingStatus ?? defaultHousekeepingStatus(found.status),
-          statusReason: "",
-        };
-      }
-    }
-    return {
-      hotelCode: FALLBACK_HOTELS[0].code,
-      hotelName: FALLBACK_HOTELS[0].name,
-      roomNumber: "",
-      category: "Standard",
-      floor: "1st Floor",
-      location: "",
-      description: "",
-      status: "Available",
-      housekeepingStatus: "Clean & Inspected",
-      statusReason: "",
-    };
-  });
+  const [form, setForm] = useState<RoomFormValues>(() => ({
+    hotelCode: FALLBACK_HOTELS[0].code,
+    hotelName: FALLBACK_HOTELS[0].name,
+    roomNumber: "",
+    category: "Standard",
+    floor: "1st Floor",
+    location: "",
+    description: "",
+    status: "Available",
+    housekeepingStatus: "Clean & Inspected",
+    statusReason: "",
+  }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const categoriesLoading =
     Boolean(form.hotelId) && loadedCategoriesHotelId !== form.hotelId;
@@ -336,6 +313,7 @@ export function AddEditRoomClient({
         setMode("edit");
         setEditingRoomId(target.id);
         setForm({
+          hotelId: target.hotelId,
           hotelCode: target.hotelCode ?? FALLBACK_HOTELS[0].code,
           hotelName: target.hotelName ?? FALLBACK_HOTELS[0].name,
           roomNumber: target.roomNumber,
@@ -458,7 +436,7 @@ export function AddEditRoomClient({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (hotelsLoading) return;
+    if (hotelsLoading || isSubmitting) return;
 
     const currentRooms = loadRoomInventory();
     const resolvedHotel = selectedHotel ?? hotels[0] ?? FALLBACK_HOTELS[0];
@@ -484,8 +462,14 @@ export function AddEditRoomClient({
 
     const validationErrors = validateRoomForm(form, sameHotelRooms, targetEditId);
     setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) return;
+    if (Object.keys(validationErrors).length > 0) {
+      const firstError = Object.values(validationErrors)[0];
+      showToast(firstError || "Please fix the highlighted fields.", "error");
+      return;
+    }
 
+    setIsSubmitting(true);
+    try {
     const nowTs = formatTimestampNow();
     const trimmedNumber = form.roomNumber.trim();
     const trimmedFloor = form.floor.trim();
@@ -507,6 +491,44 @@ export function AddEditRoomClient({
       }));
 
     if (mode === "edit" && editingRoom) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        editingRoom.id,
+      );
+      if (isUuid) {
+        const categoryEntry = hotelCategoryEntries.find(
+          (c) => c.name.toLowerCase() === categoryKey,
+        );
+        try {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(editingRoom.id)}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(categoryEntry?.id ? { categoryId: categoryEntry.id } : {}),
+              roomNumber: trimmedNumber,
+              floor: trimmedFloor,
+              description: trimmedDesc || null,
+              amenitiesSummary: matchedAssetsAmenities.map((item) => item.name),
+            }),
+          });
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: { message?: string };
+          } | null;
+          if (!res.ok || !body?.ok) {
+            const msg = body?.error?.message ?? "Failed to update room.";
+            setErrors({ roomNumber: msg });
+            showToast(msg, "error");
+            return;
+          }
+        } catch {
+          const msg = "Failed to save room changes to database.";
+          setErrors({ roomNumber: msg });
+          showToast(msg, "error");
+          return;
+        }
+      }
+
       const statusChanged = editingRoom.status !== form.status;
       const updatedRooms = currentRooms.map((r) => {
         if (r.id !== editingRoom.id) return r;
@@ -577,16 +599,18 @@ export function AddEditRoomClient({
             error?: { message?: string };
           } | null;
           if (!res.ok || !body?.ok) {
-            setErrors({
-              roomNumber: body?.error?.message ?? "Failed to create room.",
-            });
+            const msg = body?.error?.message ?? "Failed to create room.";
+            setErrors({ roomNumber: msg });
+            showToast(msg, "error");
             return;
           }
           if (body.data?.room?.id) {
             createdId = body.data.room.id;
           }
         } catch {
-          setErrors({ roomNumber: "Failed to save room to database." });
+          const msg = "Failed to save room to database.";
+          setErrors({ roomNumber: msg });
+          showToast(msg, "error");
           return;
         }
       }
@@ -623,6 +647,9 @@ export function AddEditRoomClient({
       setRoomInventoryFlashToast(`Room ${trimmedNumber} added to inventory.`);
       router.push("/dashboard/room-inventory");
     }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const inService = form.status !== "Maintenance";
@@ -630,22 +657,43 @@ export function AddEditRoomClient({
   return (
     <div className="min-h-screen flex bg-surface text-on-surface font-body antialiased">
       {/* Original Left Sidebar from add-edit-room.html */}
-      <AdminSidebar activeHref="/dashboard/room-inventory" companyName={companyName} logoUrl={logoUrl} />
+      <AdminSidebar
+        activeHref="/dashboard/room-inventory"
+        companyName={companyName}
+        logoUrl={logoUrl}
+        mobileOpen={mobileSidebarOpen}
+        onMobileClose={() => setMobileSidebarOpen(false)}
+      />
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Header */}
-        <header className="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-end gap-gutter-md sticky top-0 z-20">
+        <header className="h-16 bg-surface-card border-b border-border px-gutter-xl flex items-center justify-between lg:justify-end gap-gutter-md sticky top-0 z-20">
+          <button
+            type="button"
+            aria-label="Open navigation menu"
+            onClick={() => setMobileSidebarOpen(true)}
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer"
+          >
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="12" y2="12" />
+              <line x1="4" x2="20" y1="6" y2="6" />
+              <line x1="4" x2="20" y1="18" y2="18" />
+            </svg>
+          </button>
+
+          <div className="flex items-center gap-gutter-md">
           <div className="relative" ref={notifRef}>
             <button
               type="button"
               aria-label="Notifications"
+              aria-expanded={notifOpen}
               onClick={(e) => {
                 e.stopPropagation();
                 setProfileOpen(false);
                 setNotifOpen((v) => !v);
               }}
-              className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+              className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer"
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -661,6 +709,9 @@ export function AddEditRoomClient({
                   <span className="font-body text-card-title text-on-surface">Notifications</span>
                   <span className="font-supporting text-supporting-sm text-primary">4 unread</span>
                 </div>
+                <div className="px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-surface-muted">
+                  Room inventory alerts and housekeeping updates appear here.
+                </div>
               </div>
             ) : null}
           </div>
@@ -669,12 +720,13 @@ export function AddEditRoomClient({
             <button
               type="button"
               aria-label="User profile menu"
+              aria-expanded={profileOpen}
               onClick={(e) => {
                 e.stopPropagation();
                 setNotifOpen(false);
                 setProfileOpen((v) => !v);
               }}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border hover:opacity-90 transition-opacity cursor-pointer"
             >
               <span data-design-text-token="label-md" className="font-label text-label-md">
                 {initials}
@@ -685,12 +737,13 @@ export function AddEditRoomClient({
                 <a
                   href="#logout"
                   onClick={handleLogout}
-                  className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container"
+                  className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container transition-colors"
                 >
                   <span className="font-body text-body-md">Logout</span>
                 </a>
               </div>
             ) : null}
+          </div>
           </div>
         </header>
 
@@ -700,9 +753,9 @@ export function AddEditRoomClient({
             <Link
               href="/dashboard/room-inventory"
               prefetch={false}
-              className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit"
+              className="group inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary transition-colors duration-200 w-fit"
             >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m12 19-7-7 7-7" />
                 <path d="M19 12H5" />
               </svg>
@@ -724,8 +777,8 @@ export function AddEditRoomClient({
                 </h1>
                 <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
                   {fixedMode === "edit"
-                    ? "Update physical room details, housekeeping status, and operational status for V Convention."
-                    : "Register a physical room unit, assign its floor, wing, and operational status for V Convention."}
+                    ? `Update physical room details, housekeeping status, and operational status for ${selectedHotel?.name ?? companyName}.`
+                    : `Register a physical room unit, assign its category, floor, and operational status for ${selectedHotel?.name ?? companyName}.`}
                 </p>
               </div>
 
@@ -738,8 +791,8 @@ export function AddEditRoomClient({
                         onClick={switchToEditMode}
                         className={
                           mode === "edit"
-                            ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                            : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                            ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md transition-colors cursor-pointer"
+                            : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors cursor-pointer"
                         }
                       >
                         <span data-design-text-token="label-md">
@@ -752,8 +805,8 @@ export function AddEditRoomClient({
                       onClick={switchToAddMode}
                       className={
                         mode === "add"
-                          ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md"
-                          : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md"
+                          ? "px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md transition-colors cursor-pointer"
+                          : "px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md transition-colors cursor-pointer"
                       }
                     >
                       <span data-design-text-token="label-md">Add New Room</span>
@@ -761,28 +814,32 @@ export function AddEditRoomClient({
                   </div>
                 ) : null}
 
-                <Link
-                  href="/dashboard/room-inventory"
-                  prefetch={false}
-                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-                >
+                <Button variant="secondary" href="/dashboard/room-inventory">
                   Cancel
-                </Link>
+                </Button>
                 <PermissionGate
                   permission={mode === "edit" ? "rooms.update" : "rooms.create"}
                   hotelId={editingRoom?.hotelId ?? form.hotelId}
                 >
-                  <button
+                  <Button
                     type="submit"
                     form="add-edit-room-form"
-                    disabled={hotelsLoading}
-                    className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md shadow-sm"
+                    disabled={hotelsLoading || isSubmitting}
+                    variant="primary"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M20 6 9 17l-5-5" />
                     </svg>
-                    <span>{mode === "edit" ? "Update Room" : "Save Room"}</span>
-                  </button>
+                    <span>
+                      {isSubmitting
+                        ? mode === "edit"
+                          ? "Updating..."
+                          : "Saving..."
+                        : mode === "edit"
+                          ? "Update Room"
+                          : "Save Room"}
+                    </span>
+                  </Button>
                 </PermissionGate>
               </div>
             </div>
@@ -820,10 +877,11 @@ export function AddEditRoomClient({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rm-hotel-name" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Hotel Name
+                    Hotel Name <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="rm-hotel-name"
+                    aria-label="Hotel Name"
                     disabled={hotelsLoading || mode === "edit"}
                     value={form.hotelName ?? hotels[0]?.name ?? ""}
                     onChange={(e) => {
@@ -831,14 +889,15 @@ export function AddEditRoomClient({
                       const matched = hotels.find((h) => h.name === e.target.value);
                       handleSelectHotel(matched, { name: e.target.value });
                     }}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-surface-muted disabled:text-on-surface-muted disabled:cursor-not-allowed"
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full disabled:bg-surface-muted disabled:text-on-surface-muted"
                   >
                     {hotels.map((hotel) => (
                       <option key={hotel.id ?? hotel.code} value={hotel.name}>
                         {hotel.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {mode === "edit" ? (
                     <span className="font-supporting text-supporting-sm text-on-surface-muted">
                       Hotel cannot be changed for an existing room.
@@ -848,10 +907,11 @@ export function AddEditRoomClient({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rm-hotel-code" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Hotel Code
+                    Hotel Code <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="rm-hotel-code"
+                    aria-label="Hotel Code"
                     disabled={hotelsLoading || mode === "edit"}
                     value={form.hotelCode ?? hotels[0]?.code ?? ""}
                     onChange={(e) => {
@@ -859,14 +919,15 @@ export function AddEditRoomClient({
                       const matched = hotels.find((h) => h.code === e.target.value);
                       handleSelectHotel(matched, { code: e.target.value });
                     }}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-surface-muted disabled:text-on-surface-muted disabled:cursor-not-allowed"
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full disabled:bg-surface-muted disabled:text-on-surface-muted"
                   >
                     {hotels.map((hotel) => (
                       <option key={hotel.id ?? hotel.code} value={hotel.code}>
                         {hotel.code}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {mode === "edit" ? (
                     <span className="font-supporting text-supporting-sm text-on-surface-muted">
                       Hotel code is locked after creation.
@@ -882,8 +943,11 @@ export function AddEditRoomClient({
                     id="rm-num"
                     type="text"
                     value={form.roomNumber}
-                    onChange={(e) => setForm((f) => ({ ...f, roomNumber: e.target.value }))}
-                    placeholder="e.g. 402"
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, roomNumber: e.target.value }));
+                      if (errors.roomNumber) setErrors((prev) => ({ ...prev, roomNumber: "" }));
+                    }}
+                    placeholder="Enter room number"
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                   {errors.roomNumber ? (
@@ -897,14 +961,17 @@ export function AddEditRoomClient({
                   <label htmlFor="rm-cat" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
                     Room Category <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="rm-cat"
+                    aria-label="Room Category"
                     value={form.category}
                     disabled={!categoryChangeAllowed || categoriesLoading}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, category: e.target.value as RoomCategory }))
-                    }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:bg-surface-muted disabled:text-on-surface-muted disabled:cursor-not-allowed"
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, category: e.target.value as RoomCategory }));
+                      if (errors.category) setErrors((prev) => ({ ...prev, category: "" }));
+                    }}
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full disabled:bg-surface-muted disabled:text-on-surface-muted"
                   >
                     {categoriesLoading ? (
                       <option value="">Loading categories...</option>
@@ -926,7 +993,7 @@ export function AddEditRoomClient({
                         </option>
                       ))
                     )}
-                  </select>
+                  </Select>
                   {!categoryChangeAllowed && editingRoom ? (
                     <span className="font-supporting text-supporting-sm text-on-surface-muted">
                       Category cannot be changed while room is {editingRoom.status}.
@@ -943,18 +1010,23 @@ export function AddEditRoomClient({
                   <label htmlFor="rm-floor" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
                     Floor <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="rm-floor"
+                    aria-label="Floor"
                     value={form.floor}
-                    onChange={(e) => setForm((f) => ({ ...f, floor: e.target.value }))}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, floor: e.target.value }));
+                      if (errors.floor) setErrors((prev) => ({ ...prev, floor: "" }));
+                    }}
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full"
                   >
                     {floorOptions.map((fl) => (
                       <option key={fl} value={fl}>
                         {fl}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {errors.floor ? (
                     <span className="font-supporting text-supporting-sm text-error">
                       {errors.floor}
@@ -964,10 +1036,11 @@ export function AddEditRoomClient({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rm-housekeeping" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Housekeeping Status
+                    Housekeeping Status <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="rm-housekeeping"
+                    aria-label="Housekeeping Status"
                     value={form.housekeepingStatus ?? defaultHousekeepingStatus(form.status)}
                     onChange={(e) =>
                       setForm((f) => ({
@@ -975,28 +1048,15 @@ export function AddEditRoomClient({
                         housekeepingStatus: e.target.value as HousekeepingStatus,
                       }))
                     }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    wrapperClassName="relative flex w-full items-center"
+                    className="w-full"
                   >
                     {HOUSEKEEPING_STATUSES.map((hk) => (
                       <option key={hk} value={hk}>
                         {hk}
                       </option>
                     ))}
-                  </select>
-                </div>
-
-                <div className="flex flex-col gap-1.5 md:col-span-2">
-                  <label htmlFor="rm-location" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Location / Wing
-                  </label>
-                  <input
-                    id="rm-location"
-                    type="text"
-                    value={form.location}
-                    onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-                    placeholder="e.g. Executive Wing • Pool View"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
+                  </Select>
                 </div>
 
                 <div className="flex flex-col gap-1.5 md:col-span-2">
@@ -1008,7 +1068,7 @@ export function AddEditRoomClient({
                     type="text"
                     value={form.description}
                     onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                    placeholder="Corner Courtyard View • Connecting Door to 401"
+                    placeholder="Enter room description or special notes (optional)"
                     className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
@@ -1025,7 +1085,7 @@ export function AddEditRoomClient({
                       onChange={(e) =>
                         setForm((f) => ({ ...f, statusReason: e.target.value }))
                       }
-                      placeholder="Reason for updating room status..."
+                      placeholder="Enter reason for updating room status (optional)"
                       className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                     />
                   </div>
@@ -1041,28 +1101,29 @@ export function AddEditRoomClient({
                     data-design-text-token="label-md"
                     className="font-label text-label-md text-on-surface block"
                   >
-                    Operational Status
+                    Operational Status <span className="text-error">*</span>
                   </label>
                   <p data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
                     Select the current operational status for this room.
                   </p>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <select
+                  <Select
                     id="rm-operational-status"
                     aria-label="Operational Status"
                     value={form.status}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, status: e.target.value as RoomStatus }))
-                    }
-                    className="h-10 pl-gutter-md pr-9 min-w-[180px] rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, status: e.target.value as RoomStatus }));
+                      if (errors.status) setErrors((prev) => ({ ...prev, status: "" }));
+                    }}
+                    className="min-w-[180px]"
                   >
                     {allowedStatuses.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {errors.status ? (
                     <span className="font-supporting text-supporting-sm text-error">
                       {errors.status}
@@ -1071,36 +1132,17 @@ export function AddEditRoomClient({
                 </div>
               </div>
             </section>
-
-            <footer className="pt-gutter-lg border-t border-border flex items-center justify-end gap-gutter-md">
-              <Link
-                href="/dashboard/room-inventory"
-                prefetch={false}
-                className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-              >
-                <span data-design-text-token="label-md">Cancel</span>
-              </Link>
-              <PermissionGate
-                permission={mode === "edit" ? "rooms.update" : "rooms.create"}
-                hotelId={editingRoom?.hotelId ?? form.hotelId}
-              >
-                <button
-                  type="submit"
-                  disabled={hotelsLoading}
-                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-md"
-                >
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                  <span data-design-text-token="label-md">
-                    {mode === "edit" ? "Update Room" : "Save Room"}
-                  </span>
-                </button>
-              </PermissionGate>
-            </footer>
           </form>
         </main>
       </div>
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -953,3 +953,67 @@ export const stayExtensions = pgTable(
     check("stay_extensions_charges_non_negative", sql`${table.additionalCharges} >= 0`),
   ],
 );
+
+/** M09 – Persistent Payment & EDC Transaction Ledger (idempotent & provider-ready). */
+export const paymentTransactions = pgTable(
+  "payment_transactions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    walkInId: uuid("walk_in_id").references(() => walkInBookings.id, { onDelete: "set null" }),
+    allocationId: uuid("allocation_id").references(() => roomAllocations.id, {
+      onDelete: "set null",
+    }),
+    bookingCode: text("booking_code"),
+    guestName: text("guest_name"),
+    paymentType: text("payment_type").notNull().default("payment"),
+    method: text("method").notNull(),
+    flow: text("flow").notNull().default("terminal"),
+    provider: text("provider").notNull().default("manual"),
+    providerPaymentId: text("provider_payment_id"),
+    providerReference: text("provider_reference"),
+    retrievalReferenceNumber: text("retrieval_reference_number"),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    refundedAmount: numeric("refunded_amount", { precision: 12, scale: 2 }).default("0").notNull(),
+    currency: text("currency").default("INR").notNull(),
+    status: text("status").notNull().default("pending"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    failureReason: text("failure_reason"),
+    receivedBy: text("received_by"),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("payment_transactions_hotel_idempotency_unique").on(
+      table.hotelId,
+      table.idempotencyKey,
+    ),
+    index("payment_transactions_hotel_status_idx").on(table.hotelId, table.status, table.createdAt),
+  ],
+);
+
+/** M09 – Persistent Shift Cash Drawer & Handover Collections. */
+export const cashCollections = pgTable(
+  "cash_collections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    shift: text("shift").notNull(),
+    cashierName: text("cashier_name").notNull(),
+    previousCashierName: text("previous_cashier_name").default("—").notNull(),
+    openingBalance: numeric("opening_balance", { precision: 12, scale: 2 }).default("0").notNull(),
+    cashCollected: numeric("cash_collected", { precision: 12, scale: 2 }).default("0").notNull(),
+    closingBalance: numeric("closing_balance", { precision: 12, scale: 2 }).default("0").notNull(),
+    status: text("status").default("Drawer Open").notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("cash_collections_hotel_created_idx").on(table.hotelId, table.createdAt)],
+);

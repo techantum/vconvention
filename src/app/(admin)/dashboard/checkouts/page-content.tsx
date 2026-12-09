@@ -469,11 +469,8 @@ export function CheckoutsContent() {
     <main className="flex-1 p-gutter-xl pb-24 flex flex-col gap-gutter-xl">
       <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
         <div className="flex flex-col gap-gutter-xs">
-          <h1
-            data-design-text-token="page-title"
-            className="font-title text-page-title text-on-surface"
-          >
-            {"Checkouts"}
+          <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
+            Checkouts
           </h1>
           <p
             data-design-text-token="body-md"
@@ -485,7 +482,7 @@ export function CheckoutsContent() {
         <button
           type="button"
           onClick={() => router.push("/dashboard/invoices")}
-          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
+          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted cursor-pointer"
         >
           <svg
             className="w-4 h-4 text-on-surface-muted"
@@ -526,7 +523,7 @@ export function CheckoutsContent() {
       ) : null}
 
       <section
-        aria-label="Today's Departures"
+        aria-label="Active Stays for Checkout"
         className="bg-surface-card border border-border rounded-card overflow-visible"
       >
         <div className="p-gutter-xl border-b border-border flex flex-wrap items-center gap-gutter-md">

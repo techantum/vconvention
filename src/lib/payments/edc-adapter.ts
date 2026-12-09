@@ -1,4 +1,4 @@
-export const EDC_PAYMENT_METHODS = ["card", "upi"] as const;
+export const EDC_PAYMENT_METHODS = ["debit_card", "credit_card", "card", "upi"] as const;
 export type EdcPaymentMethod = (typeof EDC_PAYMENT_METHODS)[number];
 
 export const EDC_PAYMENT_FLOWS = ["terminal", "remote"] as const;
@@ -14,7 +14,7 @@ export const EDC_PAYMENT_STATUSES = [
 export type EdcPaymentStatus = (typeof EDC_PAYMENT_STATUSES)[number];
 
 export type EdcProviderCapabilities = {
-  supports: Readonly<Record<EdcPaymentMethod, readonly EdcPaymentFlow[]>>;
+  supports: Readonly<Partial<Record<EdcPaymentMethod, readonly EdcPaymentFlow[]>>>;
 };
 
 export function isEdcPaymentSupported(
@@ -22,7 +22,7 @@ export function isEdcPaymentSupported(
   method: EdcPaymentMethod,
   flow: EdcPaymentFlow,
 ) {
-  return capabilities.supports[method].includes(flow);
+  return capabilities.supports[method]?.includes(flow) ?? false;
 }
 
 export type EdcPaymentRequest = {

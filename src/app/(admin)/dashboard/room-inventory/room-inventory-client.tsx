@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   FALLBACK_HOTELS,
   INITIAL_ROOM_INVENTORY,
   ROOM_BLOCK_REASONS,
-  ROOM_CATEGORIES,
   ROOM_STATUSES,
   addDaysIsoDate,
   buildFloorOptions,
@@ -435,8 +436,10 @@ export function RoomInventoryClient({
   }, [rooms, hotels, selectedHotel]);
 
   const categoryOptions = useMemo(() => {
-    const dynamic = hotelRooms.map((r) => r.category).filter(Boolean);
-    return Array.from(new Set([...ROOM_CATEGORIES, ...dynamic]));
+    const unique = Array.from(
+      new Set(hotelRooms.map((r) => r.category.trim()).filter(Boolean)),
+    );
+    return unique.sort((a, b) => a.localeCompare(b));
   }, [hotelRooms]);
 
   const floorOptions = useMemo(
@@ -776,7 +779,7 @@ export function RoomInventoryClient({
         {/* Main Content */}
         <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
           {/* Page Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+          <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
             <div className="flex flex-col gap-gutter-xs min-w-0">
               <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                 Room Inventory
@@ -794,6 +797,7 @@ export function RoomInventoryClient({
                 onChange={(e) => {
                   const nextKey = e.target.value;
                   setSelectedHotelKey(nextKey);
+                  setCategoryFilter("all");
                   setFloorFilter("all");
                   setPage(1);
                   saveSelectedHotelKey(nextKey);
@@ -807,7 +811,8 @@ export function RoomInventoryClient({
                 ))}
               </Select>
 
-              <Link
+              <Button
+                variant="primary"
                 href={
                   selectedHotel
                     ? `/dashboard/add-room?${new URLSearchParams(
@@ -817,17 +822,15 @@ export function RoomInventoryClient({
                       ).toString()}`
                     : "/dashboard/add-room"
                 }
-                prefetch={false}
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change whitespace-nowrap shrink-0"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg className="w-4 h-4 group-hover:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
                   <path d="M12 5v14" />
                 </svg>
                 <span data-design-text-token="label-md" className="font-label text-label-md">
                   Add Room
                 </span>
-              </Link>
+              </Button>
             </div>
           </div>
 
@@ -947,9 +950,6 @@ export function RoomInventoryClient({
                       Floor
                     </th>
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                      Location
-                    </th>
-                    <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                       Housekeeping Status
                     </th>
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
@@ -964,7 +964,7 @@ export function RoomInventoryClient({
                   {paginatedRooms.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={7}
                         className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
                       >
                         No rooms match your current search or filter criteria.
@@ -998,9 +998,6 @@ export function RoomInventoryClient({
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
                             {room.floor}
                           </td>
-                          <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                            {room.location || "—"}
-                          </td>
                           <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${getHousekeepingBadgeClasses(
@@ -1031,21 +1028,21 @@ export function RoomInventoryClient({
                           </td>
                           <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-gutter-xs">
-                              <button
-                                type="button"
+                              <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => openDetailsModal(room)}
-                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
                               >
                                 View
-                              </button>
+                              </Button>
                               <PermissionGate permission="rooms.update" hotelId={room.hotelId}>
-                                <Link
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
                                   href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
-                                  prefetch={false}
-                                  className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
                                 >
                                   Edit
-                                </Link>
+                                </Button>
                               </PermissionGate>
                             </div>
                           </td>
@@ -1546,17 +1543,11 @@ export function RoomInventoryClient({
 
       {/* Toast Notification */}
       {toast ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-6 right-6 z-50 px-gutter-lg py-gutter-md rounded-control border shadow-md font-label text-label-md ${
-            toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
-          }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </div>
   );

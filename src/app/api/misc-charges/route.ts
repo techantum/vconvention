@@ -1,9 +1,9 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const lineItemSchema = z.object({
   chargeCategory: z.string().trim().min(1, "Charge category is required.").max(80),
@@ -35,15 +35,24 @@ function computeAmount(item: z.infer<typeof lineItemSchema>): number {
 
 export async function GET(request: Request) {
   try {
-    await requireSession(request.headers);
     const url = new URL(request.url);
     const hotelIdParam = url.searchParams.get("hotelId");
     const categoryParam = url.searchParams.get("category");
     const statusParam = url.searchParams.get("status");
+    const requestedHotelId =
+      hotelIdParam && hotelIdParam !== "all" ? z.uuid().parse(hotelIdParam) : null;
+
+    const { allowedHotelIds } = await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.view", "misc_charges.view"],
+      requestedHotelId,
+    );
 
     const conditions = [];
-    if (hotelIdParam && hotelIdParam !== "all") {
-      conditions.push(eq(miscellaneousCharges.hotelId, z.uuid().parse(hotelIdParam)));
+    if (requestedHotelId) {
+      conditions.push(eq(miscellaneousCharges.hotelId, requestedHotelId));
+    } else if (allowedHotelIds !== "all") {
+      conditions.push(inArray(miscellaneousCharges.hotelId, allowedHotelIds));
     }
     if (categoryParam && categoryParam !== "all") {
       conditions.push(eq(miscellaneousCharges.chargeCategory, categoryParam));
@@ -94,8 +103,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireSession(request.headers);
     const body = createChargeSchema.parse(await request.json());
+    const { session } = await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.create", "misc_charges.create"],
+      body.hotelId,
+    );
 
     const created = await db.transaction(async (tx) => {
       const insertedRows = [];
