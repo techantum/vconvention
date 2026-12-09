@@ -62,18 +62,12 @@ async function getBaseNav(): Promise<string | null> {
       '<div class="nav-group" data-open="true">',
       '<div class="nav-group" data-open="false">',
     )
-    .replace(
-      'aria-expanded="true">',
-      'aria-expanded="false">',
-    )
+    .replace('aria-expanded="true">', 'aria-expanded="false">')
     .replace(
       'data-lucide="layout-dashboard" class="w-4 h-4 text-primary"',
       'data-lucide="layout-dashboard" class="w-4 h-4 text-on-surface-muted"',
     )
-    .replace(
-      'data-lucide="chevron-down"',
-      'data-lucide="chevron-right"',
-    )
+    .replace('data-lucide="chevron-down"', 'data-lucide="chevron-right"')
     .replace(
       '<div class="nav-group-items mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">',
       '<div class="nav-group-items hidden mt-gutter-xs pl-7 flex flex-col gap-gutter-xs">',
@@ -203,7 +197,10 @@ export async function GET(request: Request, context: { params: Promise<{ slug?: 
     return new NextResponse("Not found", { status: 404 });
   }
 
-  const key = slug?.[0] ?? "super-admin-dashboard";
+  const key = slug?.[0];
+  if (!key) {
+    return new NextResponse("Not found", { status: 404 });
+  }
   if (!/^[a-z0-9-]+$/.test(key)) {
     return new NextResponse("Not found", { status: 404 });
   }

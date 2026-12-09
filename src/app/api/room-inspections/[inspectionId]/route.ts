@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import {
   hotels,
@@ -10,6 +9,7 @@ import {
   rooms,
 } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const updateItemSchema = z.object({
   id: z.uuid(),
@@ -44,7 +44,6 @@ export async function GET(
   context: { params: Promise<{ inspectionId: string }> },
 ) {
   try {
-    await requireSession(request.headers);
     const { inspectionId } = await context.params;
     const validId = z.uuid().parse(inspectionId);
 
@@ -80,6 +79,12 @@ export async function GET(
       throw new AppError(404, "INSPECTION_NOT_FOUND", "Room inspection not found.");
     }
 
+    await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.view", "room_inspections.view", "room_readiness.view"],
+      row.hotelId,
+    );
+
     const items = await db
       .select()
       .from(roomInspectionVerificationItems)
@@ -103,10 +108,29 @@ export async function PATCH(
   context: { params: Promise<{ inspectionId: string }> },
 ) {
   try {
-    const session = await requireSession(request.headers);
     const { inspectionId } = await context.params;
     const validId = z.uuid().parse(inspectionId);
     const body = patchInspectionSchema.parse(await request.json());
+
+    const [target] = await db
+      .select({ hotelId: roomInspectionsVerifications.hotelId })
+      .from(roomInspectionsVerifications)
+      .where(eq(roomInspectionsVerifications.id, validId))
+      .limit(1);
+
+    if (!target) {
+      throw new AppError(404, "INSPECTION_NOT_FOUND", "Room inspection not found.");
+    }
+
+    const requiredPermissions = body.exceptionApproved
+      ? ["room_operations_audits.approve", "room_inspections.approve", "room_operations_audits.update"]
+      : ["room_operations_audits.update", "room_inspections.update", "room_readiness.update"];
+
+    const { session } = await requireRoutePermission(
+      request.headers,
+      requiredPermissions,
+      target.hotelId,
+    );
 
     const updated = await db.transaction(async (tx) => {
       const [existing] = await tx
