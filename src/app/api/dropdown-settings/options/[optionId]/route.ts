@@ -26,6 +26,44 @@ export async function PATCH(request: Request, context: { params: Promise<{ optio
     const validId = z.uuid().parse(optionId);
     const body = updateOptionSchema.parse(await request.json());
 
+    const [current] = await db
+      .select()
+      .from(dropdownOptions)
+      .where(eq(dropdownOptions.id, validId))
+      .limit(1);
+
+    if (!current) {
+      throw new AppError(404, "OPTION_NOT_FOUND", "Dropdown option not found.");
+    }
+
+    if (body.label !== undefined || body.value !== undefined) {
+      const siblings = await db
+        .select({
+          id: dropdownOptions.id,
+          label: dropdownOptions.label,
+          value: dropdownOptions.value,
+        })
+        .from(dropdownOptions)
+        .where(eq(dropdownOptions.groupId, current.groupId));
+
+      const nextLabel = (body.label ?? current.label).trim().toLowerCase();
+      const nextValue = (body.value ?? current.value).trim().toLowerCase();
+      if (
+        siblings.some(
+          (opt) =>
+            opt.id !== validId &&
+            (opt.value.trim().toLowerCase() === nextValue ||
+              opt.label.trim().toLowerCase() === nextLabel),
+        )
+      ) {
+        throw new AppError(
+          409,
+          "OPTION_EXISTS",
+          "An option with this label or value already exists.",
+        );
+      }
+    }
+
     const [updated] = await db
       .update(dropdownOptions)
       .set({
