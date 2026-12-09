@@ -85,11 +85,20 @@ export const createWalkInBookingSchema = z
     guestEmail: z
       .string()
       .trim()
-      .min(1, "Email address is required.")
       .max(160, "Email address is too long.")
-      .email("Enter a valid email address (e.g., guest@domain.com).")
-      .transform((val) => val.toLowerCase()),
-    idProofType: z.enum(WALK_IN_ID_PROOF_TYPES).default("aadhaar"),
+      .optional()
+      .nullable()
+      .transform((val) => (val ? val.toLowerCase() : ""))
+      .refine(
+        (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+        "Enter a valid email address (e.g., guest@domain.com).",
+      ),
+    idProofType: z
+      .string()
+      .trim()
+      .min(1, "Please select an ID proof type.")
+      .max(80)
+      .default("aadhaar"),
     specialRequests: z
       .string()
       .trim()

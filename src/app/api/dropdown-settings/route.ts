@@ -10,6 +10,7 @@ const INSPECTION_TYPE_KEY = "inspection_type";
 const BEDDING_CONFIGURATION_KEY = "bedding_configuration";
 const DEFAULT_MEAL_PLAN_KEY = "default_meal_plan";
 const SHIFT_WINDOW_KEY = "shift_window";
+const ID_PROOF_TYPE_KEY = "id_proof_type";
 
 async function ensureGroup(
   key: string,
@@ -81,6 +82,7 @@ async function ensureDefaultGroups() {
     beddingConfigGroup,
     defaultMealPlanGroup,
     shiftWindowGroup,
+    idProofTypeGroup,
   ] = await Promise.all([
     ensureGroup(
       ITEM_TYPE_KEY,
@@ -134,6 +136,16 @@ async function ensureDefaultGroups() {
         { label: "Night Shift (23:00 – 07:00)", value: "night", sortOrder: 3 },
       ],
     ),
+    ensureGroup(
+      ID_PROOF_TYPE_KEY,
+      "ID Proof Type",
+      "ID proof types selectable in Walk-In Booking.",
+      [
+        { label: "Aadhaar Card", value: "aadhaar", sortOrder: 1 },
+        { label: "Passport", value: "passport", sortOrder: 2 },
+        { label: "Driving License", value: "dl", sortOrder: 3 },
+      ],
+    ),
   ]);
   return {
     itemTypeGroup,
@@ -141,6 +153,7 @@ async function ensureDefaultGroups() {
     beddingConfigGroup,
     defaultMealPlanGroup,
     shiftWindowGroup,
+    idProofTypeGroup,
   };
 }
 
@@ -168,6 +181,7 @@ export async function GET(request: Request) {
       beddingConfigGroup,
       defaultMealPlanGroup,
       shiftWindowGroup,
+      idProofTypeGroup,
     } = await ensureDefaultGroups();
     const url = new URL(request.url);
     const activeOnly = url.searchParams.get("activeOnly") === "true";
@@ -179,6 +193,7 @@ export async function GET(request: Request) {
       beddingConfigGroup,
       defaultMealPlanGroup,
       shiftWindowGroup,
+      idProofTypeGroup,
     ];
     const allRows = await db
       .select()
@@ -208,7 +223,9 @@ export async function GET(request: Request) {
               ? "Room Pricing"
               : g.key === SHIFT_WINDOW_KEY
                 ? "Service Manager Assignments"
-                : "Room Assets & Amenities",
+                : g.key === ID_PROOF_TYPE_KEY
+                  ? "Walk-In Booking"
+                  : "Room Assets & Amenities",
       description: g.description ?? "",
       options: allRows
         .filter((row) => row.groupId === g.id && (activeOnly ? row.isActive : true))
@@ -259,12 +276,23 @@ export async function POST(request: Request) {
     }
 
     const existing = await db
-      .select({ id: dropdownOptions.id, value: dropdownOptions.value })
+      .select({
+        id: dropdownOptions.id,
+        label: dropdownOptions.label,
+        value: dropdownOptions.value,
+      })
       .from(dropdownOptions)
       .where(eq(dropdownOptions.groupId, targetGroupId));
 
-    if (existing.some((opt) => opt.value.toLowerCase() === resolvedValue.toLowerCase())) {
-      throw new AppError(409, "OPTION_EXISTS", "An option with this value already exists.");
+    const normalizedLabel = body.label.trim().toLowerCase();
+    if (
+      existing.some(
+        (opt) =>
+          opt.value.toLowerCase() === resolvedValue.toLowerCase() ||
+          opt.label.trim().toLowerCase() === normalizedLabel,
+      )
+    ) {
+      throw new AppError(409, "OPTION_EXISTS", "An option with this label or value already exists.");
     }
 
     const [created] = await db
