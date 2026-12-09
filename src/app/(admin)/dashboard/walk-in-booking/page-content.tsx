@@ -5,15 +5,27 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import {
   isValidGuestEmail,
   isValidGuestName,
   isValidGuestPhone,
   parseCurrencyAmount,
   type WalkInActionMode,
-  type WalkInIdProofType,
   type WalkInPaymentMode,
 } from "@/lib/validations/walk-in-bookings";
+
+type IdProofOption = {
+  id: string;
+  label: string;
+  value: string;
+};
+
+const DEFAULT_ID_PROOF_OPTIONS: IdProofOption[] = [
+  { id: "default-aadhaar", label: "Aadhaar Card", value: "aadhaar" },
+  { id: "default-passport", label: "Passport", value: "passport" },
+  { id: "default-dl", label: "Driving License", value: "dl" },
+];
 import {
   loadRoomInventory,
   saveRoomInventory,
@@ -338,7 +350,8 @@ export function WalkInBookingContent() {
   const [additionalGuestNames, setAdditionalGuestNames] = useState<string[]>([]);
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
-  const [idProofType, setIdProofType] = useState<"" | WalkInIdProofType>("");
+  const [idProofType, setIdProofType] = useState("");
+  const [idProofOptions, setIdProofOptions] = useState<IdProofOption[]>(DEFAULT_ID_PROOF_OPTIONS);
   const [specialRequests, setSpecialRequests] = useState("");
 
   const [paymentMode, setPaymentMode] = useState<"" | WalkInPaymentMode>("");
@@ -376,6 +389,33 @@ export function WalkInBookingContent() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, isError });
     toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiJson<{ options: Array<{ id: string; label: string; value: string }> }>(
+      "/api/dropdown-settings?key=id_proof_type&activeOnly=true",
+    )
+      .then((res) => {
+        if (cancelled || !Array.isArray(res.options) || res.options.length === 0) return;
+        const seen = new Set<string>();
+        const unique: IdProofOption[] = [];
+        for (const opt of res.options) {
+          const norm = opt.value.trim().toLowerCase();
+          if (!norm || seen.has(norm)) continue;
+          seen.add(norm);
+          unique.push({ id: opt.id, label: opt.label, value: opt.value });
+        }
+        if (unique.length > 0) {
+          setIdProofOptions(unique);
+        }
+      })
+      .catch(() => {
+        // Keep default ID proof options if dropdown settings fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -906,9 +946,7 @@ export function WalkInBookingContent() {
     }
 
     const trimmedEmail = guestEmail.trim();
-    if (!trimmedEmail) {
-      addErr("guestEmail", "Email address is required.", emailRef.current);
-    } else if (!isValidGuestEmail(trimmedEmail)) {
+    if (trimmedEmail && !isValidGuestEmail(trimmedEmail)) {
       addErr(
         "guestEmail",
         "Enter a valid email address (e.g., guest@domain.com).",
@@ -1213,7 +1251,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Hotel / Organisation
+                  Hotel / Organisation <span className="text-error">*</span>
                 </label>
                 <Select
                   id="hotel-select"
@@ -1245,7 +1283,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Check-In Date
+                  Check-In Date <span className="text-error">*</span>
                 </label>
                 <input
                   ref={checkInRef}
@@ -1265,7 +1303,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Check-Out Date
+                  Check-Out Date <span className="text-error">*</span>
                 </label>
                 <input
                   ref={checkOutRef}
@@ -1286,7 +1324,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Room Category
+                  Room Category <span className="text-error">*</span>
                 </label>
                 <Select
                   id="room-category"
@@ -1321,7 +1359,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Assign Available Room
+                  Assign Available Room <span className="text-error">*</span>
                 </label>
                 <Select
                   id="room-number"
@@ -1363,7 +1401,7 @@ export function WalkInBookingContent() {
                       data-design-text-token="label-md"
                       className="font-label text-label-md text-on-surface"
                     >
-                      Adults
+                      Adults <span className="text-error">*</span>
                     </label>
                     <Select
                       id="adults-count"
@@ -1462,7 +1500,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Full Name
+                  Full Name <span className="text-error">*</span>
                 </label>
                 <input
                   ref={nameRef}
@@ -1538,7 +1576,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Mobile Number
+                  Mobile Number <span className="text-error">*</span>
                 </label>
                 <input
                   ref={phoneRef}
@@ -1586,7 +1624,7 @@ export function WalkInBookingContent() {
                   ref={emailRef}
                   id="guest-email"
                   type="email"
-                  placeholder="Enter email address (guest@domain.com)"
+                  placeholder="Enter email address"
                   aria-invalid={Boolean(fieldErrors.guestEmail)}
                   value={guestEmail}
                   onChange={(e) => {
@@ -1615,7 +1653,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  ID Proof Type
+                  ID Proof Type <span className="text-error">*</span>
                 </label>
                 <Select
                   id="id-type"
@@ -1623,16 +1661,18 @@ export function WalkInBookingContent() {
                   value={idProofType}
                   onChange={(e) => {
                     clearFieldError("idProofType");
-                    setIdProofType(e.target.value as "" | WalkInIdProofType);
+                    setIdProofType(e.target.value);
                   }}
                   wrapperClassName="relative w-full"
                   className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.idProofType))}
                   iconClassName="w-4 h-4 right-3"
                 >
                   <option value="">Select ID proof type</option>
-                  <option value="aadhaar">Aadhaar Card</option>
-                  <option value="passport">Passport</option>
-                  <option value="dl">Driving License</option>
+                  {idProofOptions.map((opt) => (
+                    <option key={opt.id} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </Select>
                 {renderFieldError(fieldErrors.idProofType, "err-walkin-idtype")}
               </div>
@@ -1673,7 +1713,7 @@ export function WalkInBookingContent() {
                   data-design-text-token="label-md"
                   className="font-label text-label-md text-on-surface"
                 >
-                  Payment Mode
+                  Payment Mode <span className="text-error">*</span>
                 </label>
                 <Select
                   id="payment-mode"
@@ -1906,22 +1946,11 @@ export function WalkInBookingContent() {
       </form>
 
       {toast ? (
-        <div
-          id="walkin-toast"
-          role="status"
-          aria-live="polite"
-          style={
-            toast.isError
-              ? undefined
-              : { backgroundColor: "#16a34a", color: "#ffffff", borderColor: "#15803d" }
-          }
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-green-600 text-white border-green-700"
-            }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </main>
   );

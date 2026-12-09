@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import {
   ALLOCATION_SOURCES,
   ROOM_BLOCK_REASONS,
@@ -1569,7 +1570,7 @@ export function RoomAvailabilityClient({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-code" className="font-label text-label-md text-on-surface">
-                    Reservation Code *
+                    Reservation Code <span className="text-error">*</span>
                   </label>
                   <input
                     id="alloc-code"
@@ -1582,7 +1583,7 @@ export function RoomAvailabilityClient({
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-guest" className="font-label text-label-md text-on-surface">
-                    Guest Name *
+                    Guest Name <span className="text-error">*</span>
                   </label>
                   <input
                     id="alloc-guest"
@@ -1597,7 +1598,7 @@ export function RoomAvailabilityClient({
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-checkin" className="font-label text-label-md text-on-surface">
-                    Check-In *
+                    Check-In <span className="text-error">*</span>
                   </label>
                   <input
                     id="alloc-checkin"
@@ -1610,7 +1611,7 @@ export function RoomAvailabilityClient({
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-checkout" className="font-label text-label-md text-on-surface">
-                    Check-Out *
+                    Check-Out <span className="text-error">*</span>
                   </label>
                   <input
                     id="alloc-checkout"
@@ -1754,7 +1755,7 @@ export function RoomAvailabilityClient({
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="blk-reason" className="font-label text-label-md text-on-surface">
-                  Blocking Reason *
+                  Blocking Reason <span className="text-error">*</span>
                 </label>
                 <Select
                   id="blk-reason"
@@ -1775,7 +1776,7 @@ export function RoomAvailabilityClient({
               <div className="grid grid-cols-2 gap-gutter-md">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="blk-start" className="font-label text-label-md text-on-surface">
-                    Start Date *
+                    Start Date <span className="text-error">*</span>
                   </label>
                   <input
                     id="blk-start"
@@ -1788,7 +1789,7 @@ export function RoomAvailabilityClient({
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="blk-end" className="font-label text-label-md text-on-surface">
-                    End Date *
+                    End Date <span className="text-error">*</span>
                   </label>
                   <input
                     id="blk-end"
@@ -2174,19 +2175,12 @@ export function RoomAvailabilityClient({
         </div>
       ) : null}
 
-      {/* Toast */}
       {toast ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-6 right-6 z-50 px-gutter-lg py-gutter-md rounded-control border shadow-md font-label text-label-md ${
-            toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
-          }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </div>
   );
