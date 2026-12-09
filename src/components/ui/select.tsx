@@ -3,15 +3,19 @@
 import {
   Children,
   isValidElement,
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
+import { createPortal } from "react-dom";
 
 export type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   wrapperClassName?: string;
@@ -82,17 +86,65 @@ export function Select({
   });
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
 
   const currentValue = isControlled ? String(value ?? "") : uncontrolledValue;
   const selectedOption =
     options.find((opt) => opt.value === currentValue) ?? options[0] ?? null;
 
+  const updateMenuPosition = useCallback(() => {
+    const triggerEl = wrapperRef.current;
+    if (!triggerEl) return;
+
+    const rect = triggerEl.getBoundingClientRect();
+    const gap = 6;
+    const viewportPadding = 8;
+    const maxMenuHeight = 256;
+    const measuredHeight =
+      listboxRef.current?.offsetHeight ?? Math.min(maxMenuHeight, options.length * 40 + 10);
+    const measuredWidth = listboxRef.current?.offsetWidth ?? rect.width;
+
+    const spaceBelow = window.innerHeight - rect.bottom - gap - viewportPadding;
+    const spaceAbove = rect.top - gap - viewportPadding;
+    const openUpward = spaceBelow < measuredHeight && spaceAbove > spaceBelow;
+
+    const maxLeft = Math.max(viewportPadding, window.innerWidth - measuredWidth - viewportPadding);
+    const left = Math.min(Math.max(viewportPadding, rect.left), maxLeft);
+
+    if (openUpward) {
+      setMenuStyle({
+        position: "fixed",
+        left,
+        bottom: window.innerHeight - rect.top + gap,
+        minWidth: rect.width,
+        maxHeight: Math.max(120, Math.min(maxMenuHeight, spaceAbove)),
+      });
+    } else {
+      setMenuStyle({
+        position: "fixed",
+        left,
+        top: rect.bottom + gap,
+        minWidth: rect.width,
+        maxHeight: Math.max(120, Math.min(maxMenuHeight, spaceBelow)),
+      });
+    }
+  }, [options.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updateMenuPosition();
+  }, [open, updateMenuPosition]);
+
   useEffect(() => {
     if (!open) return;
 
     function handleOutsideClick(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      const insideWrapper = wrapperRef.current?.contains(target) ?? false;
+      const insideListbox = listboxRef.current?.contains(target) ?? false;
+      if (!insideWrapper && !insideListbox) {
         setOpen(false);
       }
     }
@@ -101,14 +153,24 @@ export function Select({
         setOpen(false);
       }
     }
+    function handleViewportChange(event: Event) {
+      if (event.type === "scroll" && listboxRef.current?.contains(event.target as Node)) {
+        return;
+      }
+      updateMenuPosition();
+    }
 
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("scroll", handleViewportChange, true);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleViewportChange);
+      window.removeEventListener("scroll", handleViewportChange, true);
     };
-  }, [open]);
+  }, [open, updateMenuPosition]);
 
   function commitSelection(option: ParsedOption) {
     if (option.disabled) return;
@@ -201,7 +263,10 @@ export function Select({
         }}
         onKeyDown={handleTriggerKeyDown}
         onBlur={(e) => {
-          if (onBlur && !wrapperRef.current?.contains(e.relatedTarget as Node)) {
+          const related = e.relatedTarget as Node | null;
+          const insideWrapper = related ? (wrapperRef.current?.contains(related) ?? false) : false;
+          const insideListbox = related ? (listboxRef.current?.contains(related) ?? false) : false;
+          if (onBlur && !insideWrapper && !insideListbox) {
             onBlur(e as unknown as React.FocusEvent<HTMLSelectElement>);
           }
         }}
@@ -225,53 +290,58 @@ export function Select({
         <path d="m6 9 6 6 6-6" />
       </svg>
 
-      {open && options.length > 0 ? (
-        <div
-          id={listboxId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className="absolute left-0 top-full z-50 mt-1.5 min-w-full w-max max-w-[280px] max-h-64 overflow-y-auto rounded-card border border-border bg-surface-card py-1 shadow-lg"
-        >
-          {options.map((opt, idx) => {
-            const isSelected = opt.value === currentValue;
-            const isHighlighted = idx === highlightedIndex;
-            return (
-              <button
-                key={`${opt.value}-${idx}`}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                disabled={opt.disabled}
-                onMouseEnter={() => setHighlightedIndex(idx)}
-                onClick={() => commitSelection(opt)}
-                className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-body text-body-md transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isSelected
-                    ? "bg-primary-container text-primary font-medium"
-                    : isHighlighted
-                      ? "bg-surface-muted text-on-surface"
-                      : "text-on-surface hover:bg-surface-muted"
-                }`}
-              >
-                <span className="truncate">{opt.label}</span>
-                {isSelected ? (
-                  <svg
-                    className="h-4 w-4 shrink-0 text-primary"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+      {open && options.length > 0 && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={listboxRef}
+              id={listboxId}
+              role="listbox"
+              aria-label={ariaLabel}
+              style={menuStyle ?? { position: "fixed", visibility: "hidden" }}
+              className="z-[100] w-max max-w-[280px] overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-card border border-border bg-surface-card py-1 shadow-lg"
+            >
+              {options.map((opt, idx) => {
+                const isSelected = opt.value === currentValue;
+                const isHighlighted = idx === highlightedIndex;
+                return (
+                  <button
+                    key={`${opt.value}-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    disabled={opt.disabled}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onClick={() => commitSelection(opt)}
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-body text-body-md transition-colors duration-state-change disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isSelected
+                        ? "bg-primary-container text-primary font-medium"
+                        : isHighlighted
+                          ? "bg-surface-muted text-on-surface"
+                          : "text-on-surface hover:bg-surface-muted"
+                    }`}
                   >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+                    <span className="truncate">{opt.label}</span>
+                    {isSelected ? (
+                      <svg
+                        className="h-4 w-4 shrink-0 text-primary"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
