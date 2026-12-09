@@ -1,6 +1,11 @@
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { hotels, serviceAssignments } from "@/lib/db/domain-schema";
+import {
+  hotels,
+  roomInspectionsVerifications,
+  rooms,
+  serviceAssignments,
+} from "@/lib/db/domain-schema";
 
 export type ServiceAssignmentRecord = {
   id: string;
@@ -9,21 +14,27 @@ export type ServiceAssignmentRecord = {
   managerName: string;
   role: string;
   floor: string;
+  floorRoomCount: number;
   shift: "morning" | "evening" | "night";
   escalationContact: string | null;
   onDuty: boolean;
-  activeInspections: null;
+  activeInspections: number;
   createdAt: string;
   updatedAt: string;
 };
 
 type SelectedRow = Omit<
   ServiceAssignmentRecord,
-  "activeInspections" | "createdAt" | "updatedAt"
+  "activeInspections" | "floorRoomCount" | "createdAt" | "updatedAt"
 > & {
   createdAt: Date;
   updatedAt: Date;
 };
+
+function normalizeFloorKey(floorLabel: string): string {
+  const base = floorLabel.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim() ?? "";
+  return base.toLowerCase();
+}
 
 const serviceAssignmentSelection = {
   id: serviceAssignments.id,
@@ -39,13 +50,68 @@ const serviceAssignmentSelection = {
   updatedAt: serviceAssignments.updatedAt,
 };
 
-function mapServiceAssignment(row: SelectedRow): ServiceAssignmentRecord {
-  return {
-    ...row,
-    activeInspections: null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
+async function enrichServiceAssignments(rows: SelectedRow[]): Promise<ServiceAssignmentRecord[]> {
+  if (rows.length === 0) return [];
+
+  const hotelIds = Array.from(new Set(rows.map((r) => r.hotelId)));
+
+  const [hotelRooms, pendingInspections] = await Promise.all([
+    db
+      .select({
+        hotelId: rooms.hotelId,
+        floor: rooms.floor,
+      })
+      .from(rooms)
+      .where(and(inArray(rooms.hotelId, hotelIds), eq(rooms.isActive, true))),
+    db
+      .select({
+        id: roomInspectionsVerifications.id,
+        hotelId: roomInspectionsVerifications.hotelId,
+        inspectedByName: roomInspectionsVerifications.inspectedByName,
+        roomFloor: rooms.floor,
+      })
+      .from(roomInspectionsVerifications)
+      .leftJoin(rooms, eq(roomInspectionsVerifications.roomId, rooms.id))
+      .where(
+        and(
+          inArray(roomInspectionsVerifications.hotelId, hotelIds),
+          notInArray(roomInspectionsVerifications.overallStatus, ["Approved", "Passed"]),
+        ),
+      ),
+  ]);
+
+  const roomCountByHotelFloor = new Map<string, number>();
+  for (const r of hotelRooms) {
+    const key = `${r.hotelId}::${normalizeFloorKey(r.floor)}`;
+    roomCountByHotelFloor.set(key, (roomCountByHotelFloor.get(key) ?? 0) + 1);
+  }
+
+  return rows.map((row) => {
+    const floorKey = normalizeFloorKey(row.floor);
+    const managerKey = row.managerName.trim().toLowerCase();
+    const floorRoomCount = roomCountByHotelFloor.get(`${row.hotelId}::${floorKey}`) ?? 0;
+
+    let activeInspections = 0;
+    for (const insp of pendingInspections) {
+      if (insp.hotelId !== row.hotelId) continue;
+      const matchesManager =
+        Boolean(insp.inspectedByName) &&
+        insp.inspectedByName!.trim().toLowerCase() === managerKey;
+      const matchesFloor =
+        Boolean(insp.roomFloor) && normalizeFloorKey(insp.roomFloor!) === floorKey;
+      if (matchesManager || matchesFloor) {
+        activeInspections += 1;
+      }
+    }
+
+    return {
+      ...row,
+      floorRoomCount,
+      activeInspections,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  });
 }
 
 export async function listServiceAssignments(filter: {
@@ -65,7 +131,7 @@ export async function listServiceAssignments(filter: {
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(serviceAssignments.createdAt), asc(serviceAssignments.managerName));
 
-  return rows.map(mapServiceAssignment);
+  return enrichServiceAssignments(rows);
 }
 
 export async function findServiceAssignmentById(
@@ -78,7 +144,9 @@ export async function findServiceAssignmentById(
     .where(eq(serviceAssignments.id, id))
     .limit(1);
 
-  return row ? mapServiceAssignment(row) : null;
+  if (!row) return null;
+  const [enriched] = await enrichServiceAssignments([row]);
+  return enriched ?? null;
 }
 
 export async function insertServiceAssignment(
