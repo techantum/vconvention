@@ -49,6 +49,9 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/record-edit-payment": "/dashboard/payment-transactions",
   "/dashboard/record-payment": "/dashboard/payment-transactions",
   "/dashboard/schedule-edit-inspection": "/dashboard/room-inspections",
+  "/dashboard/add-reservation": "/dashboard/all-reservations",
+  "/dashboard/edit-reservation": "/dashboard/all-reservations",
+  "/dashboard/reservation-payments": "/dashboard/all-reservations",
   "/dashboard/add-edit-reservation": "/dashboard/all-reservations",
   "/dashboard/add-edit-stay-extension": "/dashboard/stay-extensions",
 };

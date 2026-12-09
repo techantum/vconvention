@@ -735,7 +735,7 @@ export function AvailabilityCalendarContent() {
                                 type="button"
                                 onClick={() =>
                                   router.push(
-                                    `/dashboard/add-edit-reservation?id=${encodeURIComponent(cell.bookingId!)}`,
+                                    `/dashboard/edit-reservation?id=${encodeURIComponent(cell.bookingId!)}`,
                                   )
                                 }
                                 title={`${cell.bookingCode ? `${cell.bookingCode} • ` : ""}${cell.label}`}

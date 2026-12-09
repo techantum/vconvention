@@ -30,6 +30,7 @@ import {
   type UpdateReservationInput,
 } from "@/lib/validations/reservations";
 import { listHotels } from "@/server/repositories/hotel-repository";
+import { listChannelConnectionsByHotelIds } from "@/server/repositories/ota-repository";
 import {
   findReservationById,
   listReservationsForHotels,
@@ -67,6 +68,10 @@ export type ReservationDto = {
   totalPayable: number;
   advanceAmount: number;
   dueAmount: number;
+  adults: number;
+  children: number;
+  idProofType: string;
+  specialRequests: string;
   paymentMode: string;
   paymentLabel: string;
   paymentTone: "success" | "warning" | "muted";
@@ -223,6 +228,10 @@ function toReservationDto(row: JoinedReservationRow): ReservationDto {
     totalPayable,
     advanceAmount,
     dueAmount: payment.dueAmount,
+    adults: Number(row.adults) || 1,
+    children: Number(row.children) || 0,
+    idProofType: row.idProofType ?? "",
+    specialRequests: row.specialRequests ?? "",
     paymentMode: row.paymentMode,
     paymentLabel: payment.paymentLabel,
     paymentTone: row.status === "cancelled" ? "muted" : payment.paymentTone,
@@ -253,8 +262,32 @@ export async function listReservationsWorkspace(userId: string, query: ListReser
       : "all";
 
   const scopedHotelIds = selectedHotelId === "all" ? hotelIds : [selectedHotelId];
-  const allHotelRows = await listReservationsForHotels(scopedHotelIds);
+  const [allHotelRows, channelConnections] = await Promise.all([
+    listReservationsForHotels(scopedHotelIds),
+    listChannelConnectionsByHotelIds(scopedHotelIds),
+  ]);
   const allDtos = allHotelRows.map(toReservationDto);
+
+  const sourceMap = new Map<string, string>();
+  for (const item of allDtos) {
+    if (item.sourceKey && !sourceMap.has(item.sourceKey)) {
+      sourceMap.set(item.sourceKey, item.sourceLabel);
+    }
+  }
+  for (const conn of channelConnections) {
+    if (conn.status === "disconnected") continue;
+    const mapped = mapAllocationSourceToKeys("ota", conn.channelName);
+    if (mapped.sourceKey && !sourceMap.has(mapped.sourceKey)) {
+      sourceMap.set(mapped.sourceKey, mapped.sourceLabel);
+    }
+  }
+  const sources = Array.from(sourceMap.entries())
+    .sort(([aKey, aLabel], [bKey, bLabel]) => {
+      if (aKey === "walk-in") return -1;
+      if (bKey === "walk-in") return 1;
+      return aLabel.localeCompare(bLabel);
+    })
+    .map(([value, label]) => ({ value, label }));
 
   const nowMs = Date.now();
   const sevenDaysAgoMs = nowMs - 7 * 86_400_000;
@@ -308,6 +341,7 @@ export async function listReservationsWorkspace(userId: string, query: ListReser
       code: h.code,
     })),
     selectedHotelId,
+    sources,
     summary: {
       totalReservations: allDtos.length,
       recent7DaysCount,
@@ -517,16 +551,21 @@ export async function updateReservation(
     }
 
     if (existing.walkInId) {
-      const nextPaymentMode = markPendingPayment
-        ? "later"
-        : existing.paymentMode === "later"
-          ? "upi"
-          : existing.paymentMode;
-      const nextAdvanceAmount = markPendingPayment
-        ? "0.00"
-        : Number(existing.advanceAmount) <= 0 || existing.paymentMode === "later"
-          ? input.totalPayable.toFixed(2)
-          : Math.min(Number(existing.advanceAmount), input.totalPayable).toFixed(2);
+      const nextPaymentMode =
+        input.paymentMode ??
+        (markPendingPayment
+          ? "later"
+          : existing.paymentMode === "later"
+            ? "upi"
+            : existing.paymentMode);
+      const nextAdvanceAmount =
+        input.advanceAmount !== undefined
+          ? Math.min(input.advanceAmount, input.totalPayable).toFixed(2)
+          : nextPaymentMode === "later" || markPendingPayment
+            ? "0.00"
+            : Number(existing.advanceAmount) <= 0 || existing.paymentMode === "later"
+              ? input.totalPayable.toFixed(2)
+              : Math.min(Number(existing.advanceAmount), input.totalPayable).toFixed(2);
 
       await tx
         .update(walkInBookings)
@@ -535,6 +574,15 @@ export async function updateReservation(
           categoryId: input.categoryId,
           guestName: input.guestName,
           guestPhone: input.guestPhone || existing.guestPhone,
+          ...(input.guestEmail !== undefined ? { guestEmail: input.guestEmail } : {}),
+          ...(input.adults !== undefined ? { adults: input.adults } : {}),
+          ...(input.children !== undefined ? { children: input.children } : {}),
+          ...(input.idProofType !== undefined && input.idProofType !== ""
+            ? { idProofType: input.idProofType }
+            : {}),
+          ...(input.specialRequests !== undefined
+            ? { specialRequests: input.specialRequests || null }
+            : {}),
           checkInDate: input.checkInDate,
           checkOutDate: input.checkOutDate,
           bookingStatus,
