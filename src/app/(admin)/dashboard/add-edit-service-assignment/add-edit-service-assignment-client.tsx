@@ -37,12 +37,14 @@ type ServiceAssignment = {
   onDuty: boolean;
 };
 
+type ShiftValue = "morning" | "evening" | "night";
+
 type AssignmentFormValues = {
   managerName: string;
   role: string;
   hotelId: string;
   floor: string;
-  shift: "morning" | "evening" | "night";
+  shift: "" | ShiftValue;
   escalationContact: string;
   onDuty: boolean;
 };
@@ -52,10 +54,39 @@ const EMPTY_FORM: AssignmentFormValues = {
   role: "",
   hotelId: "",
   floor: "",
-  shift: "morning",
+  shift: "",
   escalationContact: "",
   onDuty: true,
 };
+
+const DEFAULT_SHIFT_OPTIONS: Array<{ value: ShiftValue; label: string }> = [
+  { value: "morning", label: "Morning Shift (07:00 – 15:00)" },
+  { value: "evening", label: "Evening Shift (15:00 – 23:00)" },
+  { value: "night", label: "Night Shift (23:00 – 07:00)" },
+];
+
+function isValidShiftValue(val: string): val is ShiftValue {
+  return val === "morning" || val === "evening" || val === "night";
+}
+
+const INDIAN_MOBILE_REGEX = /^[6-9]\d{9}$/;
+
+function normalizeIndianMobileInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return digits.slice(2);
+  }
+  return digits.slice(0, 10);
+}
+
+function validateIndianMobile(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (!INDIAN_MOBILE_REGEX.test(trimmed)) {
+    return "Enter a valid 10-digit Indian mobile number starting with 6-9.";
+  }
+  return "";
+}
 
 function cleanLegacyFloor(floor: string): string {
   const base = floor.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim();
@@ -81,8 +112,12 @@ export function AddEditServiceAssignmentClient({
   const [organizations, setOrganizations] = useState<OrganizationOption[]>([]);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
   const [organizationError, setOrganizationError] = useState("");
+  const [shiftOptions, setShiftOptions] = useState<Array<{ value: ShiftValue; label: string }>>(
+    DEFAULT_SHIFT_OPTIONS,
+  );
   const [assignmentLoading, setAssignmentLoading] = useState(Boolean(assignmentId));
   const [assignmentError, setAssignmentError] = useState("");
+  const [escalationError, setEscalationError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(
     null,
@@ -140,13 +175,16 @@ export function AddEditServiceAssignmentClient({
   }
 
   const applyAssignment = useCallback((assignment: ServiceAssignment) => {
+    setEscalationError("");
     setForm({
       managerName: assignment.managerName,
       role: assignment.role,
       hotelId: assignment.hotelId,
       floor: cleanLegacyFloor(assignment.floor),
       shift: assignment.shift,
-      escalationContact: assignment.escalationContact ?? "",
+      escalationContact: assignment.escalationContact
+        ? normalizeIndianMobileInput(assignment.escalationContact)
+        : "",
       onDuty: assignment.onDuty,
     });
   }, []);
@@ -166,10 +204,23 @@ export function AddEditServiceAssignmentClient({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isSaving) return;
-    if (!form.managerName.trim() || !form.role.trim() || !form.hotelId || !form.floor.trim()) {
+    if (
+      !form.managerName.trim() ||
+      !form.role.trim() ||
+      !form.hotelId ||
+      !form.floor.trim() ||
+      !form.shift
+    ) {
       showToast("Please fill in all required fields.", "error");
       return;
     }
+    const mobileErr = validateIndianMobile(form.escalationContact);
+    setEscalationError(mobileErr);
+    if (mobileErr) {
+      showToast(mobileErr, "error");
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -244,6 +295,36 @@ export function AddEditServiceAssignmentClient({
     }
 
     void loadOrganizations();
+
+    fetch("/api/dropdown-settings?key=shift_window&activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          body: {
+            ok?: boolean;
+            data?: { options?: Array<{ label?: string; value?: string }> };
+          } | null,
+        ) => {
+          if (!active || !body?.ok || !Array.isArray(body.data?.options)) return;
+          const valid = body.data.options
+            .filter(
+              (opt): opt is { label: string; value: ShiftValue } =>
+                typeof opt.label === "string" &&
+                opt.label.trim().length > 0 &&
+                typeof opt.value === "string" &&
+                isValidShiftValue(opt.value),
+            )
+            .map((opt) => ({ value: opt.value, label: opt.label.trim() }));
+          if (valid.length > 0) {
+            setShiftOptions(valid);
+          }
+        },
+      )
+      .catch(() => undefined);
+
     return () => {
       active = false;
     };
@@ -425,8 +506,9 @@ export function AddEditServiceAssignmentClient({
                   {isNew ? "Add Service Assignment" : "Edit Service Assignment"}
                 </h1>
                 <p className="text-body-md text-on-surface-muted">
-                  Assign floor supervisors, housekeeping leads, and shift timings for{" "}
-                  {selectedOrg?.name ?? companyName}.
+                  {isNew
+                    ? "Assign a service manager to an organisation, floor, and shift schedule."
+                    : "Update floor responsibility, shift schedule, and duty status."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
@@ -511,6 +593,21 @@ export function AddEditServiceAssignmentClient({
             </div>
           </div>
 
+          {organizationsLoading || (!isNew && assignmentLoading) ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col items-center justify-center gap-gutter-md min-h-[320px]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-8 w-8 rounded-full border-2 border-border border-t-[var(--color-primary)] animate-spin"
+              />
+              <p className="font-body text-body-md text-on-surface-muted">
+                {!isNew ? "Loading service assignment details..." : "Loading form options..."}
+              </p>
+            </div>
+          ) : (
           <form
             id="add-edit-service-assignment-form"
             onSubmit={handleSubmit}
@@ -650,9 +747,12 @@ export function AddEditServiceAssignmentClient({
                     wrapperClassName="relative flex w-full items-center"
                     className="w-full"
                   >
-                    <option value="morning">Morning Shift (07:00 – 15:00)</option>
-                    <option value="evening">Evening Shift (15:00 – 23:00)</option>
-                    <option value="night">Night Shift (23:00 – 07:00)</option>
+                    <option value="">Select shift</option>
+                    {shiftOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </Select>
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -662,13 +762,30 @@ export function AddEditServiceAssignmentClient({
                   <input
                     id="sm-phone"
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={form.escalationContact}
-                    onChange={(event) =>
-                      setFormValue("escalationContact", event.currentTarget.value)
-                    }
-                    placeholder="Enter escalation phone number (optional)"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    onChange={(event) => {
+                      const digitsOnly = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
+                      setFormValue("escalationContact", digitsOnly);
+                      if (escalationError) {
+                        setEscalationError(validateIndianMobile(digitsOnly));
+                      }
+                    }}
+                    onBlur={() => setEscalationError(validateIndianMobile(form.escalationContact))}
+                    placeholder="Enter 10-digit mobile number (starts with 6-9)"
+                    aria-invalid={Boolean(escalationError)}
+                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border font-body text-body-md tabular-nums focus:outline-none focus:ring-2 ${
+                      escalationError
+                        ? "border-error focus:border-error focus:ring-error/20"
+                        : "border-border focus:border-primary focus:ring-primary/20"
+                    }`}
                   />
+                  {escalationError ? (
+                    <p role="alert" className="font-supporting text-supporting-sm text-error">
+                      {escalationError}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </section>
@@ -695,11 +812,6 @@ export function AddEditServiceAssignmentClient({
               </div>
             </section>
 
-            {assignmentLoading ? (
-              <p role="status" className="text-sm text-on-surface-muted">
-                Loading assignment details...
-              </p>
-            ) : null}
             {assignmentError && !isNew ? (
               <p role="alert" className="text-sm text-on-error-container">
                 {assignmentError}
@@ -711,6 +823,7 @@ export function AddEditServiceAssignmentClient({
               </p>
             ) : null}
           </form>
+          )}
         </main>
       </div>
 

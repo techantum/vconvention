@@ -34,12 +34,23 @@ type ServiceManagerAssignmentsClientProps = {
   userName?: string | null;
 };
 
-const SHIFT_FILTERS = [
-  { value: "all", label: "All Shifts" },
-  { value: "morning", label: "Morning (07:00 – 15:00)" },
-  { value: "evening", label: "Evening (15:00 – 23:00)" },
-  { value: "night", label: "Night (23:00 – 07:00)" },
-] as const;
+const DEFAULT_SHIFT_OPTIONS: Array<{ value: ServiceAssignment["shift"]; label: string }> = [
+  { value: "morning", label: "Morning Shift (07:00 – 15:00)" },
+  { value: "evening", label: "Evening Shift (15:00 – 23:00)" },
+  { value: "night", label: "Night Shift (23:00 – 07:00)" },
+];
+
+function isValidShiftValue(val: string): val is ServiceAssignment["shift"] {
+  return val === "morning" || val === "evening" || val === "night";
+}
+
+function parseShiftDisplay(label: string, fallbackName: string, fallbackHours: string) {
+  const match = label.match(/^(.+?)\s*\((.+)\)$/);
+  if (match) {
+    return { name: match[1].trim(), hours: match[2].trim() };
+  }
+  return { name: label.trim() || fallbackName, hours: fallbackHours };
+}
 
 const SHIFT_META: Record<
   ServiceAssignment["shift"],
@@ -71,7 +82,10 @@ export function ServiceManagerAssignmentsClient({
   const [assignmentsLoading, setAssignmentsLoading] = useState(true);
   const [assignmentsError, setAssignmentsError] = useState("");
   const [search, setSearch] = useState("");
-  const [shiftFilter, setShiftFilter] = useState<(typeof SHIFT_FILTERS)[number]["value"]>("all");
+  const [shiftFilter, setShiftFilter] = useState<"all" | ServiceAssignment["shift"]>("all");
+  const [shiftOptions, setShiftOptions] = useState<
+    Array<{ value: ServiceAssignment["shift"]; label: string }>
+  >(DEFAULT_SHIFT_OPTIONS);
   const [statusFilter, setStatusFilter] = useState<"all" | "on" | "off">("all");
   const [hotelFilter, setHotelFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
@@ -119,6 +133,17 @@ export function ServiceManagerAssignmentsClient({
     document.addEventListener("click", handleOutsideClick);
     return () => document.removeEventListener("click", handleOutsideClick);
   }, []);
+
+  const shiftMetaMap = useMemo(() => {
+    const map: Record<ServiceAssignment["shift"], { name: string; hours: string }> = {
+      ...SHIFT_META,
+    };
+    for (const opt of shiftOptions) {
+      const fb = SHIFT_META[opt.value];
+      map[opt.value] = parseShiftDisplay(opt.label, fb.name, fb.hours);
+    }
+    return map;
+  }, [shiftOptions]);
 
   const hasActiveFilter =
     search.trim() !== "" ||
@@ -231,8 +256,39 @@ export function ServiceManagerAssignmentsClient({
       }
     }
 
+    async function loadShiftOptions() {
+      try {
+        const response = await fetch("/api/dropdown-settings?key=shift_window&activeOnly=true", {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await readApiData<{ options?: Array<{ label?: string; value?: string }> }>(
+          response,
+          "Unable to load shift options.",
+        );
+        if (active && Array.isArray(data.options)) {
+          const valid = data.options
+            .filter(
+              (opt): opt is { label: string; value: ServiceAssignment["shift"] } =>
+                typeof opt.label === "string" &&
+                opt.label.trim().length > 0 &&
+                typeof opt.value === "string" &&
+                isValidShiftValue(opt.value),
+            )
+            .map((opt) => ({ value: opt.value, label: opt.label.trim() }));
+          if (valid.length > 0) {
+            setShiftOptions(valid);
+          }
+        }
+      } catch {
+        // Keep default shift options
+      }
+    }
+
     void loadAssignments();
     void loadOrganizations();
+    void loadShiftOptions();
     return () => {
       active = false;
     };
@@ -493,15 +549,14 @@ export function ServiceManagerAssignmentsClient({
                   aria-label="Filter by shift"
                   value={shiftFilter}
                   onChange={(event) => {
-                    setShiftFilter(
-                      event.target.value as (typeof SHIFT_FILTERS)[number]["value"],
-                    );
+                    setShiftFilter(event.target.value as "all" | ServiceAssignment["shift"]);
                     setPage(1);
                   }}
                   wrapperClassName="relative flex w-full items-center sm:w-auto"
                   className="w-full sm:w-auto"
                 >
-                  {SHIFT_FILTERS.map((filter) => (
+                  <option value="all">All Shifts</option>
+                  {shiftOptions.map((filter) => (
                     <option key={filter.value} value={filter.value}>
                       {filter.label}
                     </option>
@@ -555,7 +610,7 @@ export function ServiceManagerAssignmentsClient({
                 </div>
               ) : (
                 paginatedAssignments.map((assignment) => {
-                  const shiftInfo = SHIFT_META[assignment.shift];
+                  const shiftInfo = shiftMetaMap[assignment.shift];
                   return (
                     <div key={assignment.id} className="p-gutter-md flex flex-col gap-gutter-md">
                       <div className="flex items-start justify-between gap-gutter-sm">
@@ -717,7 +772,7 @@ export function ServiceManagerAssignmentsClient({
                 </thead>
                 <tbody className="divide-y divide-border/80">
                   {paginatedAssignments.map((assignment) => {
-                    const shiftInfo = SHIFT_META[assignment.shift];
+                    const shiftInfo = shiftMetaMap[assignment.shift];
                     return (
                     <tr
                       key={assignment.id}
