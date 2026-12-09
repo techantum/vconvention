@@ -1,8 +1,14 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
+import {
+  allowedMiscChargeHotels,
+  assertCanManageMiscCharges,
+  requireMiscChargesAccess,
+} from "@/server/services/misc-charges-service";
 import { requireRoutePermission } from "@/server/services/route-permission";
 
 const lineItemSchema = z.object({
@@ -35,6 +41,13 @@ function computeAmount(item: z.infer<typeof lineItemSchema>): number {
 
 export async function GET(request: Request) {
   try {
+    const session = await requireSession(request.headers);
+    const access = await requireMiscChargesAccess(session.user.id);
+    const allowedHotels = allowedMiscChargeHotels(access);
+    if (allowedHotels !== "all" && allowedHotels.length === 0) {
+      return apiSuccess({ charges: [] });
+    }
+
     const url = new URL(request.url);
     const hotelIdParam = url.searchParams.get("hotelId");
     const categoryParam = url.searchParams.get("category");
@@ -49,6 +62,9 @@ export async function GET(request: Request) {
     );
 
     const conditions = [];
+    if (allowedHotels !== "all") {
+      conditions.push(inArray(miscellaneousCharges.hotelId, allowedHotels));
+    }
     if (requestedHotelId) {
       conditions.push(eq(miscellaneousCharges.hotelId, requestedHotelId));
     } else if (allowedHotelIds !== "all") {
@@ -109,6 +125,8 @@ export async function POST(request: Request) {
       ["room_operations_audits.create", "misc_charges.create"],
       body.hotelId,
     );
+    const access = await requireMiscChargesAccess(session.user.id);
+    assertCanManageMiscCharges(access, body.hotelId);
 
     const created = await db.transaction(async (tx) => {
       const insertedRows = [];
