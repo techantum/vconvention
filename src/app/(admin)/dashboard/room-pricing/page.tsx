@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Select } from "@/components/ui/select";
 
 type HotelOptionDto = {
   id: string;
@@ -37,12 +37,29 @@ type RoomRatePlanDto = {
   weekendRate: number;
   corporateRate: number;
   extraAdultCharge: number;
-  defaultMealPlan: "cp" | "ep" | "map";
+  defaultMealPlan: string;
   effectiveFrom: string;
   effectiveUntil: string;
   status: "active" | "inactive";
   createdAt: string;
   updatedAt: string;
+};
+
+type RateSnapshot = {
+  weekdayRate: number | null;
+  weekendRate: number | null;
+  corporateRate: number | null;
+  extraAdultCharge: number | null;
+};
+
+type RateHistoryEntryDto = {
+  id: string;
+  action: string;
+  planName: string;
+  updatedAt: string;
+  updatedBy: string;
+  previousRates: RateSnapshot | null;
+  currentRates: RateSnapshot;
 };
 
 class ApiRequestError extends Error {
@@ -81,6 +98,26 @@ function formatRateValue(amount: number): string {
   return num.toLocaleString("en-IN");
 }
 
+function formatHistoryRate(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || !Number.isFinite(Number(amount))) {
+    return "—";
+  }
+  return `₹${Number(amount).toLocaleString("en-IN")}`;
+}
+
+function formatHistoryDateTime(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
 /* Day-Wise rate calculation commented out per request (keep for future re-enable)
 function calculateRateForDays(amount: number, days: number): number {
   const num = Number(amount);
@@ -111,12 +148,13 @@ export default function RoomPricingPage() {
   const [filterStatus, setFilterStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  // const [dayFilter, setDayFilter] = useState<"1" | "2" | "3" | "5" | "7" | "custom">("1");
-  // const [customDays, setCustomDays] = useState("2");
-  const [openDropdown, setOpenDropdown] = useState<"property" | "category" | "status" /* | "days" */ | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<RoomRatePlanDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
+  const [historyTarget, setHistoryTarget] = useState<RoomRatePlanDto | null>(null);
+  const [historyEntries, setHistoryEntries] = useState<RateHistoryEntryDto[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -200,6 +238,7 @@ export default function RoomPricingPage() {
         setProfileOpen(false);
         setMobileSidebarOpen(false);
         if (confirmTarget && !isToggling) setConfirmTarget(null);
+        if (historyTarget) setHistoryTarget(null);
       }
     }
     document.addEventListener("click", handleOutsideClick);
@@ -208,7 +247,7 @@ export default function RoomPricingPage() {
       document.removeEventListener("click", handleOutsideClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [confirmTarget, isToggling]);
+  }, [confirmTarget, historyTarget, isToggling]);
 
   const propertyOptions = useMemo(() => {
     const byId = new Map<string, { id: string; name: string }>();
@@ -229,6 +268,11 @@ export default function RoomPricingPage() {
     }
     return defaultPropertyId;
   }, [filterProperty, propertyOptions, defaultPropertyId]);
+
+  const activePropertyName = useMemo(() => {
+    const match = propertyOptions.find((hotel) => hotel.id === activePropertyId);
+    return match?.name ?? "V Convention";
+  }, [propertyOptions, activePropertyId]);
 
   const categoryOptions = useMemo(() => {
     return categories.filter((c) => !activePropertyId || c.hotelId === activePropertyId);
@@ -305,6 +349,27 @@ export default function RoomPricingPage() {
       showToast(message, true);
     } finally {
       setIsToggling(false);
+    }
+  }
+
+  async function handleOpenHistory(plan: RoomRatePlanDto) {
+    setHistoryTarget(plan);
+    setHistoryEntries([]);
+    setHistoryError(null);
+    setHistoryLoading(true);
+    try {
+      const data = await apiJson<{ ratePlan: RoomRatePlanDto; history: RateHistoryEntryDto[] }>(
+        `/api/room-pricing/${encodeURIComponent(plan.id)}?history=true`,
+      );
+      setHistoryEntries(data.history ?? []);
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setHistoryError(err instanceof Error ? err.message : "Failed to load rate history.");
+    } finally {
+      setHistoryLoading(false);
     }
   }
 
@@ -439,17 +504,17 @@ export default function RoomPricingPage() {
                 Room Pricing
               </h1>
               <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                Manage base tariffs, weekend rates, corporate plans, and extra guest charges for V Convention.
+                {`Manage base tariffs, weekend rates, corporate plans, and extra guest charges for ${activePropertyName}.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-gutter-md">
-              <Link
-                href={addHref}
-                prefetch={false}
+              <button
+                type="button"
+                onClick={() => router.push(addHref)}
                 data-component-id="button-secondary"
                 data-component-type="button"
                 data-component-variant="secondary"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted cursor-pointer"
               >
                 <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <rect width="18" height="18" x="3" y="4" rx="2" />
@@ -460,7 +525,7 @@ export default function RoomPricingPage() {
                   <path d="M13 18H7" />
                 </svg>
                 <span data-design-text-token="label-md" className="font-label text-label-md">Add Seasonal Rule</span>
-              </Link>
+              </button>
               <button
                 data-component-id="button-primary"
                 data-component-type="button"
@@ -540,46 +605,30 @@ export default function RoomPricingPage() {
                 },
                 */
               ].map((filter) => (
-                <div
+                <Select
                   key={filter.id}
-                  className={
+                  id={filter.id}
+                  aria-label={filter.ariaLabel}
+                  value={filter.value}
+                  onChange={(e) => filter.onValueChange(e.target.value)}
+                  wrapperClassName={
                     filter.key === "property"
                       ? "relative inline-flex items-center w-full sm:w-auto shrink-0"
                       : "relative inline-flex items-center w-full sm:w-auto min-w-0"
                   }
+                  className={`w-full sm:w-auto pl-3 pr-9 ${
+                    filter.key === "property"
+                      ? ""
+                      : "sm:max-w-[145px] xl:max-w-[175px] truncate"
+                  }`}
+                  iconClassName="w-4 h-4 right-3"
                 >
-                  <select
-                    id={filter.id}
-                    aria-label={filter.ariaLabel}
-                    aria-expanded={openDropdown === filter.key}
-                    value={filter.value}
-                    onMouseDown={() => setOpenDropdown((p) => (p === filter.key ? null : filter.key))}
-                    onKeyDown={(e) => {
-                      if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown(filter.key);
-                      else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                    }}
-                    onChange={(e) => {
-                      setOpenDropdown(null);
-                      filter.onValueChange(e.target.value);
-                    }}
-                    onBlur={() => setOpenDropdown(null)}
-                    style={{ backgroundImage: "none" }}
-                    className={`appearance-none w-full sm:w-auto ${
-                      filter.key === "property"
-                        ? ""
-                        : "sm:max-w-[145px] xl:max-w-[175px] truncate "
-                    }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
-                  >
-                    {filter.options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === filter.key ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </div>
+                  {filter.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
               ))}
               {/* Day-Wise custom days input commented out per request
               {dayFilter === "custom" ? (
@@ -664,7 +713,7 @@ export default function RoomPricingPage() {
                       <span data-design-text-token="label-md">Room Category</span>
                     </th>
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                      <span data-design-text-token="label-md">Standard / Rack (₹)</span>
+                      <span data-design-text-token="label-md">Weekday Rate (₹)</span>
                     </th>
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                       <span data-design-text-token="label-md">Weekend Rate (₹)</span>
@@ -678,7 +727,7 @@ export default function RoomPricingPage() {
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                       <span data-design-text-token="label-md">OTA Sync</span>
                     </th>
-                    <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right">
+                    <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center">
                       <span data-design-text-token="label-md">Action</span>
                     </th>
                   </tr>
@@ -735,36 +784,49 @@ export default function RoomPricingPage() {
                               </span>
                             </span>
                           </td>
-                          <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                            <PermissionGate
-                              permission={[
-                                "hotels.update",
-                                "room_pricing.update",
-                                "room_categories.update",
-                              ]}
-                              hotelId={plan.hotelId}
-                            >
-                              <div className="inline-flex items-center justify-end gap-gutter-xs">
-                                <Link
-                                  href={`/dashboard/add-edit-rate-plan?mode=edit&id=${encodeURIComponent(plan.id)}`}
-                                  prefetch={false}
-                                  className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                                >
-                                  Edit
-                                </Link>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmTarget(plan)}
-                                  className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
-                                    isActive
-                                      ? "text-on-error-container hover:bg-error-container"
-                                      : "text-on-success-container hover:bg-success-container"
-                                  }`}
-                                >
-                                  {isActive ? "Disable" : "Enable"}
-                                </button>
-                              </div>
-                            </PermissionGate>
+                          <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
+                            <div className="inline-flex items-center justify-center gap-gutter-xs">
+                              <PermissionGate
+                                permission={[
+                                  "hotels.update",
+                                  "room_pricing.update",
+                                  "room_categories.update",
+                                ]}
+                                hotelId={plan.hotelId}
+                              >
+                                <div className="inline-flex items-center justify-center gap-gutter-xs">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      router.push(
+                                        `/dashboard/add-edit-rate-plan?mode=edit&id=${encodeURIComponent(plan.id)}`,
+                                      )
+                                    }
+                                    className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm cursor-pointer"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmTarget(plan)}
+                                    className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm cursor-pointer ${
+                                      isActive
+                                        ? "text-on-error-container hover:bg-error-container"
+                                        : "text-on-success-container hover:bg-success-container"
+                                    }`}
+                                  >
+                                    {isActive ? "Disable" : "Enable"}
+                                  </button>
+                                </div>
+                              </PermissionGate>
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenHistory(plan)}
+                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm cursor-pointer"
+                              >
+                                History
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -833,6 +895,135 @@ export default function RoomPricingPage() {
                 }`}
               >
                 {isToggling ? "Updating..." : disablingTarget ? "Disable" : "Enable"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Rate History Modal */}
+      {historyTarget ? (
+        <div
+          id="rp-history-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rp-history-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHistoryTarget(null);
+          }}
+        >
+          <div className="w-full max-w-3xl bg-surface-card border border-border rounded-card shadow-lg overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between gap-gutter-md">
+              <div>
+                <h2 id="rp-history-title" data-design-text-token="section-heading" className="font-section text-section-heading text-on-surface">
+                  {`Rate History — ${historyTarget.categoryName}`}
+                </h2>
+                <p data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
+                  {`${historyTarget.hotelName} • ${historyTarget.planName}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close rate history"
+                onClick={() => setHistoryTarget(null)}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-gutter-xl overflow-y-auto flex flex-col gap-gutter-md">
+              {historyLoading ? (
+                <p className="py-8 text-center font-body text-body-md text-on-surface-muted">
+                  Loading rate history...
+                </p>
+              ) : historyError ? (
+                <p role="alert" className="px-gutter-md py-3 rounded-control bg-error-container text-on-error-container font-body text-body-md">
+                  {historyError}
+                </p>
+              ) : historyEntries.length === 0 ? (
+                <p className="py-8 text-center font-body text-body-md text-on-surface-muted">
+                  No rate changes recorded yet for this category.
+                </p>
+              ) : (
+                historyEntries.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-control border border-border bg-surface p-gutter-lg flex flex-col gap-gutter-md"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border pb-gutter-sm">
+                      <div>
+                        <span className="font-label text-label-md text-on-surface">
+                          {entry.action}
+                        </span>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                          {`${entry.planName} • Updated by ${entry.updatedBy}`}
+                        </span>
+                      </div>
+                      <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
+                        {formatHistoryDateTime(entry.updatedAt)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md text-body-md">
+                      <div>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                          Weekday Rate
+                        </span>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
+                          {entry.previousRates ? formatHistoryRate(entry.previousRates.weekdayRate) : ""}
+                        </span>
+                        <span className="font-label text-label-md text-on-surface tabular-nums">
+                          {formatHistoryRate(entry.currentRates.weekdayRate)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                          Weekend Rate
+                        </span>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
+                          {entry.previousRates ? formatHistoryRate(entry.previousRates.weekendRate) : ""}
+                        </span>
+                        <span className="font-label text-label-md text-on-surface tabular-nums">
+                          {formatHistoryRate(entry.currentRates.weekendRate)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                          Corporate Rate
+                        </span>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
+                          {entry.previousRates ? formatHistoryRate(entry.previousRates.corporateRate) : ""}
+                        </span>
+                        <span className="font-label text-label-md text-on-surface tabular-nums">
+                          {formatHistoryRate(entry.currentRates.corporateRate)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                          Extra Adult
+                        </span>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
+                          {entry.previousRates ? formatHistoryRate(entry.previousRates.extraAdultCharge) : ""}
+                        </span>
+                        <span className="font-label text-label-md text-on-surface tabular-nums">
+                          {formatHistoryRate(entry.currentRates.extraAdultCharge)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="px-gutter-xl py-gutter-md border-t border-border bg-surface flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setHistoryTarget(null)}
+                className="h-9 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>

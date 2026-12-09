@@ -7,6 +7,8 @@ import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
 
 const ITEM_TYPE_KEY = "item_type";
 const INSPECTION_TYPE_KEY = "inspection_type";
+const BEDDING_CONFIGURATION_KEY = "bedding_configuration";
+const DEFAULT_MEAL_PLAN_KEY = "default_meal_plan";
 
 async function ensureGroup(
   key: string,
@@ -72,29 +74,52 @@ async function ensureGroup(
 }
 
 async function ensureDefaultGroups() {
-  const [itemTypeGroup, inspectionTypeGroup] = await Promise.all([
-    ensureGroup(
-      ITEM_TYPE_KEY,
-      "Item Type",
-      "Item types selectable in Add / Edit Asset & Amenity.",
-      [
-        { label: "Guest Amenity", value: "amenity", sortOrder: 1 },
-        { label: "Room Hardware / Fixed Asset", value: "asset", sortOrder: 2 },
-      ],
-    ),
-    ensureGroup(
-      INSPECTION_TYPE_KEY,
-      "Inspection Type",
-      "Inspection types selectable in Schedule / Edit Inspection.",
-      [
-        { label: "Check-in Readiness", value: "check_in_readiness", sortOrder: 1 },
-        { label: "Checkout Audit", value: "checkout_audit", sortOrder: 2 },
-        { label: "Routine Inspection", value: "routine_inspection", sortOrder: 3 },
-        { label: "Maintenance Clearance", value: "maintenance_clearance", sortOrder: 4 },
-      ],
-    ),
-  ]);
-  return { itemTypeGroup, inspectionTypeGroup };
+  const [itemTypeGroup, inspectionTypeGroup, beddingConfigGroup, defaultMealPlanGroup] =
+    await Promise.all([
+      ensureGroup(
+        ITEM_TYPE_KEY,
+        "Item Type",
+        "Item types selectable in Add / Edit Asset & Amenity.",
+        [
+          { label: "Guest Amenity", value: "amenity", sortOrder: 1 },
+          { label: "Room Hardware / Fixed Asset", value: "asset", sortOrder: 2 },
+        ],
+      ),
+      ensureGroup(
+        INSPECTION_TYPE_KEY,
+        "Inspection Type",
+        "Inspection types selectable in Schedule / Edit Inspection.",
+        [
+          { label: "Check-in Readiness", value: "check_in_readiness", sortOrder: 1 },
+          { label: "Checkout Audit", value: "checkout_audit", sortOrder: 2 },
+          { label: "Routine Inspection", value: "routine_inspection", sortOrder: 3 },
+          { label: "Maintenance Clearance", value: "maintenance_clearance", sortOrder: 4 },
+        ],
+      ),
+      ensureGroup(
+        BEDDING_CONFIGURATION_KEY,
+        "Bedding Configuration",
+        "Bedding configurations selectable in Add / Edit Room Category.",
+        [
+          { label: "King Bed", value: "king_bed", sortOrder: 1 },
+          { label: "Queen Bed", value: "queen_bed", sortOrder: 2 },
+          { label: "Twin Beds", value: "twin_beds", sortOrder: 3 },
+          { label: "Double Bed", value: "double_bed", sortOrder: 4 },
+          { label: "King Bed + Living Lounge", value: "king_bed_living_lounge", sortOrder: 5 },
+        ],
+      ),
+      ensureGroup(
+        DEFAULT_MEAL_PLAN_KEY,
+        "Default Meal Plan",
+        "Default meal plans selectable in Add / Edit Rate Plan.",
+        [
+          { label: "CP — Bed & Breakfast Included", value: "cp", sortOrder: 1 },
+          { label: "EP — Room Only", value: "ep", sortOrder: 2 },
+          { label: "MAP — Breakfast + Dinner", value: "map", sortOrder: 3 },
+        ],
+      ),
+    ]);
+  return { itemTypeGroup, inspectionTypeGroup, beddingConfigGroup, defaultMealPlanGroup };
 }
 
 const createOptionSchema = z.object({
@@ -115,12 +140,18 @@ const createOptionSchema = z.object({
 export async function GET(request: Request) {
   try {
     await requireSession(request.headers);
-    const { itemTypeGroup, inspectionTypeGroup } = await ensureDefaultGroups();
+    const { itemTypeGroup, inspectionTypeGroup, beddingConfigGroup, defaultMealPlanGroup } =
+      await ensureDefaultGroups();
     const url = new URL(request.url);
     const activeOnly = url.searchParams.get("activeOnly") === "true";
     const keyParam = url.searchParams.get("key") ?? ITEM_TYPE_KEY;
 
-    const groups = [itemTypeGroup, inspectionTypeGroup];
+    const groups = [
+      itemTypeGroup,
+      inspectionTypeGroup,
+      beddingConfigGroup,
+      defaultMealPlanGroup,
+    ];
     const allRows = await db
       .select()
       .from(dropdownOptions)
@@ -140,7 +171,14 @@ export async function GET(request: Request) {
       id: g.id,
       name: g.name,
       key: g.key,
-      module: g.key === INSPECTION_TYPE_KEY ? "Room Operations" : "Room Assets & Amenities",
+      module:
+        g.key === INSPECTION_TYPE_KEY
+          ? "Room Operations"
+          : g.key === BEDDING_CONFIGURATION_KEY
+            ? "Room Categories"
+            : g.key === DEFAULT_MEAL_PLAN_KEY
+              ? "Room Pricing"
+              : "Room Assets & Amenities",
       description: g.description ?? "",
       options: allRows
         .filter((row) => row.groupId === g.id && (activeOnly ? row.isActive : true))
