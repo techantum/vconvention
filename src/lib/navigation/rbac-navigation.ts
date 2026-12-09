@@ -43,11 +43,14 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/add-edit-channel-connection": "/dashboard/channel-connections",
   "/dashboard/add-edit-rate-plan": "/dashboard/room-pricing",
   "/dashboard/add-edit-miscellaneous-charge": "/dashboard/misc-charges",
+  "/dashboard/add-service-assignment": "/dashboard/service-manager-assignments",
+  "/dashboard/edit-service-assignment": "/dashboard/service-manager-assignments",
   "/dashboard/add-edit-service-assignment": "/dashboard/service-manager-assignments",
   "/dashboard/record-edit-payment": "/dashboard/payment-transactions",
   "/dashboard/record-payment": "/dashboard/payment-transactions",
   "/dashboard/schedule-edit-inspection": "/dashboard/room-inspections",
   "/dashboard/add-edit-reservation": "/dashboard/all-reservations",
+  "/dashboard/add-edit-stay-extension": "/dashboard/stay-extensions",
 };
 
 export function resolveActiveNavHref(pathname: string): string {
