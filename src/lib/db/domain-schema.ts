@@ -540,7 +540,6 @@ export const walkInBookings = pgTable(
     check("walk_in_bookings_dates_valid", sql`${table.checkOutDate} > ${table.checkInDate}`),
     check("walk_in_bookings_adults_positive", sql`${table.adults} >= 1`),
     check("walk_in_bookings_children_non_negative", sql`${table.children} >= 0`),
-    check("walk_in_bookings_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
     check("walk_in_bookings_payment_mode_valid", sql`${table.paymentMode} IN ('upi', 'edc', 'cash', 'later')`),
     check("walk_in_bookings_advance_non_negative", sql`${table.advanceAmount} >= 0`),
     check("walk_in_bookings_nightly_positive", sql`${table.nightlyRate} > 0`),

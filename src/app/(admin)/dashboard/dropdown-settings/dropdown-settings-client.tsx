@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import {
   INITIAL_DROPDOWN_CATEGORIES,
@@ -49,6 +50,9 @@ const DROPDOWN_USAGE_MAP: Record<string, readonly DropdownUsageTarget[]> = {
   shift_window: [
     { label: "Service Manager Assignments", href: "/dashboard/service-manager-assignments" },
     { label: "Add / Edit Service Assignment", href: "/dashboard/add-edit-service-assignment" },
+  ],
+  id_proof_type: [
+    { label: "Walk-In Booking", href: "/dashboard/walk-in-booking" },
   ],
 };
 
@@ -702,13 +706,15 @@ export function DropdownSettingsClient({
                     </div>
                     <div className="flex items-center gap-gutter-sm">
                       <PermissionGate permission="dropdown_settings.create">
-                        <button
+                        <Button
                           type="button"
+                          variant="primary"
+                          size="sm"
                           onClick={openAddOptionModal}
-                          className="inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                          className="h-9 px-gutter-md font-label text-label-md"
                         >
                           <span>+ Add Option</span>
-                        </button>
+                        </Button>
                       </PermissionGate>
                     </div>
                   </div>
@@ -839,26 +845,29 @@ export function DropdownSettingsClient({
                               <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
                                 <div className="inline-flex items-center justify-center gap-gutter-xs">
                                   <PermissionGate permission="dropdown_settings.update">
-                                    <button
+                                    <Button
                                       type="button"
+                                      variant="secondary"
+                                      size="sm"
                                       onClick={() => openEditOptionModal(opt)}
-                                      className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
                                     >
                                       Edit
-                                    </button>
+                                    </Button>
                                   </PermissionGate>
                                   <PermissionGate permission="dropdown_settings.update">
-                                    <button
+                                    <Button
                                       type="button"
+                                      variant="secondary"
+                                      size="sm"
                                       onClick={() => handleToggleOptionStatus(opt)}
-                                      className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm ${
+                                      className={
                                         opt.status === "Active"
                                           ? "text-on-warning-container hover:bg-warning-container"
                                           : "text-on-success-container hover:bg-success-container"
-                                      }`}
+                                      }
                                     >
                                       {opt.status === "Active" ? "Disable" : "Enable"}
-                                    </button>
+                                    </Button>
                                   </PermissionGate>
                                 </div>
                               </td>
@@ -955,13 +964,15 @@ export function DropdownSettingsClient({
                   <label htmlFor="cat-module" className="font-label text-label-md text-on-surface">
                     Module <span className="text-error">*</span>
                   </label>
-                  <select
+                  <Select
                     id="cat-module"
                     value={categoryForm.module}
                     onChange={(e) =>
                       setCategoryForm((f) => ({ ...f, module: e.target.value }))
                     }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    wrapperClassName="relative w-full"
+                    className="h-10 pl-gutter-md pr-9"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     <option value="Room Inventory">Room Inventory</option>
                     <option value="Room Categories">Room Categories</option>
@@ -969,7 +980,7 @@ export function DropdownSettingsClient({
                     <option value="Room Operations">Room Operations</option>
                     <option value="Payments & Billing">Payments &amp; Billing</option>
                     <option value="General Settings">General Settings</option>
-                  </select>
+                  </Select>
                   {categoryErrors.module ? (
                     <span className="font-supporting text-supporting-sm text-error">
                       {categoryErrors.module}
@@ -995,22 +1006,24 @@ export function DropdownSettingsClient({
               </div>
 
               <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => setCategoryModalOpen(false)}
-                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Cancel
-                </button>
+                </Button>
                 <PermissionGate
                   permission={editingCategoryId ? "dropdown_settings.update" : "dropdown_settings.create"}
                 >
-                  <button
+                  <Button
                     type="submit"
-                    className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                    variant="primary"
+                    size="md"
                   >
                     {editingCategoryId ? "Save Category" : "Create Category"}
-                  </button>
+                  </Button>
                 </PermissionGate>
               </div>
             </form>
@@ -1040,14 +1053,16 @@ export function DropdownSettingsClient({
                   Category: {selectedCategory.name}
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-label="Close modal"
                 onClick={() => setOptionModalOpen(false)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+                className="w-8 h-8 px-0"
               >
                 ✕
-              </button>
+              </Button>
             </div>
 
             <form onSubmit={handleOptionSubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
@@ -1056,18 +1071,20 @@ export function DropdownSettingsClient({
                   <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
                     Value Key
                   </label>
-                  <select
+                  <Select
                     id="opt-item-type"
                     value={optionForm.itemType ?? ""}
                     onChange={(e) =>
                       setOptionForm((f) => ({ ...f, itemType: e.target.value }))
                     }
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    wrapperClassName="relative w-full"
+                    className="h-10 pl-gutter-md pr-9"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     <option value="">Select type</option>
                     <option value="Asset">Asset</option>
                     <option value="Amenity">Amenity</option>
-                  </select>
+                  </Select>
                 </div>
               ) : null}
 
@@ -1117,22 +1134,24 @@ export function DropdownSettingsClient({
               </div>
 
               <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => setOptionModalOpen(false)}
-                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
                 >
                   Cancel
-                </button>
+                </Button>
                 <PermissionGate
                   permission={editingOptionId ? "dropdown_settings.update" : "dropdown_settings.create"}
                 >
-                  <button
+                  <Button
                     type="submit"
-                    className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                    variant="primary"
+                    size="md"
                   >
                     {editingOptionId ? "Save Option" : "Add Option"}
-                  </button>
+                  </Button>
                 </PermissionGate>
               </div>
             </form>
@@ -1164,20 +1183,22 @@ export function DropdownSettingsClient({
               </p>
             </div>
             <div className="px-gutter-xl py-gutter-md flex items-center justify-end gap-gutter-md">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="md"
                 onClick={() => setDeleteOptionTarget(null)}
-                className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="danger"
+                size="md"
                 onClick={handleConfirmDeleteOption}
-                className="h-10 px-gutter-lg rounded-control bg-error text-on-primary hover:opacity-90 font-label text-label-md"
               >
                 Delete
-              </button>
+              </Button>
             </div>
           </div>
         </div>
