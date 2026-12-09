@@ -1,10 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
@@ -15,10 +17,21 @@ type ServiceAssignment = {
   managerName: string;
   role: string;
   floor: string;
+  floorRoomCount?: number;
   shift: "morning" | "evening" | "night";
   activeInspections: number | null;
   onDuty: boolean;
 };
+
+function formatCleanFloor(floor: string): string {
+  const trimmed = floor.trim();
+  if (trimmed.toLowerCase() === "all floors") return "All Floors";
+  const parts = trimmed
+    .split(",")
+    .map((part) => part.split(/[•·]/)[0]?.replace(/\(\d+\s*rooms?\)/i, "").trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : trimmed;
+}
 
 type ServiceManagerAssignmentsClientProps = {
   companyName: string;
@@ -26,17 +39,31 @@ type ServiceManagerAssignmentsClientProps = {
   userName?: string | null;
 };
 
-const SHIFT_FILTERS = [
-  { value: "all", label: "All Shifts" },
-  { value: "morning", label: "Morning (07:00 – 15:00)" },
-  { value: "evening", label: "Evening (15:00 – 23:00)" },
-  { value: "night", label: "Night (23:00 – 07:00)" },
-] as const;
+const DEFAULT_SHIFT_OPTIONS: Array<{ value: ServiceAssignment["shift"]; label: string }> = [
+  { value: "morning", label: "Morning Shift (07:00 – 15:00)" },
+  { value: "evening", label: "Evening Shift (15:00 – 23:00)" },
+  { value: "night", label: "Night Shift (23:00 – 07:00)" },
+];
 
-const SHIFT_LABELS: Record<ServiceAssignment["shift"], string> = {
-  morning: "07:00 – 15:00",
-  evening: "15:00 – 23:00",
-  night: "23:00 – 07:00",
+function isValidShiftValue(val: string): val is ServiceAssignment["shift"] {
+  return val === "morning" || val === "evening" || val === "night";
+}
+
+function parseShiftDisplay(label: string, fallbackName: string, fallbackHours: string) {
+  const match = label.match(/^(.+?)\s*\((.+)\)$/);
+  if (match) {
+    return { name: match[1].trim(), hours: match[2].trim() };
+  }
+  return { name: label.trim() || fallbackName, hours: fallbackHours };
+}
+
+const SHIFT_META: Record<
+  ServiceAssignment["shift"],
+  { name: string; hours: string }
+> = {
+  morning: { name: "Morning", hours: "07:00 – 15:00" },
+  evening: { name: "Evening", hours: "15:00 – 23:00" },
+  night: { name: "Night", hours: "23:00 – 07:00" },
 };
 
 function getInitials(name: string | null | undefined): string {
@@ -56,28 +83,123 @@ export function ServiceManagerAssignmentsClient({
 }: ServiceManagerAssignmentsClientProps) {
   const router = useRouter();
   const [assignments, setAssignments] = useState<ServiceAssignment[]>([]);
+  const [organizations, setOrganizations] = useState<Array<{ id: string; name: string }>>([]);
   const [assignmentsLoading, setAssignmentsLoading] = useState(true);
   const [assignmentsError, setAssignmentsError] = useState("");
   const [search, setSearch] = useState("");
-  const [shiftFilter, setShiftFilter] = useState<(typeof SHIFT_FILTERS)[number]["value"]>("all");
-  const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
+  const [shiftFilter, setShiftFilter] = useState<"all" | ServiceAssignment["shift"]>("all");
+  const [shiftOptions, setShiftOptions] = useState<
+    Array<{ value: ServiceAssignment["shift"]; label: string }>
+  >(DEFAULT_SHIFT_OPTIONS);
+  const [statusFilter, setStatusFilter] = useState<"all" | "on" | "off">("all");
+  const [hotelFilter, setHotelFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
-  const [dutyError, setDutyError] = useState("");
   const [pendingDutyIds, setPendingDutyIds] = useState<Set<string>>(() => new Set());
+  const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(
+    null,
+  );
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const pageHeaderRef = useRef<HTMLDivElement>(null);
+  const [toolbarStickyTop, setToolbarStickyTop] = useState(153);
+
+  useEffect(() => {
+    const el = pageHeaderRef.current;
+    if (!el) return;
+    const syncTop = () => setToolbarStickyTop(64 + el.offsetHeight);
+    syncTop();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncTop);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  function showToast(message: string, variant: "success" | "error" = "success") {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ message, variant });
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
+  }
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node | null;
+      if (notifRef.current && target && !notifRef.current.contains(target)) {
+        setNotificationsOpen(false);
+      }
+      if (profileRef.current && target && !profileRef.current.contains(target)) {
+        setProfileOpen(false);
+      }
+    }
+    document.addEventListener("click", handleOutsideClick);
+    return () => document.removeEventListener("click", handleOutsideClick);
+  }, []);
+
+  const shiftMetaMap = useMemo(() => {
+    const map: Record<ServiceAssignment["shift"], { name: string; hours: string }> = {
+      ...SHIFT_META,
+    };
+    for (const opt of shiftOptions) {
+      const fb = SHIFT_META[opt.value];
+      map[opt.value] = parseShiftDisplay(opt.label, fb.name, fb.hours);
+    }
+    return map;
+  }, [shiftOptions]);
+
+  const hasActiveFilter =
+    search.trim() !== "" ||
+    shiftFilter !== "all" ||
+    statusFilter !== "all" ||
+    hotelFilter !== "all";
+
+  const hotelOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const org of organizations) {
+      if (org.id && org.name) {
+        map.set(org.id, org.name);
+      }
+    }
+    for (const item of assignments) {
+      if (item.hotelId && item.hotelName && !map.has(item.hotelId)) {
+        map.set(item.hotelId, item.hotelName);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [organizations, assignments]);
+
+  const selectedOrganisation = useMemo(
+    () => (hotelFilter === "all" ? null : hotelOptions.find((h) => h.id === hotelFilter) ?? null),
+    [hotelFilter, hotelOptions],
+  );
+
+  const selectedOrgHasManagers = useMemo(() => {
+    if (!selectedOrganisation) return assignments.length > 0;
+    return assignments.some((a) => a.hotelId === selectedOrganisation.id);
+  }, [assignments, selectedOrganisation]);
 
   const visibleAssignments = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return assignments.filter((assignment) => {
-      const matchesName = !query || assignment.managerName.toLocaleLowerCase().includes(query);
+      const matchesQuery =
+        !query ||
+        assignment.managerName.toLocaleLowerCase().includes(query) ||
+        assignment.role.toLocaleLowerCase().includes(query) ||
+        assignment.hotelName.toLocaleLowerCase().includes(query) ||
+        assignment.floor.toLocaleLowerCase().includes(query);
       const matchesShift = shiftFilter === "all" || assignment.shift === shiftFilter;
-      return matchesName && matchesShift;
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "on" ? assignment.onDuty : !assignment.onDuty);
+      const matchesHotel = hotelFilter === "all" || assignment.hotelId === hotelFilter;
+      return matchesQuery && matchesShift && matchesStatus && matchesHotel;
     });
-  }, [assignments, search, shiftFilter]);
+  }, [assignments, search, shiftFilter, statusFilter, hotelFilter]);
 
   const totalPages = Math.max(1, Math.ceil(visibleAssignments.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -117,7 +239,61 @@ export function ServiceManagerAssignmentsClient({
       }
     }
 
+    async function loadOrganizations() {
+      try {
+        const response = await fetch("/api/hotels?status=active", {
+          credentials: "same-origin",
+        });
+        if (!response.ok) return;
+        const data = await readApiData<{ hotels?: Array<{ id: string; name: string }> }>(
+          response,
+          "Unable to load organisations.",
+        );
+        if (active && Array.isArray(data.hotels)) {
+          setOrganizations(
+            data.hotels
+              .filter((h) => typeof h.id === "string" && typeof h.name === "string")
+              .map((h) => ({ id: h.id, name: h.name })),
+          );
+        }
+      } catch {
+        // Keep organisations derived from assignments if hotels fetch fails
+      }
+    }
+
+    async function loadShiftOptions() {
+      try {
+        const response = await fetch("/api/dropdown-settings?key=shift_window&activeOnly=true", {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await readApiData<{ options?: Array<{ label?: string; value?: string }> }>(
+          response,
+          "Unable to load shift options.",
+        );
+        if (active && Array.isArray(data.options)) {
+          const valid = data.options
+            .filter(
+              (opt): opt is { label: string; value: ServiceAssignment["shift"] } =>
+                typeof opt.label === "string" &&
+                opt.label.trim().length > 0 &&
+                typeof opt.value === "string" &&
+                isValidShiftValue(opt.value),
+            )
+            .map((opt) => ({ value: opt.value, label: opt.label.trim() }));
+          if (valid.length > 0) {
+            setShiftOptions(valid);
+          }
+        }
+      } catch {
+        // Keep default shift options
+      }
+    }
+
     void loadAssignments();
+    void loadOrganizations();
+    void loadShiftOptions();
     return () => {
       active = false;
     };
@@ -136,14 +312,13 @@ export function ServiceManagerAssignmentsClient({
       }
       router.replace("/login");
     } catch (error) {
-      setLogoutError(error instanceof Error ? error.message : "Could not sign out.");
+      showToast(error instanceof Error ? error.message : "Could not sign out.", "error");
     }
   }
 
   async function toggleDuty(assignment: ServiceAssignment) {
     if (pendingDutyIds.has(assignment.id)) return;
     const onDuty = !assignment.onDuty;
-    setDutyError("");
     setPendingDutyIds((current) => new Set(current).add(assignment.id));
     try {
       const response = await fetch(
@@ -166,8 +341,12 @@ export function ServiceManagerAssignmentsClient({
       setAssignments((current) =>
         current.map((item) => (item.id === assignment.id ? data.assignment : item)),
       );
+      showToast(
+        `${assignment.managerName} marked as ${onDuty ? "On Duty" : "Off Duty"}.`,
+        "success",
+      );
     } catch (error) {
-      setDutyError(getErrorMessage(error, "Unable to update duty status."));
+      showToast(getErrorMessage(error, "Unable to update duty status."), "error");
     } finally {
       setPendingDutyIds((current) => {
         const next = new Set(current);
@@ -178,7 +357,7 @@ export function ServiceManagerAssignmentsClient({
   }
 
   return (
-    <div className="min-h-screen flex bg-surface">
+    <div className="min-h-screen flex bg-surface overflow-x-clip">
       <AdminSidebar
         activeHref="/dashboard/service-manager-assignments"
         companyName={companyName}
@@ -193,7 +372,7 @@ export function ServiceManagerAssignmentsClient({
             type="button"
             aria-label="Open navigation menu"
             onClick={() => setMobileSidebarOpen(true)}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-control text-on-surface-muted hover:bg-surface-muted lg:hidden"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer lg:hidden"
           >
             <svg
               viewBox="0 0 24 24"
@@ -207,16 +386,17 @@ export function ServiceManagerAssignmentsClient({
             </svg>
           </button>
           <div className="ml-auto flex items-center gap-gutter-md">
-            <div className="relative">
+            <div className="relative" ref={notifRef}>
               <button
                 type="button"
                 aria-label="Notifications"
                 aria-expanded={notificationsOpen}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setNotificationsOpen((open) => !open);
                   setProfileOpen(false);
                 }}
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface transition-colors cursor-pointer"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -228,27 +408,29 @@ export function ServiceManagerAssignmentsClient({
                 >
                   <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
                 </svg>
-                <span className="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary text-[10px] font-medium leading-none">
-                  4
-                </span>
               </button>
               {notificationsOpen ? (
-                <div className="absolute right-0 mt-gutter-sm w-64 bg-surface-card border border-border rounded-card shadow-sm z-30 p-gutter-lg">
-                  <p className="font-label text-label-md text-on-surface">Notifications</p>
-                  <p className="mt-1 text-supporting-sm text-on-surface-muted">4 unread</p>
+                <div className="absolute right-0 mt-gutter-sm w-72 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden">
+                  <div className="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between">
+                    <span className="font-label text-label-md text-on-surface">Notifications</span>
+                  </div>
+                  <div className="px-gutter-lg py-gutter-md text-supporting-sm text-on-surface-muted">
+                    No new notifications.
+                  </div>
                 </div>
               ) : null}
             </div>
-            <div className="relative">
+            <div className="relative" ref={profileRef}>
               <button
                 type="button"
                 aria-label="User profile menu"
                 aria-expanded={profileOpen}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   setProfileOpen((open) => !open);
                   setNotificationsOpen(false);
                 }}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <span className="font-label text-label-md">{getInitials(userName)}</span>
               </button>
@@ -257,7 +439,7 @@ export function ServiceManagerAssignmentsClient({
                   <button
                     type="button"
                     onClick={() => void handleLogout()}
-                    className="w-full text-left px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container"
+                    className="w-full text-left px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container transition-colors cursor-pointer"
                   >
                     Log out
                   </button>
@@ -267,102 +449,83 @@ export function ServiceManagerAssignmentsClient({
           </div>
         </header>
 
-        <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-xl">
-          {logoutError ? (
-            <p role="alert" className="text-sm text-on-error-container">
-              {logoutError}
-            </p>
-          ) : null}
-          {assignmentsError ? (
-            <p role="alert" className="text-sm text-on-error-container">
-              {assignmentsError}
-            </p>
-          ) : null}
-          {dutyError ? (
-            <p role="alert" className="text-sm text-on-error-container">
-              {dutyError}
-            </p>
-          ) : null}
-          <div className="sticky top-16 z-10 -mx-gutter-lg sm:-mx-gutter-xl -mt-gutter-lg sm:-mt-gutter-xl border-b border-border bg-surface px-gutter-lg sm:px-gutter-xl py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
-            <div className="flex flex-col gap-gutter-xs">
+        <main className="flex-1 p-gutter-md sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
+          <div
+            ref={pageHeaderRef}
+            className="sm:sticky sm:top-16 z-10 -mx-gutter-md sm:-mx-gutter-xl -mt-gutter-md sm:-mt-gutter-xl border-b border-border bg-surface/95 backdrop-blur-sm px-gutter-md sm:px-gutter-xl py-3.5 sm:py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md lg:gap-gutter-lg"
+          >
+            <div className="flex flex-col gap-gutter-xs min-w-0">
               <h1 className="font-title text-page-title text-on-surface">
                 Service Manager Assignments
               </h1>
               <p className="text-body-md text-on-surface-muted">
-                Assign service managers and housekeeping supervisors across V Convention floors and
-                room categories.
+                {selectedOrganisation
+                  ? `Assign service managers and housekeeping supervisors across ${selectedOrganisation.name} floors and room categories.`
+                  : "Assign service managers and housekeeping supervisors across all organisations, floors, and room categories."}
               </p>
             </div>
-            <PermissionGate permission="service_manager_assignments.create">
-              <Link
-                href="/dashboard/add-edit-service-assignment?mode=add"
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="w-4 h-4"
-                  aria-hidden="true"
+            <div className="flex flex-col sm:flex-row sm:items-center gap-gutter-sm sm:gap-gutter-md w-full lg:w-auto shrink-0">
+              {hotelOptions.length > 0 ? (
+                <Select
+                  aria-label="Filter by organisation"
+                  value={hotelFilter}
+                  onChange={(event) => {
+                    setHotelFilter(event.target.value);
+                    setPage(1);
+                  }}
+                  wrapperClassName="relative flex w-full items-center sm:w-auto"
+                  className="w-full sm:w-auto sm:max-w-[260px] truncate"
                 >
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M22 11h-6" />
-                </svg>
-                <span className="font-label text-label-md">Assign Manager</span>
-              </Link>
-            </PermissionGate>
+                  <option value="all">All Organisations</option>
+                  {hotelOptions.map((hotel) => (
+                    <option key={hotel.id} value={hotel.id}>
+                      {hotel.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
+              <PermissionGate permission="service_manager_assignments.create">
+                <Button
+                  variant="primary"
+                  href="/dashboard/add-service-assignment"
+                  className="w-full sm:w-auto"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="w-4 h-4"
+                    aria-hidden="true"
+                  >
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M22 11h-6" />
+                  </svg>
+                  <span className="font-label text-label-md">Assign Manager</span>
+                </Button>
+              </PermissionGate>
+            </div>
           </div>
+
+          {assignmentsError ? (
+            <div
+              role="alert"
+              className="rounded-control border border-red-200 border-l-4 border-l-red-600 bg-red-50 px-gutter-lg py-gutter-md text-body-md text-red-900"
+            >
+              {assignmentsError}
+            </div>
+          ) : null}
 
           <section
             aria-label="Service Manager Roster"
-            className="bg-surface-card border border-border rounded-card overflow-hidden"
+            className="bg-surface-card border border-border rounded-card shadow-xs overflow-x-clip"
           >
-            <div className="p-gutter-lg sm:p-gutter-xl border-b border-border flex flex-wrap items-center justify-between gap-gutter-md">
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.currentTarget.value);
-                  setPage(1);
-                }}
-                placeholder="Search manager name..."
-                aria-label="Search service managers"
-                className="h-10 pl-gutter-md pr-gutter-md w-full sm:w-56 rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-              <div className="relative flex w-full items-center sm:w-auto">
-                <select
-                  aria-label="Filter by shift"
-                  aria-expanded={shiftDropdownOpen}
-                  value={shiftFilter}
-                  onMouseDown={() => setShiftDropdownOpen((prev) => !prev)}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
-                      setShiftDropdownOpen(true);
-                    } else if (e.key === "Escape" || e.key === "Tab") {
-                      setShiftDropdownOpen(false);
-                    }
-                  }}
-                  onChange={(event) => {
-                    setShiftDropdownOpen(false);
-                    setShiftFilter(
-                      event.currentTarget.value as (typeof SHIFT_FILTERS)[number]["value"],
-                    );
-                    setPage(1);
-                  }}
-                  onBlur={() => setShiftDropdownOpen(false)}
-                  style={{ backgroundImage: "none" }}
-                  className="appearance-none w-full sm:w-auto h-10 pl-gutter-md pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  {SHIFT_FILTERS.map((filter) => (
-                    <option key={filter.value} value={filter.value}>
-                      {filter.label}
-                    </option>
-                  ))}
-                </select>
+            <div
+              style={{ top: toolbarStickyTop }}
+              className="md:sticky z-[9] rounded-t-card bg-surface-card/95 backdrop-blur-sm px-gutter-md py-gutter-md sm:px-gutter-xl sm:py-gutter-lg border-b border-border flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-sm md:gap-gutter-md"
+            >
+              <div className="relative w-full md:w-72">
                 <svg
-                  className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${
-                    shiftDropdownOpen ? "rotate-180" : ""
-                  }`}
+                  className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -371,136 +534,369 @@ export function ServiceManagerAssignmentsClient({
                   strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="m6 9 6 6 6-6" />
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
                 </svg>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.currentTarget.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search manager, role, or floor..."
+                  aria-label="Search service managers"
+                  className="h-10 pl-9 pr-gutter-md w-full rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors"
+                />
+              </div>
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-gutter-sm w-full md:w-auto">
+                <Select
+                  aria-label="Filter by shift"
+                  value={shiftFilter}
+                  onChange={(event) => {
+                    setShiftFilter(event.target.value as "all" | ServiceAssignment["shift"]);
+                    setPage(1);
+                  }}
+                  wrapperClassName="relative flex w-full items-center sm:w-auto"
+                  className="w-full sm:w-auto"
+                >
+                  <option value="all">All Shifts</option>
+                  {shiftOptions.map((filter) => (
+                    <option key={filter.value} value={filter.value}>
+                      {filter.label}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  aria-label="Filter by duty status"
+                  value={statusFilter}
+                  onChange={(event) => {
+                    setStatusFilter(event.target.value as "all" | "on" | "off");
+                    setPage(1);
+                  }}
+                  wrapperClassName="relative flex w-full items-center sm:w-auto"
+                  className="w-full sm:w-auto"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="on">On Duty</option>
+                  <option value="off">Off Duty</option>
+                </Select>
+                {hasActiveFilter ? (
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    onClick={() => {
+                      setSearch("");
+                      setShiftFilter("all");
+                      setStatusFilter("all");
+                      setHotelFilter("all");
+                      setPage(1);
+                    }}
+                  >
+                    Reset
+                  </Button>
+                ) : null}
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Card List (< md) */}
+            <div className="md:hidden divide-y divide-border/80">
+              {assignmentsLoading ? (
+                <div className="px-gutter-md py-10 text-center text-body-md text-on-surface-muted">
+                  Loading service assignments...
+                </div>
+              ) : !assignmentsError && visibleAssignments.length === 0 ? (
+                <div className="px-gutter-md py-10 text-center text-body-md text-on-surface-muted">
+                  {selectedOrganisation && !selectedOrgHasManagers
+                    ? `No service managers are assigned to ${selectedOrganisation.name} yet.`
+                    : assignments.length === 0
+                      ? "No service assignments yet."
+                      : "No service managers match the selected filters."}
+                </div>
+              ) : (
+                paginatedAssignments.map((assignment) => {
+                  const shiftInfo = shiftMetaMap[assignment.shift];
+                  return (
+                    <div key={assignment.id} className="p-gutter-md flex flex-col gap-gutter-md">
+                      <div className="flex items-start justify-between gap-gutter-sm">
+                        <div className="flex items-center gap-gutter-sm min-w-0">
+                          <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary-container text-primary ring-1 ring-primary/15 font-label text-label-md shrink-0">
+                            {getInitials(assignment.managerName)}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-label text-label-md text-on-surface truncate">
+                              {assignment.managerName}
+                            </p>
+                            <p className="text-supporting-sm text-on-surface-muted truncate">
+                              {assignment.role}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-supporting text-supporting-sm shrink-0 ${
+                            assignment.onDuty
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-surface-muted text-on-surface-muted border-border"
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              assignment.onDuty ? "bg-emerald-500" : "bg-on-surface-muted/50"
+                            }`}
+                          />
+                          {assignment.onDuty ? "On Duty" : "Off Duty"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-gutter-sm rounded-control bg-surface/70 border border-border/70 p-gutter-sm">
+                        <div className="col-span-2">
+                          <p className="text-supporting-sm text-on-surface-muted">
+                            Assigned Floor / Organisation
+                          </p>
+                          <p className="font-label text-label-md text-on-surface mt-0.5">
+                            {formatCleanFloor(assignment.floor)}
+                            {typeof assignment.floorRoomCount === "number" ? (
+                              <span className="font-body text-supporting-sm text-on-surface-muted font-normal">
+                                {" "}
+                                ({assignment.floorRoomCount}{" "}
+                                {assignment.floorRoomCount === 1 ? "Room" : "Rooms"})
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="text-supporting-sm text-on-surface-muted">
+                            {assignment.hotelName}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-supporting-sm text-on-surface-muted">Shift</p>
+                          <p className="font-label text-label-md text-on-surface mt-0.5">
+                            {shiftInfo.name}
+                          </p>
+                          <p className="text-supporting-sm text-on-surface-muted tabular-nums">
+                            {shiftInfo.hours}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-supporting-sm text-on-surface-muted">
+                            Active Inspections
+                          </p>
+                          <div className="mt-1">
+                            {assignment.activeInspections === null ||
+                            assignment.activeInspections === 0 ? (
+                              <span className="text-supporting-sm text-on-surface-muted">None</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-supporting text-supporting-sm tabular-nums">
+                                <span
+                                  aria-hidden="true"
+                                  className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                                />
+                                {assignment.activeInspections} pending
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <PermissionGate
+                        permission="service_manager_assignments.update"
+                        hotelId={assignment.hotelId}
+                      >
+                        <div className="grid grid-cols-2 gap-gutter-sm">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            href={`/dashboard/edit-service-assignment?id=${encodeURIComponent(assignment.id)}`}
+                            className="w-full"
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void toggleDuty(assignment)}
+                            disabled={pendingDutyIds.has(assignment.id)}
+                            className={`w-full ${
+                              assignment.onDuty
+                                ? "!text-on-error-container hover:!bg-error-container hover:!border-error/40 hover:!text-on-error-container"
+                                : "!text-emerald-700 hover:!bg-emerald-50 hover:!border-emerald-300 hover:!text-emerald-800"
+                            }`}
+                          >
+                            {assignment.onDuty ? "Disable" : "Enable"}
+                          </Button>
+                        </div>
+                      </PermissionGate>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Tablet & Desktop Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
-                <thead className="bg-surface border-b border-border">
+                <thead className="bg-surface/80 border-b border-border">
                   <tr>
                     <th
                       scope="col"
-                      className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                     >
                       Service Manager
                     </th>
                     <th
                       scope="col"
-                      className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                     >
-                      Organisation / Assigned Floor
+                      Assigned Floor / Organisation
                     </th>
                     <th
                       scope="col"
-                      className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                     >
-                      Shift Timing
+                      Shift
                     </th>
                     <th
                       scope="col"
-                      className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                     >
                       Active Inspections
                     </th>
                     <th
                       scope="col"
-                      className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                     >
                       Duty Status
                     </th>
                     <th
                       scope="col"
-                      className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right"
                     >
                       Action
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
-                  {paginatedAssignments.map((assignment) => (
-                    <tr key={assignment.id} className="hover:bg-surface">
-                      <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
+                <tbody className="divide-y divide-border/80">
+                  {paginatedAssignments.map((assignment) => {
+                    const shiftInfo = shiftMetaMap[assignment.shift];
+                    return (
+                    <tr
+                      key={assignment.id}
+                      className="transition-colors duration-150 hover:bg-surface/75"
+                    >
+                      <td className="py-3.5 px-gutter-lg whitespace-nowrap">
                         <div className="flex items-center gap-gutter-md">
-                          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary-container text-primary font-label text-label-md">
+                          <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary-container text-primary ring-1 ring-primary/15 font-label text-label-md shrink-0">
                             {getInitials(assignment.managerName)}
                           </span>
-                          <div>
-                            <p className="font-label text-label-md text-on-surface">
+                          <div className="min-w-0">
+                            <p className="font-label text-label-md text-on-surface leading-snug">
                               {assignment.managerName}
                             </p>
-                            <p className="text-supporting-sm text-on-surface-muted">
+                            <p className="text-supporting-sm text-on-surface-muted leading-snug mt-0.5">
                               {assignment.role}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
-                        <p>{assignment.floor}</p>
-                        <p className="text-supporting-sm text-on-surface-muted">
+                      <td className="py-3.5 px-gutter-lg whitespace-nowrap">
+                        <p className="font-label text-label-md text-on-surface leading-snug">
+                          {formatCleanFloor(assignment.floor)}
+                          {typeof assignment.floorRoomCount === "number" ? (
+                            <span className="font-body text-supporting-sm text-on-surface-muted font-normal">
+                              {" "}
+                              ({assignment.floorRoomCount}{" "}
+                              {assignment.floorRoomCount === 1 ? "Room" : "Rooms"})
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-supporting-sm text-on-surface-muted leading-snug mt-0.5">
                           {assignment.hotelName}
                         </p>
                       </td>
-                      <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
-                        {SHIFT_LABELS[assignment.shift]}
+                      <td className="py-3.5 px-gutter-lg whitespace-nowrap">
+                        <p className="font-label text-label-md text-on-surface leading-snug">
+                          {shiftInfo.name}
+                        </p>
+                        <p className="text-supporting-sm text-on-surface-muted tabular-nums leading-snug mt-0.5">
+                          {shiftInfo.hours}
+                        </p>
                       </td>
-                      <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface tabular-nums whitespace-nowrap">
-                        {assignment.activeInspections === null
-                          ? "—"
-                          : `${assignment.activeInspections} pending`}
+                      <td className="py-3.5 px-gutter-lg whitespace-nowrap">
+                        {assignment.activeInspections === null ||
+                        assignment.activeInspections === 0 ? (
+                          <span className="text-supporting-sm text-on-surface-muted">None</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-supporting text-supporting-sm tabular-nums">
+                            <span
+                              aria-hidden="true"
+                              className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                            />
+                            {assignment.activeInspections} pending
+                          </span>
+                        )}
                       </td>
-                      <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
+                      <td className="py-3.5 px-gutter-lg whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                            !assignment.onDuty
-                              ? "bg-surface-muted text-on-surface-muted"
-                              : "bg-success-container text-on-success-container"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-supporting text-supporting-sm ${
+                            assignment.onDuty
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-surface-muted text-on-surface-muted border-border"
                           }`}
                         >
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              assignment.onDuty ? "bg-emerald-500" : "bg-on-surface-muted/50"
+                            }`}
+                          />
                           {assignment.onDuty ? "On Duty" : "Off Duty"}
                         </span>
                       </td>
-                      <td className="py-gutter-md px-gutter-lg text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-gutter-xs">
+                      <td className="py-3.5 px-gutter-lg text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-gutter-sm">
                           <PermissionGate
                             permission="service_manager_assignments.update"
                             hotelId={assignment.hotelId}
                           >
                             <>
-                              <Link
-                                href={`/dashboard/add-edit-service-assignment?id=${encodeURIComponent(assignment.id)}`}
-                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                href={`/dashboard/edit-service-assignment?id=${encodeURIComponent(assignment.id)}`}
                               >
                                 Edit
-                              </Link>
-                              <button
-                                type="button"
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => void toggleDuty(assignment)}
                                 disabled={pendingDutyIds.has(assignment.id)}
-                                className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
+                                className={`min-w-[72px] ${
+                                  assignment.onDuty
+                                    ? "!text-on-error-container hover:!bg-error-container hover:!border-error/40 hover:!text-on-error-container"
+                                    : "!text-emerald-700 hover:!bg-emerald-50 hover:!border-emerald-300 hover:!text-emerald-800"
+                                }`}
                               >
-                                {pendingDutyIds.has(assignment.id)
-                                  ? "Saving..."
-                                  : assignment.onDuty
-                                    ? "Disable"
-                                    : "Enable"}
-                              </button>
+                                {assignment.onDuty ? "Disable" : "Enable"}
+                              </Button>
                             </>
                           </PermissionGate>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {!assignmentsLoading && !assignmentsError && visibleAssignments.length === 0 ? (
                     <tr>
                       <td
                         colSpan={6}
-                        className="px-gutter-lg py-gutter-xl text-center text-body-md text-on-surface-muted"
+                        className="px-gutter-lg py-10 text-center text-body-md text-on-surface-muted"
                       >
-                        {assignments.length === 0
-                          ? "No service assignments yet."
-                          : "No service managers match the selected filters."}
+                        {selectedOrganisation && !selectedOrgHasManagers
+                          ? `No service managers are assigned to ${selectedOrganisation.name} yet.`
+                          : assignments.length === 0
+                            ? "No service assignments yet."
+                            : "No service managers match the selected filters."}
                       </td>
                     </tr>
                   ) : null}
@@ -517,22 +913,28 @@ export function ServiceManagerAssignmentsClient({
                 </tbody>
               </table>
             </div>
-            {visibleAssignments.length > 10 ? (
-              <Pagination
-                page={safePage}
-                pageSize={pageSize}
-                totalItems={visibleAssignments.length}
-                onPageChange={setPage}
-                onPageSizeChange={(nextSize) => {
-                  setPageSize(nextSize);
-                  setPage(1);
-                }}
-                itemLabel="assignments"
-              />
-            ) : null}
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              totalItems={visibleAssignments.length}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              itemLabel="assignments"
+            />
           </section>
         </main>
       </div>
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
+      ) : null}
     </div>
   );
 }

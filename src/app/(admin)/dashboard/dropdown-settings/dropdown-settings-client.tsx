@@ -24,6 +24,34 @@ type DropdownSettingsClientProps = {
   userName?: string | null;
 };
 
+type DropdownUsageTarget = {
+  label: string;
+  href: string;
+};
+
+const DROPDOWN_USAGE_MAP: Record<string, readonly DropdownUsageTarget[]> = {
+  item_type: [
+    { label: "Room Assets & Amenities", href: "/dashboard/room-assets-amenities" },
+    { label: "Add / Edit Asset & Amenity", href: "/dashboard/add-edit-asset-and-amenity" },
+  ],
+  inspection_type: [
+    { label: "Room Inspections", href: "/dashboard/room-inspections" },
+    { label: "Schedule / Edit Inspection", href: "/dashboard/schedule-edit-inspection" },
+  ],
+  bedding_configuration: [
+    { label: "Room Categories", href: "/dashboard/room-categories" },
+    { label: "Add / Edit Room Category", href: "/dashboard/add-edit-room-category" },
+  ],
+  default_meal_plan: [
+    { label: "Room Pricing", href: "/dashboard/room-pricing" },
+    { label: "Add / Edit Rate Plan", href: "/dashboard/add-edit-rate-plan" },
+  ],
+  shift_window: [
+    { label: "Service Manager Assignments", href: "/dashboard/service-manager-assignments" },
+    { label: "Add / Edit Service Assignment", href: "/dashboard/add-edit-service-assignment" },
+  ],
+};
+
 type NavGroupKey =
   | "dashboard"
   | "hotel-management"
@@ -641,6 +669,36 @@ export function DropdownSettingsClient({
                       <p className="font-body text-body-md text-on-surface-muted mt-1">
                         {selectedCategory.description || "Manage selectable values for this dropdown."}
                       </p>
+                      {(DROPDOWN_USAGE_MAP[selectedCategory.key]?.length ?? 0) > 0 ? (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-gutter-xs">
+                          <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                            Used in:
+                          </span>
+                          {DROPDOWN_USAGE_MAP[selectedCategory.key].map((usage) => (
+                            <Link
+                              key={usage.href}
+                              href={usage.href}
+                              prefetch={false}
+                              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 font-supporting text-supporting-sm text-on-surface hover:border-primary/40 hover:text-primary transition-colors"
+                            >
+                              <span>{usage.label}</span>
+                              <svg
+                                className="w-3 h-3 opacity-70"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M7 17 17 7" />
+                                <path d="M7 7h10v10" />
+                              </svg>
+                            </Link>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-gutter-sm">
                       <PermissionGate permission="dropdown_settings.create">
@@ -705,7 +763,9 @@ export function DropdownSettingsClient({
                                 ? "Bedding Type"
                                 : selectedCategory.key === "default_meal_plan"
                                   ? "Meal Plan"
-                                  : selectedCategory.name}
+                                  : selectedCategory.key === "shift_window"
+                                    ? "Shift Window"
+                                    : selectedCategory.name}
                           </th>
                           {selectedCategory.key === "item_type" ? (
                             <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
@@ -1019,7 +1079,9 @@ export function DropdownSettingsClient({
                       ? "Bedding Type"
                       : selectedCategory.key === "default_meal_plan"
                         ? "Meal Plan"
-                        : selectedCategory.name}{" "}
+                        : selectedCategory.key === "shift_window"
+                          ? "Shift Window"
+                          : selectedCategory.name}{" "}
                   <span className="text-error">*</span>
                 </label>
                 <input
@@ -1041,7 +1103,9 @@ export function DropdownSettingsClient({
                         ? "Enter meal plan"
                         : selectedCategory.key === "inspection_type"
                           ? "Enter inspection type"
-                          : "Enter item type"
+                          : selectedCategory.key === "shift_window"
+                            ? "Enter shift window (e.g., Morning Shift (07:00 – 15:00))"
+                            : "Enter item type"
                   }
                   className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                 />
