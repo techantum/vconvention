@@ -67,6 +67,9 @@ export function resolveActiveNavHref(pathname: string): string {
   if (normalized.startsWith("/dashboard/roles-permissions/")) {
     return "/dashboard/roles-permissions";
   }
+  if (normalized.startsWith("/dashboard/misc-charges/")) {
+    return "/dashboard/misc-charges";
+  }
   return normalized;
 }
 

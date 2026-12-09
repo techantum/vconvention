@@ -69,14 +69,16 @@ export function AddEditMiscChargeClient({
   bookingRoomOptions,
   existingCharges,
   inspectionItems,
+  chargeId,
 }: {
   bookingRoomOptions: BookingRoomOption[];
   existingCharges: MiscChargeRecord[];
   inspectionItems: PrefilledInspectionCharge[];
+  chargeId?: string;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const queryId = searchParams.get("id");
+  const queryId = chargeId ?? searchParams.get("id");
   const queryInspectionItemId = searchParams.get("inspectionItemId");
   const queryHotelId = searchParams.get("hotelId");
 
@@ -316,26 +318,39 @@ export function AddEditMiscChargeClient({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              Add / Edit Miscellaneous Charge
+              {isEditing || prefilledInspection
+                ? "Edit Miscellaneous Charge"
+                : "Add Miscellaneous Charge"}
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
               Post or adjust minibar, laundry, extra bed, airport pickup, or damage charges to a guest bill.
             </p>
           </div>
 
-          {isEditing && editingCharge ? (
-            <div className="inline-flex rounded-control border border-border bg-surface-muted p-1">
-              <span className="rounded-control bg-surface-card px-3 py-1.5 text-xs font-medium text-on-surface shadow-sm">
-                Edit: #{editingCharge.chargeCode}
+          <div className="flex flex-wrap items-center gap-3">
+            {isEditing && editingCharge ? (
+              <span className="inline-flex h-10 items-center rounded-control border border-border bg-surface-muted px-3 text-xs font-medium text-on-surface">
+                #{editingCharge.chargeCode}
               </span>
-              <Link
-                href="/dashboard/add-edit-miscellaneous-charge"
-                className="rounded-control px-3 py-1.5 text-xs font-medium text-on-surface-muted hover:text-on-surface"
-              >
-                Post New Charge
-              </Link>
-            </div>
-          ) : null}
+            ) : null}
+            <Link
+              href="/dashboard/misc-charges"
+              className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              form="misc-charge-form"
+              disabled={submitting}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-5 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+              <span>{submitting ? "Saving..." : "Save Charge"}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -561,25 +576,6 @@ export function AddEditMiscChargeClient({
             {error}
           </p>
         ) : null}
-
-        <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
-          <Link
-            href="/dashboard/misc-charges"
-            className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
-          >
-            Cancel
-          </Link>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-5 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
-            <span>{submitting ? "Saving..." : "Save Charge"}</span>
-          </button>
-        </div>
       </form>
     </main>
   );

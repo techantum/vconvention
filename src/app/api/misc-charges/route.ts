@@ -1,5 +1,6 @@
-import { and, desc, eq, inArray, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
@@ -118,14 +119,14 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const access = await requireMiscChargesAccess(session.user.id);
     const body = createChargeSchema.parse(await request.json());
-    assertCanManageMiscCharges(access, body.hotelId);
     const { session } = await requireRoutePermission(
       request.headers,
       ["room_operations_audits.create", "misc_charges.create"],
       body.hotelId,
     );
+    const access = await requireMiscChargesAccess(session.user.id);
+    assertCanManageMiscCharges(access, body.hotelId);
 
     const created = await db.transaction(async (tx) => {
       const insertedRows = [];

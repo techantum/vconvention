@@ -362,8 +362,8 @@ export function MiscChargesClient({
         <Link
           href={
             selectedHotelId !== "all"
-              ? `/dashboard/add-edit-miscellaneous-charge?hotelId=${encodeURIComponent(selectedHotelId)}`
-              : "/dashboard/add-edit-miscellaneous-charge"
+              ? `/dashboard/misc-charges/create?hotelId=${encodeURIComponent(selectedHotelId)}`
+              : "/dashboard/misc-charges/create"
           }
           className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
         >
@@ -532,7 +532,7 @@ export function MiscChargesClient({
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {charge.folioStatus === "Draft" ? (
                               <Link
-                                href={`/dashboard/add-edit-miscellaneous-charge?id=${encodeURIComponent(charge.id)}`}
+                                href={`/dashboard/misc-charges/edit/${encodeURIComponent(charge.id)}`}
                                 className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
                               >
                                 Edit
@@ -595,7 +595,7 @@ export function MiscChargesClient({
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <Link
-                            href={`/dashboard/add-edit-miscellaneous-charge?inspectionItemId=${encodeURIComponent(item.id)}`}
+                            href={`/dashboard/misc-charges/edit?inspectionItemId=${encodeURIComponent(item.id)}`}
                             className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
                           >
                             Edit
