@@ -15,6 +15,10 @@ import {
 } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import {
+  allowedMiscChargeHotels,
+  requireMiscChargesAccess,
+} from "@/server/services/misc-charges-service";
+import {
   AddEditMiscChargeClient,
   type BookingRoomOption,
   type PrefilledInspectionCharge,
@@ -28,11 +32,15 @@ function initialsFor(name: string | null | undefined) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-async function loadFormContext(): Promise<{
+async function loadFormContext(allowedHotels: "all" | string[]): Promise<{
   bookingRoomOptions: BookingRoomOption[];
   existingCharges: MiscChargeRecord[];
   inspectionItems: PrefilledInspectionCharge[];
 }> {
+  if (allowedHotels !== "all" && allowedHotels.length === 0) {
+    return { bookingRoomOptions: [], existingCharges: [], inspectionItems: [] };
+  }
+
   const [bookingRows, roomRows, chargeRows, inspItemRows] = await Promise.all([
     db
       .select({
@@ -108,8 +116,11 @@ async function loadFormContext(): Promise<{
       ),
   ]);
 
+  const matchesHotel = (hotelId: string) =>
+    allowedHotels === "all" || allowedHotels.includes(hotelId);
+
   const bookingRoomOptions: BookingRoomOption[] = [
-    ...bookingRows.map((b) => ({
+    ...bookingRows.filter((b) => matchesHotel(b.hotelId)).map((b) => ({
       key: `booking:${b.id}`,
       hotelId: b.hotelId,
       hotelName: b.hotelName,
@@ -119,7 +130,7 @@ async function loadFormContext(): Promise<{
       guestName: b.guestName,
       label: `#${b.bookingCode} • Room ${b.roomNumber} (${b.guestName})`,
     })),
-    ...roomRows.map((r) => ({
+    ...roomRows.filter((r) => matchesHotel(r.hotelId)).map((r) => ({
       key: `room:${r.roomId}`,
       hotelId: r.hotelId,
       hotelName: r.hotelName,
@@ -131,33 +142,40 @@ async function loadFormContext(): Promise<{
     })),
   ];
 
-  const existingCharges: MiscChargeRecord[] = chargeRows.map((r) => ({
-    ...r,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  const existingCharges: MiscChargeRecord[] = chargeRows
+    .filter((r) => matchesHotel(r.hotelId))
+    .map((r) => ({
+      ...r,
+      createdAt: r.createdAt.toISOString(),
+    }));
 
-  const inspectionItems: PrefilledInspectionCharge[] = inspItemRows.map((i) => ({
-    inspectionItemId: i.inspectionItemId,
-    hotelId: i.hotelId,
-    roomId: i.roomId,
-    roomNumber: i.roomNumber,
-    guestName: i.guestName,
-    bookingRef: i.reservationRef,
-    itemName: i.itemName,
-    conditionStatus: i.conditionStatus,
-    quantity: Math.max(1, i.expectedQuantity - i.observedQuantity),
-    unitRate: i.replacementCost ?? 0,
-    remarks: i.remarks,
-  }));
+  const inspectionItems: PrefilledInspectionCharge[] = inspItemRows
+    .filter((i) => matchesHotel(i.hotelId))
+    .map((i) => ({
+      inspectionItemId: i.inspectionItemId,
+      hotelId: i.hotelId,
+      roomId: i.roomId,
+      roomNumber: i.roomNumber,
+      guestName: i.guestName,
+      bookingRef: i.reservationRef,
+      itemName: i.itemName,
+      conditionStatus: i.conditionStatus,
+      quantity: Math.max(1, i.expectedQuantity - i.observedQuantity),
+      unitRate: i.replacementCost ?? 0,
+      remarks: i.remarks,
+    }));
 
   return { bookingRoomOptions, existingCharges, inspectionItems };
 }
 
 async function AddEditMiscChargeContent() {
   const session = await requirePageSession();
+  const access = await requireMiscChargesAccess(session.user.id).catch(() => null);
+  const allowedHotels = access ? allowedMiscChargeHotels(access) : [];
+
   const [branding, ctx] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
-    loadFormContext().catch(() => ({
+    loadFormContext(allowedHotels).catch(() => ({
       bookingRoomOptions: [],
       existingCharges: [],
       inspectionItems: [],

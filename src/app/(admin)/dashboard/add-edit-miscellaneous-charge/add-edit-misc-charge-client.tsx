@@ -319,7 +319,7 @@ export function AddEditMiscChargeClient({
               Add / Edit Miscellaneous Charge
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
-              Post or adjust minibar, laundry, extra bed, airport pickup, or damage charges to a guest folio.
+              Post or adjust minibar, laundry, extra bed, airport pickup, or damage charges to a guest bill.
             </p>
           </div>
 
@@ -350,11 +350,11 @@ export function AddEditMiscChargeClient({
               Charge Details
             </h2>
             <p className="mt-0.5 text-xs text-on-surface-muted">
-              Automatically linked to the guest&apos;s active room folio.
+              Automatically linked to the guest&apos;s active room bill.
             </p>
           </div>
           <span className="inline-flex items-center rounded-full bg-info-container px-3 py-1 text-xs font-medium text-on-info-container">
-            {folioStatus}
+            {folioStatus === "Posted to Folio" ? "Added to Bill" : folioStatus}
           </span>
         </div>
 
@@ -381,7 +381,7 @@ export function AddEditMiscChargeClient({
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="mc-folio-status" className="text-[13px] leading-[18px] font-medium text-on-surface">
-              Folio Status
+              Billing Status
             </label>
             <Select
               id="mc-folio-status"
@@ -392,7 +392,7 @@ export function AddEditMiscChargeClient({
             >
               {FOLIO_STATUSES.map((status) => (
                 <option key={status} value={status}>
-                  {status}
+                  {status === "Posted to Folio" ? "Added to Bill" : status}
                 </option>
               ))}
             </Select>

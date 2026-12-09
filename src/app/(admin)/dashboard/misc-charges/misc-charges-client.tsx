@@ -42,6 +42,10 @@ const CHARGE_CATEGORIES = [
 
 const FOLIO_STATUSES = ["Draft", "Unpaid", "Posted to Folio", "Voided"] as const;
 
+function billingStatusLabel(status: string): string {
+  return status === "Posted to Folio" ? "Added to Bill" : status;
+}
+
 function statusBadgeClass(status: string): string {
   switch (status) {
     case "Posted to Folio":
@@ -131,48 +135,22 @@ export function MiscChargesClient({
     };
   }, []);
 
-  const unifiedRows = useMemo<UnifiedChargeRow[]>(() => {
-    const q = search.trim().toLowerCase();
+  const allRows = useMemo<UnifiedChargeRow[]>(() => {
     const rows: UnifiedChargeRow[] = [];
     const linkedInspectionItemIds = new Set(
       charges.map((c) => c.inspectionItemId).filter((id): id is string => Boolean(id)),
     );
 
     for (const charge of charges) {
-      if (selectedHotelId !== "all" && charge.hotelId !== selectedHotelId) continue;
-      if (categoryFilter !== "all" && charge.chargeCategory !== categoryFilter) continue;
-      if (statusFilter !== "all" && charge.folioStatus !== statusFilter) continue;
-      if (
-        q &&
-        !charge.roomNumber.toLowerCase().includes(q) &&
-        !(charge.guestName ?? "").toLowerCase().includes(q) &&
-        !(charge.bookingRef ?? "").toLowerCase().includes(q) &&
-        charge.description.toLowerCase().includes(q) &&
-        charge.hotelName.toLowerCase().includes(q)
-      ) {
-        continue;
-      }
       rows.push({ source: "charge", key: `chg-${charge.id}`, charge });
     }
 
     for (const insp of inspections) {
-      if (selectedHotelId !== "all" && insp.hotelId !== selectedHotelId) continue;
       for (const item of insp.items) {
         if (item.conditionStatus !== "Damaged" && item.conditionStatus !== "Missing") {
           continue;
         }
         if (linkedInspectionItemIds.has(item.id)) continue;
-        if (categoryFilter !== "all" && categoryFilter !== "Damage / Missing Item") continue;
-        if (statusFilter !== "all" && statusFilter !== "Unpaid") continue;
-        if (
-          q &&
-          !insp.roomNumber.toLowerCase().includes(q) &&
-          !(insp.guestName ?? "").toLowerCase().includes(q) &&
-          !item.itemName.toLowerCase().includes(q) &&
-          !insp.hotelName.toLowerCase().includes(q)
-        ) {
-          continue;
-        }
         const missingQty = Math.max(1, item.expectedQuantity - item.observedQuantity);
         const unitCost = item.replacementCost ?? 0;
         rows.push({
@@ -186,7 +164,108 @@ export function MiscChargesClient({
     }
 
     return rows;
-  }, [charges, inspections, selectedHotelId, categoryFilter, statusFilter, search]);
+  }, [charges, inspections]);
+
+  function getRowMeta(row: UnifiedChargeRow) {
+    if (row.source === "charge") {
+      return {
+        hotelId: row.charge.hotelId,
+        category: row.charge.chargeCategory,
+        status: row.charge.folioStatus,
+        searchable: [
+          row.charge.roomNumber,
+          row.charge.guestName ?? "",
+          row.charge.bookingRef ?? "",
+          row.charge.chargeCode,
+          row.charge.chargeCategory,
+          row.charge.description,
+          row.charge.hotelName,
+        ]
+          .join(" ")
+          .toLowerCase(),
+      };
+    }
+    return {
+      hotelId: row.inspection.hotelId,
+      category: "Damage / Missing Item",
+      status: "Unpaid",
+      searchable: [
+        row.inspection.roomNumber,
+        row.inspection.guestName ?? "",
+        row.inspection.hotelName,
+        row.inspection.categoryName ?? "",
+        row.item.itemName,
+        row.item.remarks ?? "",
+        "Damage / Missing Item",
+      ]
+        .join(" ")
+        .toLowerCase(),
+    };
+  }
+
+  const availableHotels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const matchingHotelIds = new Set<string>();
+    for (const row of allRows) {
+      const meta = getRowMeta(row);
+      if (categoryFilter !== "all" && meta.category !== categoryFilter) continue;
+      if (statusFilter !== "all" && meta.status !== statusFilter) continue;
+      if (q && !meta.searchable.includes(q)) continue;
+      matchingHotelIds.add(meta.hotelId);
+    }
+    if (categoryFilter === "all" && statusFilter === "all" && !q) {
+      return hotels;
+    }
+    return hotels.filter((h) => matchingHotelIds.has(h.id) || h.id === selectedHotelId);
+  }, [allRows, hotels, categoryFilter, statusFilter, search, selectedHotelId]);
+
+  const availableCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const present = new Set<string>();
+    for (const row of allRows) {
+      const meta = getRowMeta(row);
+      if (selectedHotelId !== "all" && meta.hotelId !== selectedHotelId) continue;
+      if (statusFilter !== "all" && meta.status !== statusFilter) continue;
+      if (q && !meta.searchable.includes(q)) continue;
+      present.add(meta.category);
+    }
+    if (categoryFilter !== "all") present.add(categoryFilter);
+    const ordered: string[] = CHARGE_CATEGORIES.filter((cat) => present.has(cat));
+    for (const cat of present) {
+      if (!ordered.includes(cat)) ordered.push(cat);
+    }
+    return ordered;
+  }, [allRows, selectedHotelId, statusFilter, search]);
+
+  const availableStatuses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const present = new Set<string>();
+    for (const row of allRows) {
+      const meta = getRowMeta(row);
+      if (selectedHotelId !== "all" && meta.hotelId !== selectedHotelId) continue;
+      if (categoryFilter !== "all" && meta.category !== categoryFilter) continue;
+      if (q && !meta.searchable.includes(q)) continue;
+      present.add(meta.status);
+    }
+    if (statusFilter !== "all") present.add(statusFilter);
+    const ordered: string[] = FOLIO_STATUSES.filter((st) => present.has(st));
+    for (const st of present) {
+      if (!ordered.includes(st)) ordered.push(st);
+    }
+    return ordered;
+  }, [allRows, selectedHotelId, categoryFilter, search]);
+
+  const unifiedRows = useMemo<UnifiedChargeRow[]>(() => {
+    const q = search.trim().toLowerCase();
+    return allRows.filter((row) => {
+      const meta = getRowMeta(row);
+      if (selectedHotelId !== "all" && meta.hotelId !== selectedHotelId) return false;
+      if (categoryFilter !== "all" && meta.category !== categoryFilter) return false;
+      if (statusFilter !== "all" && meta.status !== statusFilter) return false;
+      if (q && !meta.searchable.includes(q)) return false;
+      return true;
+    });
+  }, [allRows, selectedHotelId, categoryFilter, statusFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(unifiedRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -277,7 +356,7 @@ export function MiscChargesClient({
             Miscellaneous Charges
           </h1>
           <p className="text-sm leading-5 text-on-surface-muted">
-            Post mini-bar, laundry, late checkout, and incidental charges to active guest folios.
+            Post mini-bar, laundry, late checkout, and incidental charges to active guest bills.
           </p>
         </div>
         <Link
@@ -332,12 +411,14 @@ export function MiscChargesClient({
               value={selectedHotelId}
               onChange={(e) => {
                 setSelectedHotelId(e.target.value);
+                setCategoryFilter("all");
+                setStatusFilter("all");
                 setPage(1);
               }}
               className="w-full sm:w-48"
             >
               <option value="all">All Hotels</option>
-              {hotels.map((hotel) => (
+              {availableHotels.map((hotel) => (
                 <option key={hotel.id} value={hotel.id}>
                   {hotel.name} ({hotel.code})
                 </option>
@@ -354,7 +435,7 @@ export function MiscChargesClient({
               className="w-full sm:w-48"
             >
               <option value="all">All Charge Categories</option>
-              {CHARGE_CATEGORIES.map((cat) => (
+              {availableCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -362,7 +443,7 @@ export function MiscChargesClient({
             </Select>
 
             <Select
-              aria-label="All Folio Statuses"
+              aria-label="All Billing Statuses"
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
@@ -370,10 +451,10 @@ export function MiscChargesClient({
               }}
               className="w-full sm:w-44"
             >
-              <option value="all">All Folio Statuses</option>
-              {FOLIO_STATUSES.map((status) => (
+              <option value="all">All Billing Statuses</option>
+              {availableStatuses.map((status) => (
                 <option key={status} value={status}>
-                  {status}
+                  {billingStatusLabel(status)}
                 </option>
               ))}
             </Select>
@@ -397,7 +478,7 @@ export function MiscChargesClient({
                   Amount
                 </th>
                 <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                  Folio Status
+                  Billing Status
                 </th>
                 <th scope="col" className="px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                   Action
@@ -444,17 +525,19 @@ export function MiscChargesClient({
                               charge.folioStatus,
                             )}`}
                           >
-                            {charge.folioStatus}
+                            {billingStatusLabel(charge.folioStatus)}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <Link
-                              href={`/dashboard/add-edit-miscellaneous-charge?id=${encodeURIComponent(charge.id)}`}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                            >
-                              Edit
-                            </Link>
+                            {charge.folioStatus === "Draft" ? (
+                              <Link
+                                href={`/dashboard/add-edit-miscellaneous-charge?id=${encodeURIComponent(charge.id)}`}
+                                className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                              >
+                                Edit
+                              </Link>
+                            ) : null}
                             {charge.folioStatus !== "Voided" ? (
                               <button
                                 type="button"

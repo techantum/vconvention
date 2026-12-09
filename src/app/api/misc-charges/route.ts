@@ -1,9 +1,14 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
+import {
+  allowedMiscChargeHotels,
+  assertCanManageMiscCharges,
+  requireMiscChargesAccess,
+} from "@/server/services/misc-charges-service";
 
 const lineItemSchema = z.object({
   chargeCategory: z.string().trim().min(1, "Charge category is required.").max(80),
@@ -35,13 +40,22 @@ function computeAmount(item: z.infer<typeof lineItemSchema>): number {
 
 export async function GET(request: Request) {
   try {
-    await requireSession(request.headers);
+    const session = await requireSession(request.headers);
+    const access = await requireMiscChargesAccess(session.user.id);
+    const allowedHotels = allowedMiscChargeHotels(access);
+    if (allowedHotels !== "all" && allowedHotels.length === 0) {
+      return apiSuccess({ charges: [] });
+    }
+
     const url = new URL(request.url);
     const hotelIdParam = url.searchParams.get("hotelId");
     const categoryParam = url.searchParams.get("category");
     const statusParam = url.searchParams.get("status");
 
     const conditions = [];
+    if (allowedHotels !== "all") {
+      conditions.push(inArray(miscellaneousCharges.hotelId, allowedHotels));
+    }
     if (hotelIdParam && hotelIdParam !== "all") {
       conditions.push(eq(miscellaneousCharges.hotelId, z.uuid().parse(hotelIdParam)));
     }
@@ -95,7 +109,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireSession(request.headers);
+    const access = await requireMiscChargesAccess(session.user.id);
     const body = createChargeSchema.parse(await request.json());
+    assertCanManageMiscCharges(access, body.hotelId);
 
     const created = await db.transaction(async (tx) => {
       const insertedRows = [];
