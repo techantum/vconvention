@@ -11,7 +11,6 @@ import {
   FALLBACK_HOTELS,
   INITIAL_ROOM_INVENTORY,
   ROOM_BLOCK_REASONS,
-  ROOM_CATEGORIES,
   ROOM_STATUSES,
   addDaysIsoDate,
   buildFloorOptions,
@@ -435,8 +434,10 @@ export function RoomInventoryClient({
   }, [rooms, hotels, selectedHotel]);
 
   const categoryOptions = useMemo(() => {
-    const dynamic = hotelRooms.map((r) => r.category).filter(Boolean);
-    return Array.from(new Set([...ROOM_CATEGORIES, ...dynamic]));
+    const unique = Array.from(
+      new Set(hotelRooms.map((r) => r.category.trim()).filter(Boolean)),
+    );
+    return unique.sort((a, b) => a.localeCompare(b));
   }, [hotelRooms]);
 
   const floorOptions = useMemo(
@@ -776,7 +777,7 @@ export function RoomInventoryClient({
         {/* Main Content */}
         <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
           {/* Page Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg">
+          <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-col md:flex-row md:items-center md:justify-between gap-gutter-lg border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
             <div className="flex flex-col gap-gutter-xs min-w-0">
               <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                 Room Inventory
@@ -794,6 +795,7 @@ export function RoomInventoryClient({
                 onChange={(e) => {
                   const nextKey = e.target.value;
                   setSelectedHotelKey(nextKey);
+                  setCategoryFilter("all");
                   setFloorFilter("all");
                   setPage(1);
                   saveSelectedHotelKey(nextKey);
@@ -818,9 +820,13 @@ export function RoomInventoryClient({
                     : "/dashboard/add-room"
                 }
                 prefetch={false}
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change whitespace-nowrap shrink-0"
+                className="group relative overflow-hidden inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover/50 shadow-sm hover:shadow-md hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] transition-all duration-200 ease-out whitespace-nowrap shrink-0"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-500 ease-out group-hover:translate-x-full"
+                />
+                <svg className="w-4 h-4 transition-transform duration-200 ease-out group-hover:rotate-90 group-hover:scale-110" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
                   <path d="M12 5v14" />
                 </svg>
@@ -947,9 +953,6 @@ export function RoomInventoryClient({
                       Floor
                     </th>
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
-                      Location
-                    </th>
-                    <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                       Housekeeping Status
                     </th>
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
@@ -964,7 +967,7 @@ export function RoomInventoryClient({
                   {paginatedRooms.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={7}
                         className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
                       >
                         No rooms match your current search or filter criteria.
@@ -997,9 +1000,6 @@ export function RoomInventoryClient({
                           </td>
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
                             {room.floor}
-                          </td>
-                          <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
-                            {room.location || "—"}
                           </td>
                           <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                             <span
@@ -1034,7 +1034,7 @@ export function RoomInventoryClient({
                               <button
                                 type="button"
                                 onClick={() => openDetailsModal(room)}
-                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                                className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted hover:border-primary/40 hover:text-primary transition-colors duration-state-change cursor-pointer font-supporting text-supporting-sm"
                               >
                                 View
                               </button>
@@ -1042,7 +1042,7 @@ export function RoomInventoryClient({
                                 <Link
                                   href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
                                   prefetch={false}
-                                  className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                                  className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted hover:border-primary/40 hover:text-primary transition-colors duration-state-change cursor-pointer font-supporting text-supporting-sm"
                                 >
                                   Edit
                                 </Link>
