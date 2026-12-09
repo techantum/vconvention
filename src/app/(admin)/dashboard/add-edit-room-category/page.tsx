@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Select } from "@/components/ui/select";
 
 type RoomCategoryDto = {
   id: string;
@@ -29,6 +30,12 @@ type HotelOptionDto = {
   name: string;
   code: string;
   status: "active" | "inactive";
+};
+
+type BeddingOptionDto = {
+  id: string;
+  label: string;
+  value: string;
 };
 
 class ApiRequestError extends Error {
@@ -58,11 +65,6 @@ async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
   }
   return body.data;
 }
-
-const ACTIVE_TAB_CLASS =
-  "flex-1 sm:flex-initial text-center px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md";
-const INACTIVE_TAB_CLASS =
-  "flex-1 sm:flex-initial text-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md";
 
 type FormValues = {
   hotelId: string;
@@ -144,7 +146,6 @@ function AddEditRoomCategoryInner({
 
   const [isEditMode, setIsEditMode] = useState(initialEditRequested);
   const [editingId, setEditingId] = useState<string | null>(queryId || null);
-  const [editingLabelName, setEditingLabelName] = useState("");
   const [hotels, setHotels] = useState<HotelOptionDto[]>([
     {
       id: "1773e26e-cb98-4b0f-a0b3-6de992590b3a",
@@ -153,6 +154,7 @@ function AddEditRoomCategoryInner({
       status: "active",
     },
   ]);
+  const [beddingOptions, setBeddingOptions] = useState<BeddingOptionDto[]>([]);
   const [existingCategories, setExistingCategories] = useState<RoomCategoryDto[]>([]);
   const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
   const [form, setForm] = useState<FormValues>(() => ({
@@ -161,7 +163,6 @@ function AddEditRoomCategoryInner({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<CategoryFieldName, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
-  const [dropdownExpanded, setDropdownExpanded] = useState(false);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -179,11 +180,8 @@ function AddEditRoomCategoryInner({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const propertyRef = useRef<HTMLSelectElement>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLInputElement>(null);
-  const beddingRef = useRef<HTMLInputElement>(null);
   const rateRef = useRef<HTMLInputElement>(null);
   const adultsRef = useRef<HTMLInputElement>(null);
   const childrenRef = useRef<HTMLInputElement>(null);
@@ -217,7 +215,6 @@ function AddEditRoomCategoryInner({
   const fillFormFromCategory = useCallback((cat: RoomCategoryDto) => {
     setIsEditMode(true);
     setEditingId(cat.id);
-    setEditingLabelName(cat.name ?? "");
     setErrorBanner(null);
     setFieldErrors({});
     setHotels((prev) =>
@@ -241,7 +238,6 @@ function AddEditRoomCategoryInner({
   const applyAddMode = useCallback(() => {
     setIsEditMode(false);
     setEditingId(null);
-    setEditingLabelName("");
     setErrorBanner(null);
     setFieldErrors({});
     setCodeManuallyEdited(false);
@@ -282,6 +278,29 @@ function AddEditRoomCategoryInner({
     [applyAddMode, fillFormFromCategory, router, showError],
   );
 
+  const categoryNameOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const cat of existingCategories) {
+      if (cat.hotelId !== form.hotelId) continue;
+      if (!isEditMode && cat.status === "inactive") continue;
+      const trimmed = String(cat.name ?? "").trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        names.push(trimmed);
+      }
+    }
+
+    const currentTrimmed = form.name.trim();
+    if (isEditMode && currentTrimmed && !seen.has(currentTrimmed.toLowerCase())) {
+      names.push(currentTrimmed);
+    }
+
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [existingCategories, form.hotelId, form.name, isEditMode]);
+
   useEffect(() => {
     document.title = `${isEditMode ? "Edit Room Category" : "Add Room Category"} — VCONVENTION Super Admin`;
   }, [isEditMode]);
@@ -296,6 +315,17 @@ function AddEditRoomCategoryInner({
       })
       .catch(() => {
         // Ignore non-fatal prefetch failure; server validates uniqueness on save.
+      });
+
+    apiJson<{ options: BeddingOptionDto[] }>(
+      "/api/dropdown-settings?key=bedding_configuration&activeOnly=true",
+    )
+      .then((data) => {
+        if (!active || !Array.isArray(data.options)) return;
+        setBeddingOptions(data.options);
+      })
+      .catch(() => {
+        // Ignore non-fatal dropdown prefetch failure.
       });
 
     apiJson<{ hotels: HotelOptionDto[] }>("/api/hotels?status=active")
@@ -377,8 +407,8 @@ function AddEditRoomCategoryInner({
       if (!firstFocusEl && el) firstFocusEl = el;
     };
 
-    if (!hotelId) addError("hotelId", "Please select a property.", propertyRef.current);
-    if (!name) addError("name", "Category name is required.", nameRef.current);
+    if (!hotelId) addError("hotelId", "Please select a property.", document.getElementById("cat-property"));
+    if (!name) addError("name", "Category name is required.", document.getElementById("cat-name"));
     if (!code) {
       addError("code", "Category code is required.", codeRef.current);
     } else if (!/^[A-Za-z0-9_-]{2,32}$/.test(code)) {
@@ -393,7 +423,7 @@ function AddEditRoomCategoryInner({
     if (!areaRaw || !Number.isFinite(roomAreaSqft) || roomAreaSqft <= 0 || !Number.isInteger(roomAreaSqft)) {
       addError("roomAreaSqft", "Room area must be a whole number greater than 0 sq. ft.", areaRef.current);
     }
-    if (!bedding) addError("beddingConfiguration", "Bedding configuration is required.", beddingRef.current);
+    if (!bedding) addError("beddingConfiguration", "Bedding configuration is required.", document.getElementById("cat-bedding"));
 
     const baseRate = Number(rateRaw);
     if (!rateRaw || !Number.isFinite(baseRate) || baseRate <= 0) {
@@ -615,33 +645,6 @@ function AddEditRoomCategoryInner({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
-                {isEditMode ? (
-                  <PermissionGate
-                    permission={["hotels.update", "room_categories.update"]}
-                    hotelId={form.hotelId}
-                  >
-                    <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-                      <button
-                        id="mode-edit-tab"
-                        type="button"
-                        onClick={() => loadEditCategory(editingId || queryId || "")}
-                        className={ACTIVE_TAB_CLASS}
-                      >
-                        <span data-design-text-token="label-md">
-                          {editingLabelName ? `Edit: ${editingLabelName}` : "Edit Category"}
-                        </span>
-                      </button>
-                      <button
-                        id="mode-add-tab"
-                        type="button"
-                        onClick={applyAddMode}
-                        className={INACTIVE_TAB_CLASS}
-                      >
-                        <span data-design-text-token="label-md">New Category</span>
-                      </button>
-                    </div>
-                  </PermissionGate>
-                ) : null}
                 <Link
                   href="/dashboard/room-categories"
                   className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
@@ -693,8 +696,8 @@ function AddEditRoomCategoryInner({
                 <span
                   id="category-status-badge"
                   className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${form.isActive
-                      ? "bg-success-container text-on-success-container"
-                      : "bg-surface-muted text-on-surface-muted"
+                    ? "bg-success-container text-on-success-container"
+                    : "bg-surface-muted text-on-surface-muted"
                     }`}
                 >
                   <span data-design-text-token="supporting-sm">{form.isActive ? "Active" : "Inactive"}</span>
@@ -703,54 +706,49 @@ function AddEditRoomCategoryInner({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-property" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Property</label>
-                  <div className="relative">
-                    <select
-                      ref={propertyRef}
-                      id="cat-property"
-                      aria-expanded={dropdownExpanded}
-                      aria-invalid={Boolean(fieldErrors.hotelId)}
-                      value={form.hotelId}
-                      onMouseDown={() => setDropdownExpanded((p) => !p)}
-                      onKeyDown={(e) => {
-                        if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setDropdownExpanded(true);
-                        else if (e.key === "Escape" || e.key === "Tab") setDropdownExpanded(false);
-                      }}
-                      onChange={(e) => {
-                        setDropdownExpanded(false);
-                        clearFieldError("hotelId");
-                        const val = e.target.value;
-                        setForm((p) => {
-                          if (!isEditMode && !codeManuallyEdited && p.name.trim()) {
-                            return { ...p, hotelId: val, code: nextAutoCategoryCode(val, existingCategories) };
-                          }
-                          return { ...p, hotelId: val };
-                        });
-                      }}
-                      onBlur={() => setDropdownExpanded(false)}
-                      style={{ backgroundImage: "none" }}
-                      className={`appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.hotelId))}`}
-                    >
-                      <option value="">Select property</option>
-                      {hotels.map((hotel) => (
-                        <option key={hotel.id} value={hotel.id}>
-                          {hotel.name}
-                        </option>
-                      ))}
-                    </select>
-                    <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${dropdownExpanded ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </div>
+                  <label htmlFor="cat-property" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Property <span className="text-error">*</span>
+                  </label>
+                  <Select
+                    id="cat-property"
+                    aria-invalid={Boolean(fieldErrors.hotelId)}
+                    value={form.hotelId}
+                    onChange={(e) => {
+                      clearFieldError("hotelId");
+                      clearFieldError("name");
+                      const val = e.target.value;
+                      setForm((p) => ({
+                        ...p,
+                        hotelId: val,
+                        ...(isEditMode
+                          ? {}
+                          : {
+                            name: "",
+                            code: codeManuallyEdited ? p.code : "",
+                          }),
+                      }));
+                    }}
+                    wrapperClassName="relative w-full"
+                    className={`w-full pl-3 pr-9 ${fieldBorderClass(Boolean(fieldErrors.hotelId))}`}
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="">Select hotel / organization</option>
+                    <option value="">Select property</option>
+                    {hotels.map((hotel) => (
+                      <option key={hotel.id} value={hotel.id}>
+                        {hotel.name}
+                      </option>
+                    ))}
+                  </Select>
                   {renderFieldError(fieldErrors.hotelId, "err-cat-property")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-name" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Category Name</label>
-                  <input
-                    ref={nameRef}
+                  <label htmlFor="cat-name" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Category Name <span className="text-error">*</span>
+                  </label>
+                  <Select
                     id="cat-name"
-                    type="text"
                     required
                     aria-invalid={Boolean(fieldErrors.name)}
                     value={form.name}
@@ -772,14 +770,30 @@ function AddEditRoomCategoryInner({
                         return { ...p, name: nextName };
                       });
                     }}
-                    placeholder="Enter category name"
-                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.name))}`}
-                  />
+                    wrapperClassName="relative w-full"
+                    className={`w-full pl-3 pr-9 ${fieldBorderClass(Boolean(fieldErrors.name))}`}
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="">
+                      {!form.hotelId
+                        ? "Select hotel / organization first"
+                        : categoryNameOptions.length === 0
+                          ? "No categories available for selected property"
+                          : "Select room category"}
+                    </option>
+                    {categoryNameOptions.map((catName) => (
+                      <option key={catName} value={catName}>
+                        {catName}
+                      </option>
+                    ))}
+                  </Select>
                   {renderFieldError(fieldErrors.name, "err-cat-name")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-code" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Category Code</label>
+                  <label htmlFor="cat-code" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Category Code <span className="text-error">*</span>
+                  </label>
                   <input
                     ref={codeRef}
                     id="cat-code"
@@ -792,14 +806,16 @@ function AddEditRoomCategoryInner({
                       setCodeManuallyEdited(true);
                       setForm((p) => ({ ...p, code: e.target.value }));
                     }}
-                    placeholder="Auto-generated e.g. CAT_01"
+                    placeholder="Enter category code (e.g., CAT_01)"
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.code))}`}
                   />
                   {renderFieldError(fieldErrors.code, "err-cat-code")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-area" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Room Area (sq ft)</label>
+                  <label htmlFor="cat-area" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Room Area (sq ft) <span className="text-error">*</span>
+                  </label>
                   <input
                     ref={areaRef}
                     id="cat-area"
@@ -813,18 +829,18 @@ function AddEditRoomCategoryInner({
                       clearFieldError("roomAreaSqft");
                       setForm((p) => ({ ...p, roomAreaSqft: e.target.value }));
                     }}
-                    placeholder="Enter room area in sq. ft."
+                    placeholder="Enter room area in sq ft (e.g., 350)"
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.roomAreaSqft))}`}
                   />
                   {renderFieldError(fieldErrors.roomAreaSqft, "err-cat-area")}
                 </div>
 
                 <div className="flex flex-col gap-1.5 md:col-span-2">
-                  <label htmlFor="cat-bedding" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Bedding Configuration</label>
-                  <input
-                    ref={beddingRef}
+                  <label htmlFor="cat-bedding" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Bedding Configuration <span className="text-error">*</span>
+                  </label>
+                  <Select
                     id="cat-bedding"
-                    type="text"
                     required
                     aria-invalid={Boolean(fieldErrors.beddingConfiguration)}
                     value={form.beddingConfiguration}
@@ -832,9 +848,25 @@ function AddEditRoomCategoryInner({
                       clearFieldError("beddingConfiguration");
                       setForm((p) => ({ ...p, beddingConfiguration: e.target.value }));
                     }}
-                    placeholder="Enter bedding configuration"
-                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.beddingConfiguration))}`}
-                  />
+                    wrapperClassName="relative w-full"
+                    className={`w-full pl-3 pr-9 ${fieldBorderClass(Boolean(fieldErrors.beddingConfiguration))}`}
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="">Select bedding configuration</option>
+                    {beddingOptions.map((opt) => (
+                      <option key={opt.id} value={opt.label}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {form.beddingConfiguration &&
+                      !beddingOptions.some(
+                        (opt) =>
+                          opt.label.trim().toLowerCase() ===
+                          form.beddingConfiguration.trim().toLowerCase(),
+                      ) ? (
+                      <option value={form.beddingConfiguration}>{form.beddingConfiguration}</option>
+                    ) : null}
+                  </Select>
                   {renderFieldError(fieldErrors.beddingConfiguration, "err-cat-bedding")}
                 </div>
               </div>
@@ -849,7 +881,9 @@ function AddEditRoomCategoryInner({
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg">
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-rate" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Base Rate (₹ / Night)</label>
+                  <label htmlFor="cat-rate" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Base Rate (₹ / Night) <span className="text-error">*</span>
+                  </label>
                   <input
                     ref={rateRef}
                     id="cat-rate"
@@ -863,14 +897,16 @@ function AddEditRoomCategoryInner({
                       clearFieldError("baseRate");
                       setForm((p) => ({ ...p, baseRate: e.target.value }));
                     }}
-                    placeholder="Enter price per night"
+                    placeholder="Enter base nightly rate (e.g., 6000)"
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.baseRate))}`}
                   />
                   {renderFieldError(fieldErrors.baseRate, "err-cat-rate")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-adults" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Max Adults</label>
+                  <label htmlFor="cat-adults" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Max Adults <span className="text-error">*</span>
+                  </label>
                   <input
                     ref={adultsRef}
                     id="cat-adults"
@@ -884,14 +920,16 @@ function AddEditRoomCategoryInner({
                       clearFieldError("maxAdults");
                       setForm((p) => ({ ...p, maxAdults: e.target.value }));
                     }}
-                    placeholder="Enter maximum adults"
+                    placeholder="Enter max adults (e.g., 2)"
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.maxAdults))}`}
                   />
                   {renderFieldError(fieldErrors.maxAdults, "err-cat-adults")}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-children" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">Max Children</label>
+                  <label htmlFor="cat-children" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
+                    Max Children <span className="text-error">*</span>
+                  </label>
                   <input
                     ref={childrenRef}
                     id="cat-children"
@@ -905,7 +943,7 @@ function AddEditRoomCategoryInner({
                       clearFieldError("maxChildren");
                       setForm((p) => ({ ...p, maxChildren: e.target.value }));
                     }}
-                    placeholder="Enter maximum children"
+                    placeholder="Enter max children (e.g., 1)"
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.maxChildren))}`}
                   />
                   {renderFieldError(fieldErrors.maxChildren, "err-cat-children")}
@@ -922,8 +960,8 @@ function AddEditRoomCategoryInner({
           id="vc-preview-toast"
           role="status"
           className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
+            ? "bg-error-container text-on-error-container border-error/30"
+            : "bg-success-container text-on-success-container border-success/30"
             }`}
         >
           {toast.message}

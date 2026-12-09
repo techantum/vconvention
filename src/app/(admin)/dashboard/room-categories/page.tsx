@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Select } from "@/components/ui/select";
 
 type RoomCategoryDto = {
   id: string;
@@ -19,6 +20,7 @@ type RoomCategoryDto = {
   maxChildren: number;
   totalRooms: number;
   amenitiesCount: number;
+  assetsCount?: number;
   status: "active" | "inactive";
   createdAt: string;
   updatedAt: string;
@@ -340,7 +342,6 @@ export default function RoomCategoriesPage() {
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPrice, setFilterPrice] = useState("all");
-  const [openDropdown, setOpenDropdown] = useState<"property" | "cat" | "status" | "price" | null>(null);
 
   const [confirmTarget, setConfirmTarget] = useState<RoomCategoryDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
@@ -482,6 +483,11 @@ export default function RoomCategoriesPage() {
     return defaultPropertyId;
   }, [filterProperty, propertyOptions, defaultPropertyId]);
 
+  const activePropertyName = useMemo(() => {
+    const match = propertyOptions.find((hotel) => hotel.id === activePropertyId);
+    return match?.name ?? "V Convention";
+  }, [propertyOptions, activePropertyId]);
+
   const propertyCategories = useMemo(() => {
     return categories.filter((cat) => !activePropertyId || cat.hotelId === activePropertyId);
   }, [categories, activePropertyId]);
@@ -579,7 +585,7 @@ export default function RoomCategoriesPage() {
 
   return (
     <div className="min-h-screen flex bg-surface overflow-x-clip">
-      
+
 
       {/* Fixed Left Sidebar (260px on desktop, slide-over drawer on mobile) */}
       <AdminSidebar activeHref="/dashboard/room-categories" mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)} />
@@ -776,46 +782,29 @@ export default function RoomCategoriesPage() {
                   ],
                 },
               ].map((filter) => (
-                <div
+                <Select
                   key={filter.id}
-                  className={
+                  id={filter.id}
+                  aria-label={filter.ariaLabel}
+                  value={filter.value}
+                  onChange={(e) => filter.onValueChange(e.target.value)}
+                  wrapperClassName={
                     filter.key === "property"
                       ? "relative inline-flex items-center w-full sm:w-auto shrink-0"
                       : "relative inline-flex items-center w-full sm:w-auto min-w-0"
                   }
+                  className={`w-full sm:w-auto pl-3 pr-9 ${filter.key === "property"
+                      ? ""
+                      : "sm:max-w-[165px] xl:max-w-[195px] truncate"
+                    }`}
+                  iconClassName="w-4 h-4 right-3"
                 >
-                  <select
-                    id={filter.id}
-                    aria-label={filter.ariaLabel}
-                    aria-expanded={openDropdown === filter.key}
-                    value={filter.value}
-                    onMouseDown={() => setOpenDropdown((p) => (p === filter.key ? null : filter.key))}
-                    onKeyDown={(e) => {
-                      if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown(filter.key);
-                      else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                    }}
-                    onChange={(e) => {
-                      setOpenDropdown(null);
-                      filter.onValueChange(e.target.value);
-                    }}
-                    onBlur={() => setOpenDropdown(null)}
-                    style={{ backgroundImage: "none" }}
-                    className={`appearance-none w-full sm:w-auto ${
-                      filter.key === "property"
-                        ? ""
-                        : "sm:max-w-[155px] xl:max-w-[190px] truncate "
-                    }h-10 pl-3 pr-8 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer`}
-                  >
-                    {filter.options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === filter.key ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </div>
+                  {filter.options.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
               ))}
             </div>
 
@@ -861,11 +850,10 @@ export default function RoomCategoriesPage() {
                           </p>
                         </div>
                         <span
-                          className={`shrink-0 inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                            isActive
+                          className={`shrink-0 inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${isActive
                               ? "bg-success-container text-on-success-container"
                               : "bg-surface-muted text-on-surface-muted"
-                          }`}
+                            }`}
                         >
                           <span data-design-text-token="supporting-sm">{isActive ? "Active" : "Inactive"}</span>
                         </span>
@@ -895,7 +883,7 @@ export default function RoomCategoriesPage() {
 
                     <footer className="flex flex-col sm:flex-row sm:items-center justify-between pt-gutter-md border-t border-border gap-gutter-sm">
                       <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted">
-                        {cat.amenitiesCount ?? 0} Amenities linked
+                        {`${cat.amenitiesCount ?? 0} Amenities • ${cat.assetsCount ?? 0} Assets linked`}
                       </span>
                       <PermissionGate
                         permission={["hotels.update", "room_categories.update"]}
@@ -907,11 +895,10 @@ export default function RoomCategoriesPage() {
                             data-action="toggle-status"
                             data-id={cat.id}
                             onClick={() => setConfirmTarget(cat)}
-                            className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${
-                              isActive
+                            className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${isActive
                                 ? "text-on-error-container hover:bg-error-container"
                                 : "text-on-success-container hover:bg-success-container"
-                            }`}
+                              }`}
                           >
                             {isActive ? "Disable" : "Enable"}
                           </button>
@@ -987,9 +974,8 @@ export default function RoomCategoriesPage() {
                 type="button"
                 disabled={isToggling}
                 onClick={handleConfirmToggle}
-                className={`inline-flex items-center justify-center h-10 px-gutter-lg rounded-control text-on-primary font-label text-label-md disabled:opacity-60 ${
-                  disablingTarget ? "bg-error hover:opacity-90" : "bg-primary hover:bg-primary-hover"
-                }`}
+                className={`inline-flex items-center justify-center h-10 px-gutter-lg rounded-control text-on-primary font-label text-label-md disabled:opacity-60 ${disablingTarget ? "bg-error hover:opacity-90" : "bg-primary hover:bg-primary-hover"
+                  }`}
               >
                 {disablingTarget ? "Disable" : "Enable"}
               </button>
@@ -1003,11 +989,10 @@ export default function RoomCategoriesPage() {
         <div
           id="vc-preview-toast"
           role="status"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${
-            toast.isError
+          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${toast.isError
               ? "bg-error-container text-on-error-container border-error/30"
               : "bg-success-container text-on-success-container border-success/30"
-          }`}
+            }`}
         >
           {toast.message}
         </div>

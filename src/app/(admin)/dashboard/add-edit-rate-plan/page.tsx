@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Select } from "@/components/ui/select";
 
 type HotelOptionDto = {
   id: string;
@@ -22,7 +22,11 @@ type RoomCategoryDto = {
   status: "active" | "inactive";
 };
 
-type MealPlanCode = "cp" | "ep" | "map";
+type MealPlanOptionDto = {
+  id: string;
+  label: string;
+  value: string;
+};
 
 type RoomRatePlanDto = {
   id: string;
@@ -37,7 +41,7 @@ type RoomRatePlanDto = {
   weekendRate: number;
   corporateRate: number;
   extraAdultCharge: number;
-  defaultMealPlan: MealPlanCode;
+  defaultMealPlan: string;
   effectiveFrom: string;
   effectiveUntil: string;
   status: "active" | "inactive";
@@ -78,11 +82,6 @@ function datesOverlap(fromA: string, untilA: string, fromB: string, untilB: stri
   return fromA <= untilB && untilA >= fromB;
 }
 
-const ACTIVE_TAB_CLASS =
-  "flex-1 sm:flex-initial text-center px-gutter-md py-1.5 rounded-control bg-surface-card text-on-surface border border-border shadow-sm font-label text-label-md";
-const INACTIVE_TAB_CLASS =
-  "flex-1 sm:flex-initial text-center px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md";
-
 type FormValues = {
   hotelId: string;
   roomCategoryId: string;
@@ -91,7 +90,7 @@ type FormValues = {
   weekendRate: string;
   corporateRate: string;
   extraAdultCharge: string;
-  defaultMealPlan: "" | MealPlanCode;
+  defaultMealPlan: string;
   effectiveFrom: string;
   effectiveUntil: string;
   isActive: boolean;
@@ -143,13 +142,11 @@ function fieldBorderClass(hasError: boolean): string {
     : "border-border focus:border-primary focus:ring-2 focus:ring-primary/20";
 }
 
-function AddEditRatePlanInner({
-  queryMode,
+function RatePlanFormInner({
   queryId,
   queryHotelId,
   initialEditRequested,
 }: {
-  queryMode: string;
   queryId: string;
   queryHotelId: string;
   initialEditRequested: boolean;
@@ -158,12 +155,12 @@ function AddEditRatePlanInner({
 
   const [isEditMode, setIsEditMode] = useState(initialEditRequested);
   const [editingId, setEditingId] = useState<string | null>(queryId || null);
-  const [editingLabel, setEditingLabel] = useState("");
   const [lockedHotelName, setLockedHotelName] = useState("");
   const [lockedCategoryLabel, setLockedCategoryLabel] = useState("");
 
   const [hotels, setHotels] = useState<HotelOptionDto[]>([]);
   const [categories, setCategories] = useState<RoomCategoryDto[]>([]);
+  const [mealPlanOptions, setMealPlanOptions] = useState<MealPlanOptionDto[]>([]);
   const [existingPlans, setExistingPlans] = useState<RoomRatePlanDto[]>([]);
   const [todayIso, setTodayIso] = useState("");
 
@@ -171,7 +168,6 @@ function AddEditRatePlanInner({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RatePlanFieldName, string>>>({});
   const [isSaving, setIsSaving] = useState(false);
-  const [openDropdown, setOpenDropdown] = useState<"hotel" | "category" | "meal" | null>(null);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -182,14 +178,11 @@ function AddEditRatePlanInner({
   const profileRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const hotelRef = useRef<HTMLSelectElement>(null);
-  const categoryRef = useRef<HTMLSelectElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const weekdayRef = useRef<HTMLInputElement>(null);
   const weekendRef = useRef<HTMLInputElement>(null);
   const corporateRef = useRef<HTMLInputElement>(null);
   const extraRef = useRef<HTMLInputElement>(null);
-  const mealRef = useRef<HTMLSelectElement>(null);
   const fromRef = useRef<HTMLInputElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
 
@@ -219,7 +212,6 @@ function AddEditRatePlanInner({
   const fillFormFromPlan = useCallback((plan: RoomRatePlanDto) => {
     setIsEditMode(true);
     setEditingId(plan.id);
-    setEditingLabel(plan.categoryName ?? "");
     setLockedHotelName(plan.hotelName);
     setLockedCategoryLabel(`${plan.categoryName} (${plan.categoryCode})`);
     setErrorBanner(null);
@@ -239,37 +231,15 @@ function AddEditRatePlanInner({
     });
   }, []);
 
-  const applyAddMode = useCallback(() => {
-    setIsEditMode(false);
-    setEditingId(null);
-    setEditingLabel("");
-    setLockedHotelName("");
-    setLockedCategoryLabel("");
-    setErrorBanner(null);
-    setFieldErrors({});
-    const hotelWithCats = hotels.find((h) => categories.some((c) => c.hotelId === h.id));
-    setForm({
-      ...EMPTY_FORM,
-      hotelId:
-        queryHotelId && hotels.some((h) => h.id === queryHotelId)
-          ? queryHotelId
-          : (hotelWithCats?.id ?? hotels[0]?.id ?? ""),
-    });
-    if (queryMode !== "add" || queryId) {
-      router.replace(
-        queryHotelId
-          ? `/dashboard/add-edit-rate-plan?mode=add&hotelId=${encodeURIComponent(queryHotelId)}`
-          : "/dashboard/add-edit-rate-plan?mode=add",
-      );
-    }
-  }, [categories, hotels, queryHotelId, queryId, queryMode, router]);
-
   const loadWorkspaceAndPlan = useCallback(
     async (targetId: string, requestEdit: boolean) => {
-      const [hotelsRes, catsRes, pricingRes] = await Promise.all([
+      const [hotelsRes, catsRes, pricingRes, mealRes] = await Promise.all([
         apiJson<{ hotels: HotelOptionDto[] }>("/api/hotels?status=active"),
         apiJson<{ categories: RoomCategoryDto[] }>("/api/room-categories"),
         apiJson<{ ratePlans: RoomRatePlanDto[] }>("/api/room-pricing"),
+        apiJson<{ options: MealPlanOptionDto[] }>(
+          "/api/dropdown-settings?key=default_meal_plan&activeOnly=true",
+        ).catch(() => ({ options: [] })),
       ]);
 
       const fetchedHotels = hotelsRes.hotels ?? [];
@@ -279,6 +249,9 @@ function AddEditRatePlanInner({
       setHotels(fetchedHotels);
       setCategories(fetchedCats);
       setExistingPlans(fetchedPlans);
+      if (Array.isArray(mealRes.options)) {
+        setMealPlanOptions(mealRes.options);
+      }
 
       if (requestEdit) {
         let plan: RoomRatePlanDto | null = null;
@@ -337,7 +310,7 @@ function AddEditRatePlanInner({
       active = false;
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-    // Initial data load for query mode / ID.
+    // Initial data load for route / query mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEditRequested, queryId]);
 
@@ -406,6 +379,12 @@ function AddEditRatePlanInner({
     return hotelCategories.filter((c) => !conflictingCategoryIds.has(c.id));
   }, [isEditMode, hotelCategories, conflictingCategoryIds]);
 
+  const editHotelName = useMemo(() => {
+    if (lockedHotelName) return lockedHotelName;
+    const matched = hotels.find((h) => h.id === form.hotelId);
+    return matched?.name ?? "V Convention";
+  }, [lockedHotelName, hotels, form.hotelId]);
+
   function handleDateChange(field: "effectiveFrom" | "effectiveUntil", nextValue: string) {
     const nextFrom = field === "effectiveFrom" ? nextValue : form.effectiveFrom;
     const nextUntil = field === "effectiveUntil" ? nextValue : form.effectiveUntil;
@@ -446,9 +425,15 @@ function AddEditRatePlanInner({
       if (!firstFocusEl && el) firstFocusEl = el;
     };
 
-    if (!form.hotelId) addError("hotelId", "Please select a hotel / property.", hotelRef.current);
+    if (!form.hotelId) {
+      addError("hotelId", "Please select a hotel / property.", document.getElementById("rp-hotel"));
+    }
     if (!form.roomCategoryId) {
-      addError("roomCategoryId", "Please select an available room category.", categoryRef.current);
+      addError(
+        "roomCategoryId",
+        "Please select an available room category.",
+        document.getElementById("rp-category"),
+      );
     }
     if (!form.planName.trim()) addError("planName", "Rate plan name is required.", nameRef.current);
 
@@ -473,7 +458,11 @@ function AddEditRatePlanInner({
     }
 
     if (!form.defaultMealPlan) {
-      addError("defaultMealPlan", "Please select a default meal plan.", mealRef.current);
+      addError(
+        "defaultMealPlan",
+        "Please select a default meal plan.",
+        document.getElementById("rp-meal"),
+      );
     }
     if (!form.effectiveFrom) {
       addError("effectiveFrom", "Effective From date is required.", fromRef.current);
@@ -497,7 +486,7 @@ function AddEditRatePlanInner({
         addError(
           "roomCategoryId",
           `Selected category already has an active rate plan covering ${overlap.effectiveFrom} to ${overlap.effectiveUntil}.`,
-          categoryRef.current,
+          document.getElementById("rp-category"),
         );
       }
     }
@@ -563,9 +552,10 @@ function AddEditRatePlanInner({
       const message = err instanceof Error ? err.message : "Failed to save rate plan.";
       if (err instanceof ApiRequestError && err.code === "OVERLAPPING_RATE_PLAN") {
         setFieldErrors({ roomCategoryId: message });
-        if (categoryRef.current) {
-          categoryRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-          categoryRef.current.focus({ preventScroll: true });
+        const catEl = document.getElementById("rp-category");
+        if (catEl) {
+          catEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          catEl.focus({ preventScroll: true });
         }
         return;
       }
@@ -583,14 +573,6 @@ function AddEditRatePlanInner({
     }).finally(() => {
       router.replace("/login");
     });
-  }
-
-  function selectFieldClass(disabled = false, hasError = false): string {
-    return `appearance-none w-full h-10 pl-gutter-md pr-10 rounded-control border font-body text-body-md focus:outline-none ${
-      disabled
-        ? "bg-surface-muted text-on-surface-muted border-border cursor-not-allowed"
-        : `bg-surface-card text-on-surface ${fieldBorderClass(hasError)}`
-    }`;
   }
 
   return (
@@ -685,98 +667,36 @@ function AddEditRatePlanInner({
         {/* Main Content — 100% content width */}
         <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl w-full">
           <div className="sticky top-16 z-10 -mx-gutter-lg -mt-gutter-lg sm:-mx-gutter-xl sm:-mt-gutter-xl flex flex-col gap-gutter-sm border-b border-border bg-surface/95 px-gutter-lg sm:px-gutter-xl py-gutter-md backdrop-blur-sm">
-            <Link href="/dashboard/room-pricing" className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit">
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/room-pricing")}
+              className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit cursor-pointer"
+            >
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m12 19-7-7 7-7" />
                 <path d="M19 12H5" />
               </svg>
               <span data-design-text-token="label-md" className="font-label text-label-md">Back to Room Pricing</span>
-            </Link>
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
-              <div className="flex flex-col gap-gutter-xs">
-                <h1 id="page-heading" data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
-                  {isEditMode ? "Edit Rate Plan" : "Add Rate Plan"}
-                </h1>
-                <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                  Configure base tariffs, weekend multipliers, seasonal overrides, and meal-plan surcharges for V Convention.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
-                {isEditMode ? (
-                  <PermissionGate
-                    permission={[
-                      "hotels.update",
-                      "room_pricing.update",
-                      "room_categories.update",
-                    ]}
-                    hotelId={form.hotelId}
-                  >
-                    <div className="inline-flex items-center p-1 rounded-control bg-surface-muted border border-border">
-                      <button
-                        id="mode-edit-tab"
-                        type="button"
-                        onClick={() => loadWorkspaceAndPlan(editingId || queryId || "", true)}
-                        className={ACTIVE_TAB_CLASS}
-                      >
-                        <span data-design-text-token="label-md">
-                          {editingLabel ? `Edit: ${editingLabel}` : "Edit Rate Plan"}
-                        </span>
-                      </button>
-                      <button
-                        id="mode-add-tab"
-                        type="button"
-                        onClick={applyAddMode}
-                        className={INACTIVE_TAB_CLASS}
-                      >
-                        <span data-design-text-token="label-md">New Rate Rule</span>
-                      </button>
-                    </div>
-                  </PermissionGate>
-                ) : null}
-                <Link
-                  href="/dashboard/room-pricing"
-                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-                >
-                  <span data-design-text-token="label-md">Cancel</span>
-                </Link>
-                <PermissionGate
-                  permission={
-                    isEditMode
-                      ? ["hotels.update", "room_pricing.update", "room_categories.update"]
-                      : ["hotels.update", "room_pricing.create", "room_categories.create"]
-                  }
-                  hotelId={form.hotelId}
-                >
-                  <button
-                    type="submit"
-                    form="rate-plan-form"
-                    disabled={isSaving}
-                    className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
-                  >
-                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M20 6 9 17l-5-5" />
-                    </svg>
-                    <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
-                  </button>
-                </PermissionGate>
-              </div>
-            </div>
+            </button>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
               <div className="flex flex-col gap-gutter-xs min-w-0">
                 <h1 id="page-heading" data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                   {isEditMode ? "Edit Rate Plan" : "Add Rate Plan"}
                 </h1>
                 <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
-                  Configure base tariffs, weekend multipliers, seasonal overrides, and meal-plan surcharges for V Convention.
+                  {isEditMode
+                    ? `Configure base tariffs, weekend multipliers, seasonal overrides, and meal-plan surcharges for ${editHotelName}.`
+                    : "Configure base tariffs, weekend multipliers, seasonal overrides, and meal-plan surcharges."}
                 </p>
               </div>
               <div className="flex flex-row items-center justify-end gap-gutter-sm sm:gap-gutter-md shrink-0 w-full sm:w-auto">
-                <Link
-                  href="/dashboard/room-pricing"
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md whitespace-nowrap"
+                <button
+                  type="button"
+                  onClick={() => router.push("/dashboard/room-pricing")}
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md whitespace-nowrap cursor-pointer"
                 >
                   <span data-design-text-token="label-md">Cancel</span>
-                </Link>
+                </button>
                 <PermissionGate
                   permission={
                     isEditMode
@@ -789,12 +709,20 @@ function AddEditRatePlanInner({
                     type="submit"
                     form="rate-plan-form"
                     disabled={isSaving}
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap disabled:opacity-50"
+                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M20 6 9 17l-5-5" />
                     </svg>
-                    <span data-design-text-token="label-md">{isSaving ? "Saving..." : "Save Rate Plan"}</span>
+                    <span data-design-text-token="label-md">
+                      {isSaving
+                        ? isEditMode
+                          ? "Updating..."
+                          : "Saving..."
+                        : isEditMode
+                          ? "Update Rate Plan"
+                          : "Save Rate Plan"}
+                    </span>
                   </button>
                 </PermissionGate>
               </div>
@@ -818,130 +746,112 @@ function AddEditRatePlanInner({
                     Applies to direct walk-in reservations and synced OTA channels.
                   </p>
                 </div>
-                <span
-                  id="rate-plan-status-badge"
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
-                    form.isActive
-                      ? "bg-success-container text-on-success-container"
-                      : "bg-surface-muted text-on-surface-muted"
-                  }`}
-                >
-                  <span data-design-text-token="supporting-sm">{form.isActive ? "Active" : "Inactive"}</span>
-                </span>
+                {isEditMode ? (
+                  <span
+                    id="rate-plan-status-badge"
+                    className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${
+                      form.isActive
+                        ? "bg-success-container text-on-success-container"
+                        : "bg-surface-muted text-on-surface-muted"
+                    }`}
+                  >
+                    <span data-design-text-token="supporting-sm">{form.isActive ? "Active" : "Inactive"}</span>
+                  </span>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
                 {/* Hotel / Property */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-hotel" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Hotel / Property
+                    Hotel / Property <span className="text-error">*</span>
                   </label>
-                  <div className="relative">
-                    <select
-                      ref={hotelRef}
-                      id="rp-hotel"
-                      disabled={isEditMode}
-                      aria-expanded={openDropdown === "hotel"}
-                      aria-invalid={Boolean(fieldErrors.hotelId)}
-                      value={form.hotelId}
-                      onMouseDown={() => !isEditMode && setOpenDropdown((p) => (p === "hotel" ? null : "hotel"))}
-                      onKeyDown={(e) => {
-                        if (isEditMode) return;
-                        if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("hotel");
-                        else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                      }}
-                      onChange={(e) => {
-                        setOpenDropdown(null);
-                        clearFieldError("hotelId");
-                        clearFieldError("roomCategoryId");
-                        setForm((p) => ({ ...p, hotelId: e.target.value, roomCategoryId: "" }));
-                      }}
-                      onBlur={() => setOpenDropdown(null)}
-                      style={{ backgroundImage: "none" }}
-                      className={selectFieldClass(isEditMode, Boolean(fieldErrors.hotelId))}
-                    >
-                      {isEditMode && lockedHotelName ? (
-                        <option value={form.hotelId}>{lockedHotelName}</option>
-                      ) : (
-                        <>
-                          <option value="">Select hotel / property</option>
-                          {hotels.map((h) => (
-                            <option key={h.id} value={h.id}>
-                              {h.name}
-                            </option>
-                          ))}
-                        </>
-                      )}
-                    </select>
-                    <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "hotel" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </div>
+                  <Select
+                    id="rp-hotel"
+                    disabled={isEditMode}
+                    aria-invalid={Boolean(fieldErrors.hotelId)}
+                    value={form.hotelId}
+                    onChange={(e) => {
+                      clearFieldError("hotelId");
+                      clearFieldError("roomCategoryId");
+                      setForm((p) => ({ ...p, hotelId: e.target.value, roomCategoryId: "" }));
+                    }}
+                    wrapperClassName="relative w-full"
+                    className={`w-full pl-3 pr-9 ${
+                      isEditMode
+                        ? "bg-surface-muted text-on-surface-muted border-border"
+                        : fieldBorderClass(Boolean(fieldErrors.hotelId))
+                    }`}
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    {isEditMode && lockedHotelName ? (
+                      <option value={form.hotelId}>{lockedHotelName}</option>
+                    ) : (
+                      <>
+                        <option value="">Select hotel / property</option>
+                        {hotels.map((h) => (
+                          <option key={h.id} value={h.id}>
+                            {h.name}
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </Select>
                   {renderFieldError(fieldErrors.hotelId, "err-rp-hotel")}
                 </div>
 
                 {/* Room Category */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-category" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Room Category
+                    Room Category <span className="text-error">*</span>
                   </label>
-                  <div className="relative">
-                    <select
-                      ref={categoryRef}
-                      id="rp-category"
-                      disabled={isEditMode}
-                      aria-expanded={openDropdown === "category"}
-                      aria-invalid={Boolean(fieldErrors.roomCategoryId)}
-                      value={form.roomCategoryId}
-                      onMouseDown={() => !isEditMode && setOpenDropdown((p) => (p === "category" ? null : "category"))}
-                      onKeyDown={(e) => {
-                        if (isEditMode) return;
-                        if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("category");
-                        else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                      }}
-                      onChange={(e) => {
-                        setOpenDropdown(null);
-                        clearFieldError("roomCategoryId");
-                        setForm((p) => ({ ...p, roomCategoryId: e.target.value }));
-                      }}
-                      onBlur={() => setOpenDropdown(null)}
-                      style={{ backgroundImage: "none" }}
-                      className={selectFieldClass(isEditMode, Boolean(fieldErrors.roomCategoryId))}
-                    >
-                      {isEditMode && lockedCategoryLabel ? (
-                        <option value={form.roomCategoryId}>{lockedCategoryLabel}</option>
-                      ) : (
-                        <>
-                          <option value="">
-                            {availableCategories.length === 0
-                              ? "No categories available for selected dates"
-                              : "Select room category"}
+                  <Select
+                    id="rp-category"
+                    disabled={isEditMode}
+                    aria-invalid={Boolean(fieldErrors.roomCategoryId)}
+                    value={form.roomCategoryId}
+                    onChange={(e) => {
+                      clearFieldError("roomCategoryId");
+                      setForm((p) => ({ ...p, roomCategoryId: e.target.value }));
+                    }}
+                    wrapperClassName="relative w-full"
+                    className={`w-full pl-3 pr-9 ${
+                      isEditMode
+                        ? "bg-surface-muted text-on-surface-muted border-border"
+                        : fieldBorderClass(Boolean(fieldErrors.roomCategoryId))
+                    }`}
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    {isEditMode && lockedCategoryLabel ? (
+                      <option value={form.roomCategoryId}>{lockedCategoryLabel}</option>
+                    ) : (
+                      <>
+                        <option value="">
+                          {availableCategories.length === 0
+                            ? "No categories available for selected dates"
+                            : "Select room category"}
+                        </option>
+                        {availableCategories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.code})
                           </option>
-                          {availableCategories.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name} ({c.code})
-                            </option>
-                          ))}
-                        </>
-                      )}
-                    </select>
-                    <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "category" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </div>
+                        ))}
+                      </>
+                    )}
+                  </Select>
                   {renderFieldError(fieldErrors.roomCategoryId, "err-rp-category")}
                 </div>
 
                 {/* Rate Plan Name */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-name" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Rate Plan Name
+                    Rate Plan Name <span className="text-error">*</span>
                   </label>
                   <input
                     ref={nameRef}
                     id="rp-name"
                     type="text"
-                    placeholder="Enter rate plan name"
+                    placeholder="Enter rate plan name (e.g., Standard Rack)"
                     aria-invalid={Boolean(fieldErrors.planName)}
                     value={form.planName}
                     onChange={(e) => {
@@ -956,7 +866,7 @@ function AddEditRatePlanInner({
                 {/* Weekday Base Rate */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-weekday" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Weekday Base Rate (₹)
+                    Weekday Base Rate (₹) <span className="text-error">*</span>
                   </label>
                   <input
                     ref={weekdayRef}
@@ -964,7 +874,7 @@ function AddEditRatePlanInner({
                     type="number"
                     min={1}
                     step="any"
-                    placeholder="Enter weekday base rate"
+                    placeholder="Enter weekday base rate (e.g., 6000)"
                     aria-invalid={Boolean(fieldErrors.weekdayRate)}
                     value={form.weekdayRate}
                     onChange={(e) => {
@@ -979,7 +889,7 @@ function AddEditRatePlanInner({
                 {/* Weekend Rate */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-weekend" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Weekend Rate (Fri–Sun) (₹)
+                    Weekend Rate (Fri–Sun) (₹) <span className="text-error">*</span>
                   </label>
                   <input
                     ref={weekendRef}
@@ -987,7 +897,7 @@ function AddEditRatePlanInner({
                     type="number"
                     min={0}
                     step="any"
-                    placeholder="Enter weekend rate"
+                    placeholder="Enter weekend rate (e.g., 7200)"
                     aria-invalid={Boolean(fieldErrors.weekendRate)}
                     value={form.weekendRate}
                     onChange={(e) => {
@@ -1010,7 +920,7 @@ function AddEditRatePlanInner({
                     type="number"
                     min={0}
                     step="any"
-                    placeholder="Enter corporate rate"
+                    placeholder="Enter corporate rate (optional)"
                     aria-invalid={Boolean(fieldErrors.corporateRate)}
                     value={form.corporateRate}
                     onChange={(e) => {
@@ -1025,7 +935,7 @@ function AddEditRatePlanInner({
                 {/* Extra Bed / Adult Charge */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-extra" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Extra Bed / Adult Charge (₹)
+                    Extra Bed / Adult Charge (₹) <span className="text-error">*</span>
                   </label>
                   <input
                     ref={extraRef}
@@ -1033,7 +943,7 @@ function AddEditRatePlanInner({
                     type="number"
                     min={0}
                     step="any"
-                    placeholder="Enter extra bed / adult charge"
+                    placeholder="Enter extra adult charge (e.g., 1200)"
                     aria-invalid={Boolean(fieldErrors.extraAdultCharge)}
                     value={form.extraAdultCharge}
                     onChange={(e) => {
@@ -1048,38 +958,35 @@ function AddEditRatePlanInner({
                 {/* Default Meal Plan */}
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-meal" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Default Meal Plan
+                    Default Meal Plan <span className="text-error">*</span>
                   </label>
-                  <div className="relative">
-                    <select
-                      ref={mealRef}
-                      id="rp-meal"
-                      aria-expanded={openDropdown === "meal"}
-                      aria-invalid={Boolean(fieldErrors.defaultMealPlan)}
-                      value={form.defaultMealPlan}
-                      onMouseDown={() => setOpenDropdown((p) => (p === "meal" ? null : "meal"))}
-                      onKeyDown={(e) => {
-                        if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpenDropdown("meal");
-                        else if (e.key === "Escape" || e.key === "Tab") setOpenDropdown(null);
-                      }}
-                      onChange={(e) => {
-                        setOpenDropdown(null);
-                        clearFieldError("defaultMealPlan");
-                        setForm((p) => ({ ...p, defaultMealPlan: e.target.value as "" | MealPlanCode }));
-                      }}
-                      onBlur={() => setOpenDropdown(null)}
-                      style={{ backgroundImage: "none" }}
-                      className={selectFieldClass(false, Boolean(fieldErrors.defaultMealPlan))}
-                    >
-                      <option value="">Select default meal plan</option>
-                      <option value="cp">CP — Bed &amp; Breakfast Included</option>
-                      <option value="ep">EP — Room Only</option>
-                      <option value="map">MAP — Breakfast + Dinner</option>
-                    </select>
-                    <svg className={`w-4 h-4 text-on-surface-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 transition-transform duration-state-change ${openDropdown === "meal" ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </div>
+                  <Select
+                    id="rp-meal"
+                    aria-invalid={Boolean(fieldErrors.defaultMealPlan)}
+                    value={form.defaultMealPlan}
+                    onChange={(e) => {
+                      clearFieldError("defaultMealPlan");
+                      setForm((p) => ({ ...p, defaultMealPlan: e.target.value }));
+                    }}
+                    wrapperClassName="relative w-full"
+                    className={`w-full pl-3 pr-9 ${fieldBorderClass(Boolean(fieldErrors.defaultMealPlan))}`}
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="">Select default meal plan</option>
+                    {mealPlanOptions.map((opt) => (
+                      <option key={opt.id} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {form.defaultMealPlan &&
+                    !mealPlanOptions.some(
+                      (opt) => opt.value.toLowerCase() === form.defaultMealPlan.toLowerCase(),
+                    ) ? (
+                      <option value={form.defaultMealPlan}>
+                        {form.defaultMealPlan.toUpperCase()}
+                      </option>
+                    ) : null}
+                  </Select>
                   {renderFieldError(fieldErrors.defaultMealPlan, "err-rp-meal")}
                 </div>
               </div>
@@ -1098,7 +1005,7 @@ function AddEditRatePlanInner({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-from" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Effective From
+                    Effective From <span className="text-error">*</span>
                   </label>
                   <input
                     ref={fromRef}
@@ -1114,7 +1021,7 @@ function AddEditRatePlanInner({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="rp-to" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
-                    Effective Until
+                    Effective Until <span className="text-error">*</span>
                   </label>
                   <input
                     ref={toRef}
@@ -1162,9 +1069,8 @@ function AddEditRatePlanBoundary() {
   const initialEditRequested = queryMode === "edit" || Boolean(queryId);
 
   return (
-    <AddEditRatePlanInner
+    <RatePlanFormInner
       key={`${initialEditRequested ? "edit" : "add"}:${queryId}:${queryHotelId}`}
-      queryMode={queryMode}
       queryId={queryId}
       queryHotelId={queryHotelId}
       initialEditRequested={initialEditRequested}

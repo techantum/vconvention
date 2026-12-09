@@ -3,6 +3,7 @@ import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
 import { pricingIdSchema, pricingStatusSchema, ratePlanPayloadSchema } from "@/lib/validations/room-pricing";
 import {
   getAuthorizedRatePlan,
+  getAuthorizedRatePlanHistory,
   setAuthorizedRatePlanStatus,
   updateAuthorizedRatePlan,
 } from "@/server/services/room-pricing-service";
@@ -12,6 +13,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const session = await requireSession(request.headers);
     const { id } = await context.params;
     const planId = pricingIdSchema.parse(id);
+    const url = new URL(request.url);
+    if (url.searchParams.get("history") === "true") {
+      const historyResult = await getAuthorizedRatePlanHistory(session.user.id, planId);
+      return apiSuccess(historyResult);
+    }
     const ratePlan = await getAuthorizedRatePlan(session.user.id, planId);
     return apiSuccess({ ratePlan });
   } catch (error) {

@@ -48,9 +48,11 @@ export const ratePlanPayloadSchema = z
     weekendRate: nonNegativeRateSchema,
     corporateRate: nonNegativeRateSchema.default(0),
     extraAdultCharge: nonNegativeRateSchema,
-    defaultMealPlan: z.enum(["cp", "ep", "map"], {
-      error: "Please select a valid default meal plan.",
-    }),
+    defaultMealPlan: z
+      .string()
+      .trim()
+      .min(1, "Please select a valid default meal plan.")
+      .max(80, "Default meal plan is too long."),
     effectiveFrom: isoDateSchema,
     effectiveUntil: isoDateSchema,
     status: z.enum(["active", "inactive"]).default("active"),
