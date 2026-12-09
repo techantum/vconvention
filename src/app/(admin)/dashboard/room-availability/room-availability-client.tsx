@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
+import { Select } from "@/components/ui/select";
 import {
   ALLOCATION_SOURCES,
   ROOM_BLOCK_REASONS,
@@ -1012,11 +1013,13 @@ export function RoomAvailabilityClient({
             <div className="grid grid-cols-1 sm:flex sm:flex-nowrap items-center gap-gutter-sm w-full lg:w-auto shrink-0">
               {/* Hotel Selector (Super Admin) or Assigned Hotel Badge */}
               {data?.isSuperAdmin && data.hotels.length > 0 ? (
-                <select
+                <Select
                   aria-label="Select Hotel"
                   value={selectedHotelId}
                   onChange={(e) => handleHotelChange(e.target.value)}
-                  className="h-10 w-full sm:w-auto sm:max-w-[220px] pl-gutter-md pr-9 truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer shrink-0"
+                  wrapperClassName="relative w-full sm:w-auto sm:max-w-[220px] shrink-0"
+                  className="h-10 w-full pl-gutter-md pr-9 truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  iconClassName="w-4 h-4 right-3"
                 >
                   <option value="">All Authorised Hotels ({data.hotels.length})</option>
                   {data.hotels.map((hotel) => (
@@ -1024,7 +1027,7 @@ export function RoomAvailabilityClient({
                       {hotel.name} ({hotel.code})
                     </option>
                   ))}
-                </select>
+                </Select>
               ) : data?.hotels[0] ? (
                 <span className="inline-flex items-center h-10 w-full sm:w-auto px-gutter-md rounded-control bg-surface-card border border-border font-label text-label-md text-on-surface whitespace-nowrap shrink-0 truncate">
                   {data.hotels[0].name}
@@ -1102,11 +1105,13 @@ export function RoomAvailabilityClient({
                 </div>
 
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-gutter-sm w-full xl:w-auto">
-                  <select
+                  <Select
                     aria-label="Filter by Room Category"
                     value={categoryFilter}
                     onChange={(e) => handleCategoryChange(e.target.value)}
-                    className="h-9 w-full sm:w-auto pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    wrapperClassName="relative w-full sm:w-auto"
+                    className="h-9 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     <option value="all">All Categories</option>
                     {(data?.categories ?? []).map((cat) => (
@@ -1114,13 +1119,15 @@ export function RoomAvailabilityClient({
                         {cat.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
 
-                  <select
+                  <Select
                     aria-label="Filter by Floor"
                     value={floorFilter}
                     onChange={(e) => handleFloorChange(e.target.value)}
-                    className="h-9 w-full sm:w-auto pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    wrapperClassName="relative w-full sm:w-auto"
+                    className="h-9 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     <option value="all">All Floors</option>
                     {(data?.floors ?? []).map((fl) => (
@@ -1128,7 +1135,7 @@ export function RoomAvailabilityClient({
                         {fl}
                       </option>
                     ))}
-                  </select>
+                  </Select>
 
                   {hasActiveFilter ? (
                     <button
@@ -1587,33 +1594,37 @@ export function RoomAvailabilityClient({
                   <label htmlFor="alloc-source" className="font-label text-label-md text-on-surface">
                     Booking Source
                   </label>
-                  <select
+                  <Select
                     id="alloc-source"
                     value={allocSource}
                     onChange={(e) => setAllocSource(e.target.value as AllocationSource)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    wrapperClassName="relative w-full"
+                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     {ALLOCATION_SOURCES.map((src) => (
                       <option key={src} value={src}>
                         {SOURCE_LABELS[src]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-status" className="font-label text-label-md text-on-surface">
                     Allocation State
                   </label>
-                  <select
+                  <Select
                     id="alloc-status"
                     value={allocStatus}
                     onChange={(e) => setAllocStatus(e.target.value as "confirmed" | "checked_in")}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    wrapperClassName="relative w-full"
+                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    iconClassName="w-4 h-4 right-3"
                   >
                     <option value="confirmed">Reserved (Confirmed)</option>
                     <option value="checked_in">Occupied (Checked In)</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -1711,18 +1722,20 @@ export function RoomAvailabilityClient({
                 <label htmlFor="blk-reason" className="font-label text-label-md text-on-surface">
                   Blocking Reason *
                 </label>
-                <select
+                <Select
                   id="blk-reason"
                   value={blockReason}
                   onChange={(e) => setBlockReason(e.target.value as RoomBlockReason)}
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                  wrapperClassName="relative w-full"
+                  className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                  iconClassName="w-4 h-4 right-3"
                 >
                   {ROOM_BLOCK_REASONS.map((r) => (
                     <option key={r} value={r}>
                       {ROOM_BLOCK_REASON_LABELS[r]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="grid grid-cols-2 gap-gutter-md">
