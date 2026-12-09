@@ -1,0 +1,772 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  calculateDashboardMetrics,
+  dashboardDateKey,
+  type DashboardPeriod,
+  type DashboardSnapshot,
+} from "@/lib/dashboard/dashboard-metrics";
+
+type DashboardTab = "overview" | "rooms" | "reservations" | "payments-ota" | "inspections";
+
+const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string }> = [
+  { id: "overview", label: "Overview" },
+  { id: "rooms", label: "Rooms & Availability" },
+  { id: "reservations", label: "Reservations" },
+  { id: "payments-ota", label: "Payments & OTA" },
+  { id: "inspections", label: "Inspections" },
+];
+
+const INR = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+const NUMBER = new Intl.NumberFormat("en-IN");
+const SOURCE_COLORS = ["#4F46E5", "#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#64748B"];
+
+function formatDate(value: string) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(`${value.slice(0, 10)}T12:00:00+05:30`));
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(value));
+}
+
+function StatusBadge({ children, tone }: { children: string; tone: string }) {
+  const tones: Record<string, string> = {
+    success: "bg-success-container text-on-success-container",
+    info: "bg-info-container text-on-info-container",
+    warning: "bg-warning-container text-on-warning-container",
+    error: "bg-error-container text-on-error-container",
+    muted: "bg-surface-muted text-on-surface-muted",
+  };
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${tones[tone] ?? tones.muted}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnapshot }) {
+  const [fetchedSnapshot, setFetchedSnapshot] = useState<DashboardSnapshot | null>(null);
+  const liveSnapshot = fetchedSnapshot ?? snapshot;
+  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
+  const [hotelId, setHotelId] = useState("all");
+  const [period, setPeriod] = useState<DashboardPeriod>("7d");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+
+  const loadSnapshot = useCallback(async () => {
+    const response = await fetch("/api/dashboard", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      throw new Error("Unable to refresh live dashboard data.");
+    }
+    const body = (await response.json()) as { ok?: boolean; data?: DashboardSnapshot };
+    if (body.ok && body.data) {
+      setFetchedSnapshot(body.data);
+      setRefreshError(null);
+    }
+  }, []);
+
+  const handleManualRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await loadSnapshot();
+    } catch (error) {
+      setRefreshError(
+        error instanceof Error ? error.message : "Unable to refresh live dashboard data.",
+      );
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        void loadSnapshot().catch((error: unknown) => {
+          if (active) {
+            setRefreshError(
+              error instanceof Error ? error.message : "Unable to refresh live dashboard data.",
+            );
+          }
+        });
+      }
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [loadSnapshot]);
+
+  const metrics = useMemo(
+    () =>
+      calculateDashboardMetrics(
+        liveSnapshot,
+        period,
+        hotelId,
+        new Date(liveSnapshot.generatedAt),
+      ),
+    [liveSnapshot, period, hotelId],
+  );
+  const filteredReservations = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return metrics.recentReservations.filter((reservation) => {
+      const matchesQuery =
+        !query ||
+        `${reservation.bookingCode} ${reservation.guestName} ${reservation.hotelName} ${reservation.roomNumber}`
+          .toLowerCase()
+          .includes(query);
+      return (
+        matchesQuery && (statusFilter === "all" || reservation.statusFilterKey === statusFilter)
+      );
+    });
+  }, [metrics.recentReservations, search, statusFilter]);
+  const sourceTotal = metrics.bookingSources.reduce((sum, source) => sum + source.count, 0);
+  const circumference = 289;
+  const sourceSegments = metrics.bookingSources.map((source, index) => {
+    const length = sourceTotal ? (source.count / sourceTotal) * circumference : 0;
+    const offset = metrics.bookingSources
+      .slice(0, index)
+      .reduce(
+        (sum, previous) => sum + (sourceTotal ? (previous.count / sourceTotal) * circumference : 0),
+        0,
+      );
+    return {
+      ...source,
+      color: SOURCE_COLORS[index % SOURCE_COLORS.length],
+      length,
+      offset,
+      percent: sourceTotal ? Math.round((source.count / sourceTotal) * 100) : 0,
+    };
+  });
+
+  const chartPoints = metrics.occupancyDays.map((point, index) => ({
+    ...point,
+    x: 52 + (index * 580) / Math.max(1, metrics.occupancyDays.length - 1),
+    y: 190 - (Math.min(100, point.rate) / 100) * 170,
+  }));
+  const chartLine = chartPoints.map((point) => `${point.x},${point.y}`).join(" ");
+  const chartArea = chartPoints.length
+    ? `${chartPoints[0]!.x},190 ${chartLine} ${chartPoints[chartPoints.length - 1]!.x},190`
+    : "";
+  const todayLabel = dashboardDateKey(liveSnapshot.generatedAt);
+
+  return (
+    <main className="flex-1 min-w-0 bg-surface p-gutter-xl">
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-gutter-xl">
+        <header className="flex flex-col gap-gutter-lg lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="font-title text-page-title text-on-surface">Dashboard</h1>
+            <p className="mt-1 font-body text-body-md text-on-surface-muted">
+              Live hotel operations and bookings from your connected modules.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-gutter-md">
+            <label className="sr-only" htmlFor="dashboard-hotel">
+              Select hotel
+            </label>
+            <select
+              id="dashboard-hotel"
+              aria-label="Select Hotel or Organisation"
+              value={hotelId}
+              onChange={(event) => setHotelId(event.target.value)}
+              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface"
+            >
+              <option value="all">All accessible hotels</option>
+              {liveSnapshot.hotels.map((hotel) => (
+                <option key={hotel.id} value={hotel.id}>
+                  {hotel.name}
+                </option>
+              ))}
+            </select>
+            <label className="sr-only" htmlFor="dashboard-period">
+              Select date range
+            </label>
+            <select
+              id="dashboard-period"
+              aria-label="Select Date Range"
+              value={period}
+              onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}
+              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface"
+            >
+              <option value="today">Today ({formatDate(todayLabel)})</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+              <option value="month">This Month</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void handleManualRefresh()}
+              disabled={isRefreshing}
+              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface hover:bg-surface-muted disabled:cursor-wait disabled:opacity-60"
+            >
+              {isRefreshing ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
+        </header>
+
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-control border px-gutter-lg py-gutter-md font-supporting text-supporting-sm ${
+            refreshError
+              ? "border-error/30 bg-error-container text-on-error-container"
+              : "border-info/20 bg-info-container text-on-info-container"
+          }`}
+        >
+          {refreshError
+            ? refreshError
+            : isRefreshing
+              ? "Refreshing live dashboard data..."
+              : `Live data · Updated ${formatTime(liveSnapshot.generatedAt)} · Refreshes every 30 seconds`}
+        </div>
+
+        <nav
+          aria-label="Dashboard sections"
+          role="tablist"
+          className="flex flex-wrap gap-2 border-b border-border pb-3"
+        >
+          {DASHBOARD_TABS.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`rounded-control px-4 py-2 text-sm font-medium transition-colors ${
+                  selected
+                    ? "bg-primary text-on-primary"
+                    : "border border-border bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {(activeTab === "overview" || activeTab === "rooms") && (
+          <section
+            aria-label="Key Performance Indicators"
+            className="grid gap-gutter-lg sm:grid-cols-2 xl:grid-cols-3"
+          >
+          <KpiCard
+            title="Total Hotels"
+            value={NUMBER.format(metrics.hotelCount)}
+            detail="Accessible active properties"
+            href="/dashboard/hotels-organisations"
+          />
+          <KpiCard
+            title="Total Rooms"
+            value={NUMBER.format(metrics.totalRooms)}
+            detail="Active inventory"
+            href="/dashboard/room-inventory"
+          />
+          <KpiCard
+            title="Available Rooms"
+            value={NUMBER.format(metrics.availableRooms)}
+            detail={`${metrics.totalRooms ? Math.round((metrics.availableRooms / metrics.totalRooms) * 100) : 0}% of active inventory`}
+            href="/dashboard/room-availability"
+          />
+          <KpiCard
+            title="Occupied Rooms"
+            value={NUMBER.format(metrics.occupiedRooms)}
+            detail="Current room status"
+            href="/dashboard/room-inventory"
+          />
+          <KpiCard
+            title="Bookings in Range"
+            value={NUMBER.format(metrics.bookingsInPeriod)}
+            detail={`${formatDate(metrics.startDate)} – ${formatDate(metrics.endDate)}`}
+            href="/dashboard/all-reservations"
+          />
+          <KpiCard
+            title="Recorded Advances"
+            value={INR.format(metrics.recordedAdvances)}
+            detail="Advance amounts recorded on bookings"
+            href="/dashboard/payment-transactions"
+          />
+          </section>
+        )}
+
+        {(activeTab === "overview" || activeTab === "rooms" || activeTab === "reservations") && (
+          <section
+            aria-label="Occupancy and Booking Analytics"
+            className="grid gap-gutter-lg xl:grid-cols-3"
+          >
+            {(activeTab === "overview" || activeTab === "rooms") && (
+              <article className="rounded-card border border-border bg-surface-card p-gutter-xl xl:col-span-2">
+            <div className="mb-gutter-lg flex flex-wrap items-start justify-between gap-gutter-md">
+              <div>
+                <h2 className="font-section text-section-heading text-on-surface">
+                  Room Occupancy Overview
+                </h2>
+                <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                  Occupancy calculated from active reservation stay dates.
+                </p>
+              </div>
+              <p className="font-label text-label-md text-on-surface">
+                {metrics.occupancyDays.length
+                  ? `${metrics.occupancyDays[metrics.occupancyDays.length - 1]!.rate.toFixed(1)}% today`
+                  : "—"}
+              </p>
+            </div>
+            <svg
+              viewBox="0 0 680 220"
+              className="h-auto w-full"
+              role="img"
+              aria-label="Room occupancy history"
+            >
+              {[20, 62.5, 105, 147.5, 190].map((y) => (
+                <line key={y} x1="44" y1={y} x2="660" y2={y} stroke="#E2E8F0" />
+              ))}
+              <polygon points={chartArea} fill="#4F46E5" fillOpacity="0.08" />
+              <polyline
+                points={chartLine}
+                fill="none"
+                stroke="#4F46E5"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {chartPoints.map((point) => (
+                <g key={point.date}>
+                  <circle
+                    cx={point.x}
+                    cy={point.y}
+                    r="4"
+                    fill="white"
+                    stroke="#4F46E5"
+                    strokeWidth="2"
+                  />
+                  <text x={point.x} y="212" textAnchor="middle" fill="#627188" fontSize="10">
+                    {formatDate(point.date).replace(/ \d{4}$/, "")}
+                  </text>
+                </g>
+              ))}
+            </svg>
+              </article>
+            )}
+
+            {(activeTab === "overview" || activeTab === "reservations") && (
+              <article className="rounded-card border border-border bg-surface-card p-gutter-xl">
+            <h2 className="font-section text-section-heading text-on-surface">Booking Sources</h2>
+            <p className="font-supporting text-supporting-sm text-on-surface-muted">
+              Bookings created in the selected range
+            </p>
+            <div className="my-gutter-lg flex justify-center">
+              <div className="relative h-44 w-44">
+                <svg
+                  viewBox="0 0 120 120"
+                  className="h-full w-full -rotate-90"
+                  role="img"
+                  aria-label="Booking sources"
+                >
+                  <circle cx="60" cy="60" r="46" fill="none" stroke="#F1F5F9" strokeWidth="14" />
+                  {sourceSegments.map((segment) => (
+                    <circle
+                      key={segment.label}
+                      cx="60"
+                      cy="60"
+                      r="46"
+                      fill="none"
+                      stroke={segment.color}
+                      strokeWidth="14"
+                      strokeDasharray={`${segment.length} ${circumference}`}
+                      strokeDashoffset={-segment.offset}
+                    />
+                  ))}
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="font-section text-section-heading text-on-surface">
+                    {NUMBER.format(sourceTotal)}
+                  </span>
+                  <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                    Bookings
+                  </span>
+                </div>
+              </div>
+            </div>
+            <ul className="flex flex-col gap-gutter-sm">
+              {sourceSegments.length ? (
+                sourceSegments.map((source) => (
+                  <li
+                    key={source.label}
+                    className="flex justify-between gap-gutter-sm text-supporting-sm"
+                  >
+                    <span className="flex min-w-0 items-center gap-2 text-on-surface">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: source.color }}
+                      />
+                      <span className="truncate">{source.label}</span>
+                    </span>
+                    <span className="shrink-0 text-on-surface-muted">
+                      {source.percent}% ({source.count})
+                    </span>
+                  </li>
+                ))
+              ) : (
+                <li className="text-supporting-sm text-on-surface-muted">
+                  No bookings in this range.
+                </li>
+              )}
+            </ul>
+              </article>
+            )}
+          </section>
+        )}
+
+        {(activeTab === "overview" || activeTab === "rooms") && (
+          <section
+            aria-label="Room Availability Overview"
+            className="rounded-card border border-border bg-surface-card p-gutter-xl"
+          >
+          <div className="mb-gutter-lg">
+            <h2 className="font-section text-section-heading text-on-surface">
+              Room Availability Overview
+            </h2>
+            <p className="font-supporting text-supporting-sm text-on-surface-muted">
+              Live status and category inventory from Room Inventory
+            </p>
+          </div>
+          <div className="grid gap-gutter-md sm:grid-cols-2 lg:grid-cols-6">
+            <RoomStatusCard
+              label="Available"
+              value={metrics.roomStatuses.available}
+              color="bg-success"
+            />
+            <RoomStatusCard
+              label="Occupied"
+              value={metrics.roomStatuses.occupied}
+              color="bg-primary"
+            />
+            <RoomStatusCard
+              label="Reserved"
+              value={metrics.roomStatuses.reserved}
+              color="bg-info"
+            />
+            <RoomStatusCard
+              label="Blocked"
+              value={metrics.roomStatuses.blocked}
+              color="bg-on-surface-muted"
+            />
+            <RoomStatusCard
+              label="Cleaning"
+              value={metrics.roomStatuses.cleaning}
+              color="bg-warning"
+            />
+            <RoomStatusCard
+              label="Maintenance"
+              value={metrics.roomStatuses.maintenance}
+              color="bg-error"
+            />
+          </div>
+          <div className="mt-gutter-lg grid gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
+            {metrics.categories.length ? (
+              metrics.categories.map((category) => (
+                <div
+                  key={category.name}
+                  className="rounded-control border border-border p-gutter-lg"
+                >
+                  <div className="flex justify-between gap-gutter-sm">
+                    <span className="font-label text-label-md text-on-surface">
+                      {category.name}
+                    </span>
+                    <span className="text-supporting-sm text-on-surface-muted">
+                      {category.total} total
+                    </span>
+                  </div>
+                  <div className="my-3 h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{
+                        width: `${category.total ? (category.occupied / category.total) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex justify-between gap-2 text-xs">
+                    <span className="text-success">Available {category.available}</span>
+                    <span className="text-on-surface-muted">Occupied {category.occupied}</span>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-supporting-sm text-on-surface-muted">
+                No active room inventory is available.
+              </p>
+            )}
+          </div>
+          </section>
+        )}
+
+        {(activeTab === "overview" || activeTab === "reservations") && (
+          <section
+            aria-label="Recent Reservations"
+            className="overflow-hidden rounded-card border border-border bg-surface-card"
+          >
+          <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-xl lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 className="font-section text-section-heading text-on-surface">
+                Recent Reservations
+              </h2>
+              <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                Latest records from Reservations and Walk-In Booking
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-gutter-sm">
+              <input
+                type="search"
+                aria-label="Search reservations"
+                placeholder="Search booking or guest..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md"
+              />
+              <select
+                aria-label="Filter by booking status"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+                className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md"
+              >
+                <option value="all">All Statuses</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="checked-in">Checked In</option>
+                <option value="pending-payment">Pending Payment</option>
+                <option value="checked-out">Checked Out</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead className="bg-surface text-xs text-on-surface-muted">
+                <tr>
+                  {[
+                    "Booking ID",
+                    "Guest",
+                    "Hotel",
+                    "Room / Category",
+                    "Source",
+                    "Check-in",
+                    "Check-out",
+                    "Payment",
+                    "Status",
+                  ].map((heading) => (
+                    <th key={heading} className="whitespace-nowrap px-4 py-3 font-medium">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredReservations.length ? (
+                  filteredReservations.map((reservation) => (
+                    <tr key={reservation.id} className="text-sm">
+                      <td className="whitespace-nowrap px-4 py-3 font-medium text-primary">
+                        <Link
+                          href={`/dashboard/all-reservations?reservationId=${encodeURIComponent(reservation.id)}`}
+                        >
+                          {reservation.bookingCode}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">{reservation.guestName}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
+                        {reservation.hotelName}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        {reservation.roomNumber} · {reservation.categoryName}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
+                        {reservation.sourceLabel}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
+                        {formatDate(reservation.checkInDate)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
+                        {formatDate(reservation.checkOutDate)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <StatusBadge
+                          tone={reservation.paymentLabel.startsWith("Paid") ? "success" : "warning"}
+                        >
+                          {reservation.paymentLabel}
+                        </StatusBadge>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <StatusBadge
+                          tone={
+                            reservation.status === "checked_in"
+                              ? "info"
+                              : reservation.status === "cancelled"
+                                ? "error"
+                                : reservation.status === "checked_out"
+                                  ? "muted"
+                                  : reservation.isPendingPayment
+                                    ? "warning"
+                                    : "success"
+                          }
+                        >
+                          {reservation.statusLabel}
+                        </StatusBadge>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="px-4 py-10 text-center text-sm text-on-surface-muted"
+                    >
+                      No reservations match the selected hotel, search, and status filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          </section>
+        )}
+
+        {(activeTab === "overview" ||
+          activeTab === "payments-ota" ||
+          activeTab === "inspections") && (
+          <section aria-label="Operational Insights" className="grid gap-gutter-lg lg:grid-cols-3">
+            {(activeTab === "overview" || activeTab === "payments-ota") && (
+              <>
+                <InsightCard title="Recorded Advances" href="/dashboard/payment-transactions">
+                  <InsightRow label="UPI" value={INR.format(metrics.paymentTotals.upi)} />
+                  <InsightRow label="Card" value={INR.format(metrics.paymentTotals.card)} />
+                  <InsightRow label="Cash" value={INR.format(metrics.paymentTotals.cash)} />
+                </InsightCard>
+                <InsightCard title="OTA Synchronisation" href="/dashboard/channel-connections">
+                  <InsightRow label="Connected channels" value={`${metrics.ota.activeCount} Active`} />
+                  <InsightRow
+                    label="Last synchronisation"
+                    value={
+                      metrics.ota.lastSyncedAt
+                        ? formatTime(metrics.ota.lastSyncedAt)
+                        : "No sync recorded"
+                    }
+                  />
+                  <InsightRow
+                    label="Channels needing attention"
+                    value={NUMBER.format(metrics.ota.alertsCount)}
+                  />
+                </InsightCard>
+              </>
+            )}
+            {(activeTab === "overview" || activeTab === "inspections") && (
+              <InsightCard title="Room Inspections" href="/dashboard/room-inspections">
+                <InsightRow
+                  label="Pending inspections"
+                  value={NUMBER.format(metrics.inspections.pending)}
+                />
+                <InsightRow
+                  label="Completed inspections"
+                  value={NUMBER.format(metrics.inspections.completed)}
+                />
+                <InsightRow
+                  label="Issues flagged"
+                  value={NUMBER.format(metrics.inspections.flagged)}
+                />
+              </InsightCard>
+            )}
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function KpiCard({
+  title,
+  value,
+  detail,
+  href,
+}: {
+  title: string;
+  value: string;
+  detail: string;
+  href: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="rounded-card border border-border bg-surface-card p-gutter-xl transition-colors hover:border-primary/40"
+    >
+      <h2 className="font-label text-label-md text-on-surface-muted">{title}</h2>
+      <p className="mt-3 font-kpi text-kpi-value text-on-surface tabular-nums">{value}</p>
+      <p className="mt-1 font-supporting text-supporting-sm text-on-surface-muted">{detail}</p>
+    </Link>
+  );
+}
+
+function RoomStatusCard({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-surface p-gutter-md">
+      <span className="flex items-center gap-2 text-sm text-on-surface">
+        <span className={`h-2.5 w-2.5 rounded-full ${color}`} />
+        {label}
+      </span>
+      <span className="font-label text-label-md tabular-nums">{NUMBER.format(value)}</span>
+    </div>
+  );
+}
+
+function InsightCard({
+  title,
+  href,
+  children,
+}: {
+  title: string;
+  href: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="rounded-card border border-border bg-surface-card p-gutter-xl transition-colors hover:border-primary/40"
+    >
+      <h2 className="mb-gutter-md font-section text-section-heading text-on-surface">{title}</h2>
+      <div className="flex flex-col">{children}</div>
+    </Link>
+  );
+}
+
+function InsightRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-gutter-md border-b border-border py-gutter-sm text-sm last:border-0">
+      <span className="text-on-surface-muted">{label}</span>
+      <span className="text-right font-medium text-on-surface">{value}</span>
+    </div>
+  );
+}

@@ -1,8 +1,45 @@
+import { headers } from "next/headers";
 import Link from "next/link";
+import { Suspense } from "react";
+import { requireSession } from "@/lib/auth/session";
+import { listReservationsWorkspace } from "@/server/services/reservation-service";
 import { CashCollectionsClient } from "./cash-collections-client";
 import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
 import { RecordPaymentForm } from "./record-payment/record-payment-form";
 import { PaymentTransactionsTable } from "./payment-transactions-table";
+
+const INR = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+function formatInrDate(value: string) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(value));
+}
+
+function paymentModeLabel(mode: string) {
+  if (mode === "upi") return "UPI";
+  if (mode === "edc" || mode === "card") return "Card / EDC";
+  if (mode === "cash") return "Cash";
+  return "Pay Later";
+}
+
+async function loadLivePaymentReservations() {
+  const session = await requireSession(await headers());
+  const data = await listReservationsWorkspace(session.user.id, {
+    hotelId: "all",
+    source: "all",
+    status: "all",
+  });
+  return data.reservations;
+}
 
 export type PaymentPage =
   | "transactions"
@@ -283,31 +320,21 @@ function FormCard({
   );
 }
 
-function PaymentTransactionsPage() {
-  const transactions = [
-    {
-      id: "TXN-884120",
-      booking: "VC-2026-4112",
-      guest: "Srinivas Rao",
-      room: "Suite",
-      date: "02 Dec 2026",
-      method: "UPI (Razorpay)",
-      amount: "₹17,000",
-      status: "Captured",
-      reference: "UPI-RZP-884120",
-    },
-    {
-      id: "TXN-884115",
-      booking: "VC-2026-4104",
-      guest: "Arjun Mehta",
-      room: "Standard",
-      date: "01 Dec 2026",
-      method: "EDC Card (HDFC)",
-      amount: "₹9,600",
-      status: "Settled",
-      reference: "EDC-HDFC-884115",
-    },
-  ];
+async function PaymentTransactionsPage() {
+  const reservations = await loadLivePaymentReservations();
+  const transactions = reservations
+    .filter((r) => r.walkInId && r.status !== "cancelled" && r.paymentMode !== "later" && r.advanceAmount > 0)
+    .map((r) => ({
+      id: `TXN-${r.bookingCode}`,
+      booking: r.bookingCode,
+      guest: r.guestName,
+      room: `${r.roomNumber} · ${r.categoryName}`,
+      date: formatInrDate(r.createdAt),
+      method: paymentModeLabel(r.paymentMode),
+      amount: INR.format(r.advanceAmount),
+      status: r.dueAmount > 0 ? "Partial" : "Captured",
+      reference: r.bookingCode,
+    }));
 
   return (
     <PageFrame
@@ -878,44 +905,52 @@ function OutstandingPaymentsPage() {
 }
 */
 
-function PaymentReportsPage() {
+async function PaymentReportsPage() {
+  const reservations = await loadLivePaymentReservations();
+  const paid = reservations.filter(
+    (r) => r.walkInId && r.status !== "cancelled" && r.paymentMode !== "later" && r.advanceAmount > 0,
+  );
+  const upiRows = paid.filter((r) => r.paymentMode === "upi");
+  const cardRows = paid.filter((r) => r.paymentMode === "edc" || r.paymentMode === "card");
+  const cashRows = paid.filter((r) => r.paymentMode === "cash");
+  const sum = (items: typeof paid) => items.reduce((acc, r) => acc + r.advanceAmount, 0);
+  const upiTotal = sum(upiRows);
+  const cardTotal = sum(cardRows);
+  const cashTotal = sum(cashRows);
+  const grandTotal = upiTotal + cardTotal + cashTotal;
+  const pct = (part: number) =>
+    grandTotal > 0 ? `${Math.round((part / grandTotal) * 100)}% of collections` : "0% of collections";
+
   return (
     <PageFrame
       title="Payment Reports"
-      description="Review collections, payment methods, settlements, and refunds for a selected period."
+      description="Live revenue collections by payment method across recorded booking payments."
+      action={
+        <Link href="/dashboard/payment-transactions" className={secondaryButtonClass}>
+          View Transactions
+        </Link>
+      }
+      showPreviewNotice={false}
     >
-      <section className="flex flex-wrap gap-gutter-md rounded-card border border-border bg-surface-card p-gutter-lg">
-        <FormSelect
-          label="Period"
-          options={["Last 7 days", "Today", "This month", "Custom range"]}
-        />
-        <FormSelect
-          label="Payment method"
-          options={["All methods", "EDC · UPI QR", "EDC · Card", "EDC · Remote online", "Cash"]}
-        />
-        <FormSelect
-          label="Settlement status"
-          options={["All statuses", "Settled", "Pending", "Refunded"]}
-        />
-        <button type="button" className={`${secondaryButtonClass} self-end`}>
-          Export report
-        </button>
-      </section>
       <StatCards
         items={[
-          { label: "Total collected", value: "₹4,76,250", detail: "Across 312 transactions" },
-          { label: "EDC · UPI / online", value: "₹2,18,400", detail: "46% of collections" },
-          { label: "EDC · Card", value: "₹1,84,600", detail: "39% of collections" },
-          { label: "Cash", value: "₹73,250", detail: "15% of collections" },
+          {
+            label: "Total collected",
+            value: INR.format(grandTotal),
+            detail: `Across ${paid.length} booking payments`,
+          },
+          { label: "UPI / online", value: INR.format(upiTotal), detail: pct(upiTotal) },
+          { label: "Card / EDC", value: INR.format(cardTotal), detail: pct(cardTotal) },
+          { label: "Cash", value: INR.format(cashTotal), detail: pct(cashTotal) },
         ]}
       />
       <DataTable
         title="Collections by payment method"
-        columns={["Method", "Transactions", "Gross amount", "Refunds", "Net amount"]}
+        columns={["Method", "Transactions", "Gross amount", "Net amount"]}
         rows={[
-          ["EDC · UPI / online", "148", "₹2,18,400", "₹4,800", "₹2,13,600"],
-          ["EDC · Card", "96", "₹1,84,600", "₹8,000", "₹1,76,600"],
-          ["Cash", "68", "₹73,250", "₹0", "₹73,250"],
+          ["UPI / online", String(upiRows.length), INR.format(upiTotal), INR.format(upiTotal)],
+          ["Card / EDC", String(cardRows.length), INR.format(cardTotal), INR.format(cardTotal)],
+          ["Cash", String(cashRows.length), INR.format(cashTotal), INR.format(cashTotal)],
         ]}
       />
     </PageFrame>
@@ -1233,30 +1268,41 @@ function GstConfigPage() {
   );
 }
 
-function GstReportsPage() {
+async function GstReportsPage() {
+  const reservations = await loadLivePaymentReservations();
+  const active = reservations.filter((r) => r.status !== "cancelled" && r.totalPayable > 0);
+  const totalPayable = active.reduce((acc, r) => acc + r.totalPayable, 0);
+  const estimatedTaxable = Math.round(totalPayable / 1.12);
+  const estimatedTotalTax = totalPayable - estimatedTaxable;
+  const halfTax = Math.round(estimatedTotalTax / 2);
+
   return (
-    <ListScreen
+    <PageFrame
       title="GST Reports"
-      description="Review taxable sales and tax collected by slab for the selected period."
-      action={
-        <button type="button" className={secondaryButtonClass}>
-          Export report
-        </button>
-      }
-      stats={[
-        { label: "Taxable sales", value: "₹32,48,600", detail: "This month" },
-        { label: "CGST collected", value: "₹2,68,515", detail: "This month" },
-        { label: "SGST collected", value: "₹2,68,515", detail: "This month" },
-        { label: "Invoices", value: "186", detail: "This month" },
-      ]}
-      filters={["Tax slab", "Invoice type", "Period"]}
-      columns={["Tax slab & HSN", "Invoices", "Taxable amount", "CGST", "SGST", "Total tax"]}
-      rows={[
-        ["5% · HSN 996311", "42", "₹4,82,000", "₹12,050", "₹12,050", "₹24,100"],
-        ["12% · HSN 996311", "108", "₹18,36,600", "₹1,10,196", "₹1,10,196", "₹2,20,392"],
-        ["18% · HSN 996311", "36", "₹9,30,000", "₹83,700", "₹83,700", "₹1,67,400"],
-      ]}
-    />
+      description="Live taxable booking totals and estimated GST breakdown across active reservations."
+      showPreviewNotice={false}
+    >
+      <StatCards
+        items={[
+          { label: "Taxable value", value: INR.format(estimatedTaxable), detail: `${active.length} active bookings` },
+          { label: "CGST", value: INR.format(halfTax), detail: "Estimated 6%" },
+          { label: "SGST", value: INR.format(estimatedTotalTax - halfTax), detail: "Estimated 6%" },
+          { label: "Total payable", value: INR.format(totalPayable), detail: "Inclusive of tax" },
+        ]}
+      />
+      <DataTable
+        title="Active booking tax summary"
+        columns={["Booking Code", "Guest", "Hotel", "Total Payable", "Advance Paid", "Status"]}
+        rows={active.slice(0, 25).map((r) => [
+          r.bookingCode,
+          r.guestName,
+          r.hotelName,
+          INR.format(r.totalPayable),
+          INR.format(r.advanceAmount),
+          r.statusLabel,
+        ])}
+      />
+    </PageFrame>
   );
 }
 
@@ -1269,7 +1315,11 @@ export function PaymentPageContent({
 }) {
   switch (page) {
     case "transactions":
-      return <PaymentTransactionsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading payment transactions...</div>}>
+          <PaymentTransactionsPage />
+        </Suspense>
+      );
     case "edc":
       return <EdcPaymentsPage />;
     case "cash":
@@ -1279,7 +1329,11 @@ export function PaymentPageContent({
     // case "outstanding":
     //   return <OutstandingPaymentsPage />;
     case "reports":
-      return <PaymentReportsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading payment reports...</div>}>
+          <PaymentReportsPage />
+        </Suspense>
+      );
     case "payment-config":
       return <PaymentConfigPage />;
     case "record-payment":
@@ -1293,6 +1347,10 @@ export function PaymentPageContent({
     case "gst-config":
       return <GstConfigPage />;
     case "gst-reports":
-      return <GstReportsPage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading GST reports...</div>}>
+          <GstReportsPage />
+        </Suspense>
+      );
   }
 }
