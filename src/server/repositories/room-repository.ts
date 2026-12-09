@@ -374,6 +374,7 @@ export async function listOtaSyncLogsForHotels(hotelIds: string[], limit = 40) {
       triggeredBy: otaSyncLogs.triggeredBy,
       resolvedBy: otaSyncLogs.resolvedBy,
       resolvedAt: otaSyncLogs.resolvedAt,
+      payload: otaSyncLogs.payload,
       createdAt: otaSyncLogs.createdAt,
     })
     .from(otaSyncLogs)

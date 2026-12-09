@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,6 +17,21 @@ import {
   saveRoomInventory,
   type RoomRecord,
 } from "../room-inventory/room-inventory-data";
+
+type LiveOtaHoldDto = {
+  id: string;
+  hotelId: string;
+  roomCategoryId: string | null;
+  roomCategoryName: string | null;
+  channelName: string;
+  externalBookingId: string;
+  hotelBookingId: string | null;
+  guestName: string;
+  checkInDate: string;
+  checkOutDate: string;
+  bookingStatus: "new" | "modified" | "cancelled";
+  createdAt: string;
+};
 
 type HotelOptionDto = {
   id: string;
@@ -326,8 +342,14 @@ export function WalkInBookingContent() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<WalkInFieldName, string>>>({});
   const [submittingAction, setSubmittingAction] = useState<WalkInActionMode | null>(null);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+  const [selectionOtaHolds, setSelectionOtaHolds] = useState<LiveOtaHoldDto[]>([]);
+  const [peakSelectionOtaHolds, setPeakSelectionOtaHolds] = useState(0);
+  const [totalHotelOtaHolds, setTotalHotelOtaHolds] = useState(0);
+  const [recentOtaAlert, setRecentOtaAlert] = useState<LiveOtaHoldDto | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenOtaHoldIdsRef = useRef<Set<string>>(new Set());
+  const otaWatchHotelRef = useRef<string>("");
   const hotelRef = useRef<HTMLSelectElement>(null);
   const checkInRef = useRef<HTMLInputElement>(null);
   const checkOutRef = useRef<HTMLInputElement>(null);
@@ -472,6 +494,94 @@ export function WalkInBookingContent() {
     () => roomsForSelectedCategory.find((r) => r.id === roomId) ?? null,
     [roomsForSelectedCategory, roomId],
   );
+
+  // Live 1-second OTA booking monitor for the selected hotel, category & dates
+  useEffect(() => {
+    if (!hotelId) return;
+
+    if (otaWatchHotelRef.current !== hotelId) {
+      otaWatchHotelRef.current = hotelId;
+      seenOtaHoldIdsRef.current = new Set();
+    }
+
+    let active = true;
+    let inFlight = false;
+    let initializedForHotel = seenOtaHoldIdsRef.current.size > 0;
+
+    async function pollLiveOtaHolds() {
+      if (!active || inFlight) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      inFlight = true;
+      try {
+        const params = new URLSearchParams({ hotelId });
+        if (categoryId) params.set("categoryId", categoryId);
+        if (checkInDate) params.set("checkInDate", checkInDate);
+        if (checkOutDate) params.set("checkOutDate", checkOutDate);
+
+        const res = await fetch(`/api/ota/live-holds?${params.toString()}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: {
+            totalUnassignedHolds?: number;
+            holds?: LiveOtaHoldDto[];
+            selectionHolds?: LiveOtaHoldDto[];
+            peakNightlyHoldsForSelection?: number;
+          };
+        };
+        if (!active || !json.ok || !json.data) return;
+
+        const allHolds = json.data.holds ?? [];
+        const selHolds = json.data.selectionHolds ?? [];
+        const peak = json.data.peakNightlyHoldsForSelection ?? 0;
+
+        setTotalHotelOtaHolds(json.data.totalUnassignedHolds ?? allHolds.length);
+        setSelectionOtaHolds(selHolds);
+        setPeakSelectionOtaHolds(peak);
+
+        if (!initializedForHotel) {
+          seenOtaHoldIdsRef.current = new Set(allHolds.map((h) => h.id));
+          initializedForHotel = true;
+        } else {
+          const newlyArrived = allHolds.filter((h) => !seenOtaHoldIdsRef.current.has(h.id));
+          if (newlyArrived.length > 0) {
+            for (const h of newlyArrived) {
+              seenOtaHoldIdsRef.current.add(h.id);
+            }
+            const latest = newlyArrived[0]!;
+            setRecentOtaAlert(latest);
+            showToast(
+              `Live OTA Alert: ${latest.channelName} just booked ${latest.roomCategoryName ?? "a room"} (${latest.checkInDate} → ${latest.checkOutDate}).`,
+              true,
+            );
+          }
+        }
+      } catch {
+        // Silent retry on next 1s tick
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void pollLiveOtaHolds();
+    const timer = setInterval(() => {
+      void pollLiveOtaHolds();
+    }, 1000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) void pollLiveOtaHolds();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [hotelId, categoryId, checkInDate, checkOutDate, showToast]);
 
   const adultOptions = useMemo(() => {
     const max = Math.max(1, selectedCategory?.maxAdults ?? 3);
@@ -840,6 +950,15 @@ export function WalkInBookingContent() {
         return;
       }
       const message = err instanceof Error ? err.message : "Failed to save walk-in booking.";
+      if (err instanceof ApiRequestError && err.code === "CATEGORY_OTA_HOLD_CONFLICT") {
+        setFieldErrors({ categoryId: message });
+        if (categoryRef.current) {
+          categoryRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+          categoryRef.current.focus({ preventScroll: true });
+        }
+        showToast(message, true);
+        return;
+      }
       if (
         err instanceof ApiRequestError &&
         (err.code === "OVERLAPPING_ALLOCATION" ||
@@ -922,14 +1041,92 @@ export function WalkInBookingContent() {
       >
         <div className="lg:col-span-8 flex flex-col gap-gutter-lg">
           <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
-            <header className="border-b border-border pb-gutter-md">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-gutter-md">
               <h2
                 data-design-text-token="section-heading"
                 className="font-section text-section-heading text-on-surface"
               >
                 Stay &amp; Room Selection
               </h2>
+              <span
+                title="Checks live OTA reservations every 1 second to prevent clashes with front-desk bookings"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800"
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                Live OTA Watch (1s)
+                {totalHotelOtaHolds > 0 ? ` · ${totalHotelOtaHolds} pending` : ""}
+              </span>
             </header>
+
+            {peakSelectionOtaHolds > 0 ? (
+              <div
+                role="alert"
+                className={`rounded-control border px-4 py-3 text-sm ${
+                  roomsForSelectedCategory.length <= peakSelectionOtaHolds
+                    ? "border-rose-300 bg-rose-50 text-rose-900"
+                    : "border-amber-300 bg-amber-50 text-amber-950"
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <p className="font-semibold">
+                      {roomsForSelectedCategory.length <= peakSelectionOtaHolds
+                        ? `OTA Booking Conflict Alert — 0 sellable rooms left in ${selectedCategory?.name ?? "this category"}`
+                        : `Live OTA Booking Alert — ${peakSelectionOtaHolds} pending OTA hold(s) in ${selectedCategory?.name ?? "this category"}`}
+                    </p>
+                    <p className="text-xs opacity-90">
+                      {selectionOtaHolds
+                        .slice(0, 2)
+                        .map(
+                          (h) =>
+                            `${h.channelName} (${h.externalBookingId}, ${h.checkInDate} → ${h.checkOutDate})`,
+                        )
+                        .join(" • ")}
+                      {selectionOtaHolds.length > 2
+                        ? ` +${selectionOtaHolds.length - 2} more`
+                        : ""}
+                      {" — "}
+                      {roomsForSelectedCategory.length <= peakSelectionOtaHolds
+                        ? "Assign or cancel the pending OTA reservation before booking a walk-in here."
+                        : `${Math.max(0, roomsForSelectedCategory.length - peakSelectionOtaHolds)} room(s) still available for walk-in.`}
+                    </p>
+                  </div>
+                  <Link
+                    href="/dashboard/ota-reservations"
+                    className="shrink-0 text-xs font-semibold underline"
+                  >
+                    View OTA Reservations →
+                  </Link>
+                </div>
+              </div>
+            ) : recentOtaAlert ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+              >
+                <span>
+                  <strong>New OTA Booking Arrived:</strong> {recentOtaAlert.channelName} booked{" "}
+                  <strong>{recentOtaAlert.roomCategoryName ?? "a room"}</strong> (
+                  {recentOtaAlert.checkInDate} → {recentOtaAlert.checkOutDate},{" "}
+                  {recentOtaAlert.externalBookingId}).
+                </span>
+                <div className="flex items-center gap-3">
+                  <Link
+                    href="/dashboard/ota-reservations"
+                    className="font-semibold underline"
+                  >
+                    Assign Room →
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setRecentOtaAlert(null)}
+                    className="cursor-pointer font-medium opacity-75 hover:opacity-100"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ) : null}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
               <div className="flex flex-col gap-gutter-xs sm:col-span-2">
                 <label
