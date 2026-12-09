@@ -994,9 +994,10 @@ export function RoomAvailabilityClient({
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
-          {/* Page Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
+        <main className="flex-1 p-4 sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl min-w-0">
+          <div className="lg:sticky lg:top-16 lg:z-10 -mx-4 sm:-mx-gutter-xl -mt-4 sm:-mt-gutter-xl bg-surface px-4 sm:px-gutter-xl pt-4 sm:pt-gutter-xl pb-gutter-md flex flex-col gap-gutter-md sm:gap-gutter-lg">
+            {/* Page Header */}
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-md">
             <div className="flex flex-1 flex-col gap-gutter-xs min-w-0">
               <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                 Room Availability
@@ -1008,14 +1009,14 @@ export function RoomAvailabilityClient({
               </p>
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-gutter-sm shrink-0">
+            <div className="grid grid-cols-1 sm:flex sm:flex-nowrap items-center gap-gutter-sm w-full lg:w-auto shrink-0">
               {/* Hotel Selector (Super Admin) or Assigned Hotel Badge */}
               {data?.isSuperAdmin && data.hotels.length > 0 ? (
                 <select
                   aria-label="Select Hotel"
                   value={selectedHotelId}
                   onChange={(e) => handleHotelChange(e.target.value)}
-                  className="h-10 pl-gutter-md pr-9 max-w-[220px] truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer shrink-0"
+                  className="h-10 w-full sm:w-auto sm:max-w-[220px] pl-gutter-md pr-9 truncate rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer shrink-0"
                 >
                   <option value="">All Authorised Hotels ({data.hotels.length})</option>
                   {data.hotels.map((hotel) => (
@@ -1025,13 +1026,13 @@ export function RoomAvailabilityClient({
                   ))}
                 </select>
               ) : data?.hotels[0] ? (
-                <span className="inline-flex items-center h-10 px-gutter-md rounded-control bg-surface-card border border-border font-label text-label-md text-on-surface whitespace-nowrap shrink-0">
+                <span className="inline-flex items-center h-10 w-full sm:w-auto px-gutter-md rounded-control bg-surface-card border border-border font-label text-label-md text-on-surface whitespace-nowrap shrink-0 truncate">
                   {data.hotels[0].name}
                 </span>
               ) : null}
 
               {/* Single Date Picker (defaults to current date) */}
-              <div className="inline-flex items-center h-10 px-gutter-md rounded-control bg-surface-card border border-border shrink-0">
+              <div className="inline-flex items-center justify-between sm:justify-start h-10 w-full sm:w-auto px-gutter-md rounded-control bg-surface-card border border-border shrink-0">
                 <label className="sr-only" htmlFor="avail-date">
                   Availability Date
                 </label>
@@ -1040,14 +1041,14 @@ export function RoomAvailabilityClient({
                   type="date"
                   value={startDate}
                   onChange={(e) => handleDateChange(e.target.value)}
-                  className="bg-transparent border-0 p-0 text-on-surface font-label text-label-md tabular-nums focus:outline-none focus:ring-0"
+                  className="w-full sm:w-auto bg-transparent border-0 p-0 text-on-surface font-label text-label-md tabular-nums focus:outline-none focus:ring-0"
                 />
               </div>
 
               <Link
                 href="/dashboard/walk-in-booking"
                 prefetch={false}
-                className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-gutter-sm h-10 w-full sm:w-auto px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 whitespace-nowrap shrink-0"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
@@ -1058,6 +1059,94 @@ export function RoomAvailabilityClient({
                 </span>
               </Link>
             </div>
+          </div>
+
+            {/* Status Summary Pills & Filters */}
+            <section
+              aria-label="Availability Filters"
+              className="bg-surface-card border border-border rounded-card p-3 sm:p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
+                <div
+                  className="flex flex-wrap items-center gap-1.5 sm:gap-gutter-sm"
+                  role="group"
+                  aria-label="Filter by Room Status"
+                >
+                  {statusPills.map((pill) => {
+                    const isActive = stateFilter === pill.key;
+                    return (
+                      <button
+                        key={pill.key}
+                        type="button"
+                        onClick={() => setStateFilter(isActive && pill.key !== "all" ? "all" : pill.key)}
+                        className={
+                          isActive
+                            ? "inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-gutter-md rounded-full bg-primary-container text-on-primary-container border border-primary/20 font-label text-xs sm:text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                            : "inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-gutter-md rounded-full bg-surface text-on-surface border border-border hover:bg-surface-muted font-supporting text-xs sm:text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        }
+                      >
+                        {pill.dotClass ? (
+                          <span className={`w-2 h-2 rounded-full ${pill.dotClass}`} aria-hidden="true" />
+                        ) : null}
+                        <span>{pill.label}</span>
+                        <span
+                          className={`tabular-nums ${
+                            isActive ? "font-supporting text-xs sm:text-supporting-sm" : "text-on-surface-muted"
+                          }`}
+                        >
+                          {pill.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-gutter-sm w-full xl:w-auto">
+                  <select
+                    aria-label="Filter by Room Category"
+                    value={categoryFilter}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                    className="h-9 w-full sm:w-auto pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  >
+                    <option value="all">All Categories</option>
+                    {(data?.categories ?? []).map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filter by Floor"
+                    value={floorFilter}
+                    onChange={(e) => handleFloorChange(e.target.value)}
+                    className="h-9 w-full sm:w-auto pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                  >
+                    <option value="all">All Floors</option>
+                    {(data?.floors ?? []).map((fl) => (
+                      <option key={fl} value={fl}>
+                        {fl}
+                      </option>
+                    ))}
+                  </select>
+
+                  {hasActiveFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStateFilter("all");
+                        setCategoryFilter("all");
+                        setFloorFilter("all");
+                        void fetchAvailability({ categoryId: "all", floor: "all" });
+                      }}
+                      className="col-span-2 sm:col-span-1 h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
+                    >
+                      Reset
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </section>
           </div>
 
           {/* API load error */}
@@ -1161,93 +1250,6 @@ export function RoomAvailabilityClient({
               </div>
             </section>
           ) : null}
-
-          {/* Status Summary Pills & Filters */}
-          <section
-            aria-label="Availability Filters"
-            className="bg-surface-card border border-border rounded-card p-gutter-lg flex flex-col gap-gutter-md"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-gutter-md">
-              <div
-                className="flex flex-wrap items-center gap-gutter-sm"
-                role="group"
-                aria-label="Filter by Room Status"
-              >
-                {statusPills.map((pill) => {
-                  const isActive = stateFilter === pill.key;
-                  return (
-                    <button
-                      key={pill.key}
-                      type="button"
-                      onClick={() => setStateFilter(isActive && pill.key !== "all" ? "all" : pill.key)}
-                      className={
-                        isActive
-                          ? "inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-full bg-primary-container text-on-primary-container border border-primary/20 font-label text-label-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                          : "inline-flex items-center gap-gutter-xs h-9 px-gutter-md rounded-full bg-surface text-on-surface border border-border hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                      }
-                    >
-                      {pill.dotClass ? (
-                        <span className={`w-2 h-2 rounded-full ${pill.dotClass}`} aria-hidden="true" />
-                      ) : null}
-                      <span>{pill.label}</span>
-                      <span
-                        className={`tabular-nums ${
-                          isActive ? "font-supporting text-supporting-sm" : "text-on-surface-muted"
-                        }`}
-                      >
-                        {pill.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-gutter-sm">
-                <select
-                  aria-label="Filter by Room Category"
-                  value={categoryFilter}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="h-9 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Categories</option>
-                  {(data?.categories ?? []).map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Filter by Floor"
-                  value={floorFilter}
-                  onChange={(e) => handleFloorChange(e.target.value)}
-                  className="h-9 pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 cursor-pointer"
-                >
-                  <option value="all">All Floors</option>
-                  {(data?.floors ?? []).map((fl) => (
-                    <option key={fl} value={fl}>
-                      {fl}
-                    </option>
-                  ))}
-                </select>
-
-                {hasActiveFilter ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStateFilter("all");
-                      setCategoryFilter("all");
-                      setFloorFilter("all");
-                      void fetchAvailability({ categoryId: "all", floor: "all" });
-                    }}
-                    className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface-muted hover:text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm"
-                  >
-                    Reset
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </section>
 
           {/* Visual 4-Column Room-Tile Grid */}
           {loading && !data ? (
@@ -1359,13 +1361,13 @@ export function RoomAvailabilityClient({
                       <div className="flex items-center gap-1.5 shrink-0">
                         {room.availabilityState === "available" ? (
                           canAllocate ? (
-                            <button
-                              type="button"
-                              onClick={() => openAllocateModal(room)}
+                            <Link
+                              href={`/dashboard/walk-in-booking?hotelId=${encodeURIComponent(room.hotelId)}&categoryId=${encodeURIComponent(room.categoryId)}&roomId=${encodeURIComponent(room.id)}&checkInDate=${encodeURIComponent(startDate)}&checkOutDate=${encodeURIComponent(endDate)}`}
+                              prefetch={false}
                               className="inline-flex items-center justify-center h-8 px-3 rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm whitespace-nowrap"
                             >
                               Quick Book
-                            </button>
+                            </Link>
                           ) : (
                             <button
                               type="button"

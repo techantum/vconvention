@@ -1,6 +1,5 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import {
   hotels,
@@ -11,6 +10,7 @@ import {
   rooms,
 } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const checklistItemInputSchema = z.object({
   itemId: z.uuid(),
@@ -45,14 +45,23 @@ const createInspectionSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    await requireSession(request.headers);
     const url = new URL(request.url);
     const hotelIdParam = url.searchParams.get("hotelId");
     const statusParam = url.searchParams.get("status");
+    const requestedHotelId =
+      hotelIdParam && hotelIdParam !== "all" ? z.uuid().parse(hotelIdParam) : null;
+
+    const { allowedHotelIds } = await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.view", "room_inspections.view", "room_readiness.view"],
+      requestedHotelId,
+    );
 
     const conditions = [];
-    if (hotelIdParam && hotelIdParam !== "all") {
-      conditions.push(eq(roomInspectionsVerifications.hotelId, z.uuid().parse(hotelIdParam)));
+    if (requestedHotelId) {
+      conditions.push(eq(roomInspectionsVerifications.hotelId, requestedHotelId));
+    } else if (allowedHotelIds !== "all") {
+      conditions.push(inArray(roomInspectionsVerifications.hotelId, allowedHotelIds));
     }
     if (statusParam && statusParam !== "all") {
       conditions.push(eq(roomInspectionsVerifications.overallStatus, statusParam));
@@ -144,8 +153,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const session = await requireSession(request.headers);
     const body = createInspectionSchema.parse(await request.json());
+    const { session } = await requireRoutePermission(
+      request.headers,
+      ["room_operations_audits.create", "room_inspections.create"],
+      body.hotelId,
+    );
 
     const [room] = await db
       .select({

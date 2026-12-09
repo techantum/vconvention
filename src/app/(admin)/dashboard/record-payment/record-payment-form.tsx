@@ -8,11 +8,11 @@ type Hotel = {
   name: string;
 };
 
-type TestPayment = {
-  paymentId: string;
+type SavedPayment = {
+  id: string;
   status: string;
-  providerReference: string;
-  simulated: true;
+  providerReference: string | null;
+  deduplicated?: boolean;
 };
 
 type ApiResponse<T> = {
@@ -110,13 +110,12 @@ function amountToMinorUnits(value: string) {
 }
 
 export function RecordPaymentForm() {
-  const testApiEnabled = process.env.NODE_ENV !== "production";
   const [hotels, setHotels] = useState<Hotel[]>([]);
   const [hotelsLoading, setHotelsLoading] = useState(true);
   const [hotelError, setHotelError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const [savedPayment, setSavedPayment] = useState<TestPayment | null>(null);
+  const [savedPayment, setSavedPayment] = useState<SavedPayment | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -165,32 +164,33 @@ export function RecordPaymentForm() {
 
     setIsSaving(true);
     try {
-      const response = await fetch("/api/test/payments", {
+      const response = await fetch("/api/payments", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hotelId: formString("hotelId"),
-          bookingReference: formString("bookingReference") || undefined,
+          bookingCode: formString("bookingReference") || undefined,
           paymentType: formString("paymentType"),
-          amountMinorUnits,
+          amount: amountMinorUnits / 100,
           method: formString("method"),
           flow: formString("flow"),
-          paymentReference: formString("paymentReference") || undefined,
+          providerReference: formString("paymentReference") || undefined,
+          retrievalReferenceNumber: formString("rrn") || undefined,
           receivedBy: formString("receivedBy") || undefined,
           notes: formString("notes") || undefined,
           idempotencyKey: crypto.randomUUID(),
-          outcome: "succeeded",
+          status: formString("status") || "succeeded",
         }),
       });
-      const body = (await response.json()) as ApiResponse<{ payment: TestPayment }>;
+      const body = (await response.json()) as ApiResponse<{ payment: SavedPayment }>;
       if (!response.ok || !body.ok || !body.data) {
-        throw new Error(body.error?.message || "Unable to save the test payment.");
+        throw new Error(body.error?.message || "Unable to save payment.");
       }
 
       setSavedPayment(body.data.payment);
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Unable to save the test payment.");
+      setFormError(error instanceof Error ? error.message : "Unable to save payment.");
     } finally {
       setIsSaving(false);
     }
@@ -230,8 +230,10 @@ export function RecordPaymentForm() {
             name="method"
             placeholder="Select payment method"
             options={[
-              { value: "card", label: "Card" },
               { value: "upi", label: "UPI" },
+              { value: "debit_card", label: "Debit Card" },
+              { value: "credit_card", label: "Credit Card" },
+              { value: "cash", label: "Cash" },
             ]}
             required
           />
@@ -240,8 +242,21 @@ export function RecordPaymentForm() {
             name="flow"
             placeholder="Select payment flow"
             options={[
-              { value: "terminal", label: "Terminal" },
-              { value: "remote", label: "Remote" },
+              { value: "terminal", label: "EDC Terminal" },
+              { value: "remote", label: "Remote / Online" },
+              { value: "counter", label: "Front Desk Counter" },
+            ]}
+            required
+          />
+          <SelectField
+            label="Payment status"
+            name="status"
+            placeholder="Select status"
+            options={[
+              { value: "succeeded", label: "Succeeded (Verified)" },
+              { value: "pending", label: "Pending" },
+              { value: "failed", label: "Failed" },
+              { value: "cancelled", label: "Cancelled" },
             ]}
             required
           />
@@ -255,9 +270,14 @@ export function RecordPaymentForm() {
             required
           />
           <Field
-            label="UTR / RRN / receipt reference"
+            label="UTR / transaction reference"
             name="paymentReference"
             placeholder="Enter payment reference (optional)"
+          />
+          <Field
+            label="EDC RRN / auth code"
+            name="rrn"
+            placeholder="Enter RRN (optional)"
           />
           <Field label="Received by" name="receivedBy" placeholder="Enter staff name (optional)" />
           <label className={`${labelClass} md:col-span-2`}>
@@ -287,15 +307,10 @@ export function RecordPaymentForm() {
           {formError}
         </p>
       ) : null}
-      {!testApiEnabled ? (
-        <p role="status" className="font-supporting text-supporting-sm text-on-surface-muted">
-          Payment testing is available only in development or test environments.
-        </p>
-      ) : null}
       {savedPayment ? (
-        <p role="status" className="font-supporting text-supporting-sm text-on-surface">
-          Simulated payment {savedPayment.paymentId} ({savedPayment.status}) saved in memory.
-          Reference: {savedPayment.providerReference}. No real payment was made.
+        <p role="status" className="rounded-control bg-success-container px-3 py-2 font-supporting text-supporting-sm text-on-success-container">
+          Payment {savedPayment.id} ({savedPayment.status}) saved to database. Reference:{" "}
+          {savedPayment.providerReference ?? "—"}.
         </p>
       ) : null}
 
@@ -306,7 +321,7 @@ export function RecordPaymentForm() {
         <button
           type="submit"
           className={primaryButtonClass}
-          disabled={!testApiEnabled || isSaving || hotelsLoading || hotels.length === 0}
+          disabled={isSaving || hotelsLoading || hotels.length === 0}
         >
           {isSaving ? "Saving..." : "Save payment"}
         </button>

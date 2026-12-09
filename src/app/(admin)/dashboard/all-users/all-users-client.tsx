@@ -335,6 +335,14 @@ export function AllUsersClient() {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1">
+                          <PermissionGate permission="audit_logs.view">
+                            <Link
+                              href={`/dashboard/audit-logs?userId=${encodeURIComponent(user.id)}`}
+                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                            >
+                              Activity
+                            </Link>
+                          </PermissionGate>
                           <PermissionGate permission="users.update">
                             <Link
                               href={`/dashboard/users/${encodeURIComponent(userSlugById.get(user.id) ?? user.id)}/edit`}

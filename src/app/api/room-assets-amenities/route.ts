@@ -1,9 +1,9 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { dropdownOptions, roomAssetsAmenities } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const createItemSchema = z.object({
   hotelId: z.uuid("Select a hotel.").optional().nullable(),
@@ -24,11 +24,16 @@ const createItemSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    await requireSession(request.headers);
     const url = new URL(request.url);
     const hotelIdParam = url.searchParams.get("hotelId");
     const hotelId =
       hotelIdParam && hotelIdParam !== "all" ? z.uuid().parse(hotelIdParam) : undefined;
+
+    const { allowedHotelIds } = await requireRoutePermission(
+      request.headers,
+      ["room_assets_amenities.view", "room_operations_audits.view"],
+      hotelId ?? null,
+    );
 
     const items = hotelId
       ? await db
@@ -36,10 +41,21 @@ export async function GET(request: Request) {
           .from(roomAssetsAmenities)
           .where(eq(roomAssetsAmenities.hotelId, hotelId))
           .orderBy(asc(roomAssetsAmenities.name))
-      : await db
-          .select()
-          .from(roomAssetsAmenities)
-          .orderBy(asc(roomAssetsAmenities.name));
+      : allowedHotelIds === "all"
+        ? await db
+            .select()
+            .from(roomAssetsAmenities)
+            .orderBy(asc(roomAssetsAmenities.name))
+        : await db
+            .select()
+            .from(roomAssetsAmenities)
+            .where(
+              or(
+                isNull(roomAssetsAmenities.hotelId),
+                inArray(roomAssetsAmenities.hotelId, allowedHotelIds),
+              ),
+            )
+            .orderBy(asc(roomAssetsAmenities.name));
 
     return apiSuccess({ items });
   } catch (error) {
@@ -49,8 +65,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireSession(request.headers);
     const body = createItemSchema.parse(await request.json());
+    await requireRoutePermission(
+      request.headers,
+      ["room_assets_amenities.create", "room_operations_audits.create"],
+      body.hotelId ?? null,
+    );
 
     const [option] = await db
       .select()

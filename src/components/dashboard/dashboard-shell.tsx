@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { BrandingTheme } from "@/lib/branding/theme";
+import type { DashboardSnapshot } from "@/lib/dashboard/dashboard-metrics";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 
@@ -49,7 +51,53 @@ function DashboardShellFrame({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [notifications, setNotifications] = useState<
+    Array<{ id: string; title: string; detail: string; href: string }>
+  >([]);
   const headerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadNotifications() {
+      try {
+        const res = await fetch("/api/dashboard", {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const body = (await res.json()) as { ok?: boolean; data?: DashboardSnapshot };
+        if (!active || !body.ok || !body.data) return;
+
+        const items: Array<{ id: string; title: string; detail: string; href: string }> = [];
+        for (const reservation of body.data.reservations.slice(0, 3)) {
+          items.push({
+            id: `res-${reservation.id}`,
+            title: `${reservation.statusLabel}: ${reservation.bookingCode}`,
+            detail: `${reservation.guestName} · Room ${reservation.roomNumber} (${reservation.sourceLabel})`,
+            href: `/dashboard/all-reservations?reservationId=${encodeURIComponent(reservation.id)}`,
+          });
+        }
+        const flaggedCount = body.data.inspections
+          .filter((i) => ["Issues Flagged", "Damaged", "Missing"].includes(i.overallStatus))
+          .reduce((sum, i) => sum + i.count, 0);
+        if (flaggedCount > 0) {
+          items.push({
+            id: "inspections-flagged",
+            title: `${flaggedCount} Flagged Room Inspection${flaggedCount === 1 ? "" : "s"}`,
+            detail: "Review room readiness & checklist issues",
+            href: "/dashboard/room-inspections",
+          });
+        }
+        setNotifications(items);
+      } catch {
+        // Ignore transient notification fetch errors
+      }
+    }
+    void loadNotifications();
+    return () => {
+      active = false;
+    };
+  }, [activeHref]);
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {
@@ -141,31 +189,37 @@ function DashboardShellFrame({
                     <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                     <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
                   </svg>
-                  <span className="absolute top-1.5 right-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-on-primary">
-                    4
-                  </span>
+                  {notifications.length > 0 ? (
+                    <span className="absolute top-1.5 right-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-on-primary">
+                      {notifications.length}
+                    </span>
+                  ) : null}
                 </button>
                 {notifOpen ? (
                   <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-card border border-border bg-surface-card shadow-sm">
                     <div className="flex items-center justify-between border-b border-border px-4 py-3">
                       <span className="text-[15px] font-medium text-on-surface">Notifications</span>
-                      <span className="text-xs text-primary">4 unread</span>
+                      <span className="text-xs text-primary">{notifications.length} live</span>
                     </div>
                     <ul className="divide-y divide-border">
-                      <li>
-                        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                        <a href="/dashboard/all-reservations" className="block px-4 py-3 hover:bg-surface">
-                          <p className="text-[13px] font-medium text-on-surface">New Booking #VC-9486</p>
-                          <p className="mt-0.5 text-xs text-on-surface-muted">Deluxe booked via Booking.com • 4m ago</p>
-                        </a>
-                      </li>
-                      <li>
-                        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                        <a href="/dashboard/payment-transactions" className="block px-4 py-3 hover:bg-surface">
-                          <p className="text-[13px] font-medium text-on-surface">UPI Payment Settled</p>
-                          <p className="mt-0.5 text-xs text-on-surface-muted">₹14,800 received for #VC-9482 • 18m ago</p>
-                        </a>
-                      </li>
+                      {notifications.length > 0 ? (
+                        notifications.map((item) => (
+                          <li key={item.id}>
+                            <Link
+                              href={item.href}
+                              onClick={() => setNotifOpen(false)}
+                              className="block px-4 py-3 hover:bg-surface"
+                            >
+                              <p className="text-[13px] font-medium text-on-surface">{item.title}</p>
+                              <p className="mt-0.5 text-xs text-on-surface-muted">{item.detail}</p>
+                            </Link>
+                          </li>
+                        ))
+                      ) : (
+                        <li className="px-4 py-6 text-center text-xs text-on-surface-muted">
+                          No recent activity alerts.
+                        </li>
+                      )}
                     </ul>
                   </div>
                 ) : null}
