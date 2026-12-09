@@ -80,8 +80,8 @@ export const createWalkInBookingSchema = z
       .string()
       .trim()
       .min(1, "Mobile number is required.")
-      .regex(/^\d{10}$/, "Mobile number must be exactly 10 digits.")
-      .regex(/^[6-9]\d{9}$/, "Mobile number must start with 6, 7, 8, or 9."),
+      .regex(/^\d{10}$/, "Enter a valid mobile number")
+      .regex(/^[6-9]\d{9}$/, "Enter a valid mobile number"),
     guestEmail: z
       .string()
       .trim()
@@ -91,7 +91,7 @@ export const createWalkInBookingSchema = z
       .transform((val) => (val ? val.toLowerCase() : ""))
       .refine(
         (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
-        "Enter a valid email address (e.g., guest@domain.com).",
+        "Enter a valid email",
       ),
     idProofType: z
       .string()

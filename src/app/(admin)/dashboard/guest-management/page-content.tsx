@@ -2,8 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
-import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
+
+type FilterOption = {
+  value: string;
+  label: string;
+};
 
 type GuestSegment = "vip" | "corporate" | "repeat" | "regular";
 type GuestIdProofType = "aadhaar" | "passport" | "dl";
@@ -12,6 +19,7 @@ type GuestStatus = "active" | "disabled";
 
 type GuestDto = {
   id: string;
+  hotelId: string | null;
   guestCode: string;
   fullName: string;
   phone: string;
@@ -32,23 +40,21 @@ type GuestDto = {
 };
 
 const FLASH_TOAST_KEY = "vconvention.guests.flashToast";
+const EDIT_GUEST_ID_KEY = "vconvention.guests.editGuestId";
 
-const SEGMENT_OPTIONS: readonly SmartSelectOption[] = [
-  { value: "all", label: "All Segments" },
-  { value: "vip", label: "VIP" },
-  { value: "corporate", label: "Corporate" },
-  { value: "repeat", label: "Repeat Guest" },
-  { value: "regular", label: "Regular" },
-];
+type OrganisationOption = {
+  id: string;
+  name: string;
+};
 
-const STAY_STATUS_OPTIONS: readonly SmartSelectOption[] = [
+const STAY_STATUS_OPTIONS: readonly FilterOption[] = [
   { value: "all", label: "All Stay Statuses" },
   { value: "checked-in", label: "Checked-In" },
   { value: "upcoming", label: "Upcoming" },
   { value: "past", label: "Past Guest" },
 ];
 
-const KYC_STATUS_OPTIONS: readonly SmartSelectOption[] = [
+const KYC_STATUS_OPTIONS: readonly FilterOption[] = [
   { value: "all", label: "All KYC Statuses" },
   { value: "verified", label: "Verified" },
   { value: "pending", label: "ID Pending" },
@@ -89,24 +95,17 @@ function formatIndianPhone(raw: string): string {
   return raw || "—";
 }
 
-function segmentBadgeClass(segment: GuestSegment): string {
-  switch (segment) {
-    case "vip":
-      return "inline-flex items-center px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm";
-    case "corporate":
-      return "inline-flex items-center px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-supporting text-supporting-sm";
-    case "repeat":
-      return "inline-flex items-center px-2.5 py-1 rounded-full bg-info-container text-on-info-container font-supporting text-supporting-sm";
-    case "regular":
-    default:
-      return "inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted font-supporting text-supporting-sm";
-  }
-}
-
-function kycBadgeClass(kycVerified: boolean): string {
-  return kycVerified
-    ? "inline-flex items-center px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm"
-    : "inline-flex items-center px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-supporting text-supporting-sm";
+function formatIdProofTypeLabel(idProofType: string): string {
+  const normalized = idProofType.trim().toLowerCase();
+  if (normalized === "aadhaar") return "Aadhaar Card";
+  if (normalized === "passport") return "Passport";
+  if (normalized === "dl") return "Driving License";
+  if (!normalized) return "—";
+  return normalized
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 import { PermissionGate } from "@/components/permissions/permission-gate";
 
@@ -114,8 +113,9 @@ export function GuestManagementContent() {
   const router = useRouter();
 
   const [guests, setGuests] = useState<GuestDto[]>([]);
+  const [organisations, setOrganisations] = useState<OrganisationOption[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [segmentFilter, setSegmentFilter] = useState("all");
+  const [organisationFilter, setOrganisationFilter] = useState("all");
   const [stayStatusFilter, setStayStatusFilter] = useState("all");
   const [kycFilter, setKycFilter] = useState("all");
 
@@ -143,8 +143,9 @@ export function GuestManagementContent() {
     setLoading(true);
     setErrorBanner(null);
     try {
-      const data = await apiJson<{ guests: GuestDto[] }>("/api/guests");
+      const data = await apiJson<{ guests: GuestDto[]; hotels?: OrganisationOption[] }>("/api/guests");
       setGuests(data.guests ?? []);
+      setOrganisations(data.hotels ?? []);
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
@@ -180,7 +181,7 @@ export function GuestManagementContent() {
   const filteredGuests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return guests.filter((guest) => {
-      if (segmentFilter !== "all" && guest.segment !== segmentFilter) {
+      if (organisationFilter !== "all" && guest.hotelId !== organisationFilter) {
         return false;
       }
       if (stayStatusFilter !== "all" && guest.stayStatus !== stayStatusFilter) {
@@ -197,7 +198,7 @@ export function GuestManagementContent() {
       }
       return true;
     });
-  }, [guests, kycFilter, searchQuery, segmentFilter, stayStatusFilter]);
+  }, [guests, kycFilter, organisationFilter, searchQuery, stayStatusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredGuests.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -246,14 +247,15 @@ export function GuestManagementContent() {
             data-design-text-token="body-md"
             className="font-body text-body-md text-on-surface-muted"
           >
-            {"Verified guest profiles, KYC ID records, and stay history at V Convention."}
+            {"Verified guest profiles, KYC ID records, and stay history at our hotels."}
           </p>
         </div>
-        <button
+        <Button
           data-component-id="button-with-icon"
           type="button"
-          onClick={() => router.push("/dashboard/add-edit-guest?mode=add")}
-          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
+          variant="primary"
+          size="md"
+          onClick={() => router.push("/dashboard/add-guest")}
         >
           <svg
             className="w-4 h-4"
@@ -273,7 +275,7 @@ export function GuestManagementContent() {
           <span data-design-text-token="label-md" className="font-label text-label-md">
             {"Add Guest"}
           </span>
-        </button>
+        </Button>
       </div>
 
       {errorBanner ? (
@@ -282,13 +284,15 @@ export function GuestManagementContent() {
           className="px-gutter-lg py-gutter-md rounded-control border border-error/30 bg-error-container text-on-error-container font-body text-body-md flex items-center justify-between gap-gutter-md"
         >
           <span>{errorBanner}</span>
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => void loadGuests()}
-            className="px-3 py-1 rounded-control border border-error/30 bg-surface-card text-on-surface font-label text-label-md hover:bg-surface-muted"
+            className="border-error/30"
           >
             Retry
-          </button>
+          </Button>
         </div>
       ) : null}
 
@@ -324,39 +328,61 @@ export function GuestManagementContent() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-gutter-md">
-            <SmartSelect
-              id="filter-guest-segment"
-              ariaLabel="Filter by Segment"
-              value={segmentFilter}
-              options={SEGMENT_OPTIONS}
-              onChange={(next) => {
-                setSegmentFilter(next);
+            <Select
+              id="filter-guest-organisation"
+              aria-label="Filter by Organisation"
+              value={organisationFilter}
+              onChange={(e) => {
+                setOrganisationFilter(e.target.value);
                 setPage(1);
               }}
-              wrapperClassName="relative min-w-[155px]"
-            />
-            <SmartSelect
+              wrapperClassName="relative min-w-[180px]"
+              className="h-10 w-full pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
+            >
+              <option value="all">All Organisations</option>
+              {organisations.map((org) => (
+                <option key={org.id} value={org.id}>
+                  {org.name}
+                </option>
+              ))}
+            </Select>
+            <Select
               id="filter-guest-stay-status"
-              ariaLabel="Filter by Stay Status"
+              aria-label="Filter by Stay Status"
               value={stayStatusFilter}
-              options={STAY_STATUS_OPTIONS}
-              onChange={(next) => {
-                setStayStatusFilter(next);
+              onChange={(e) => {
+                setStayStatusFilter(e.target.value);
                 setPage(1);
               }}
               wrapperClassName="relative min-w-[170px]"
-            />
-            <SmartSelect
+              className="h-10 w-full pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
+            >
+              {STAY_STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+            <Select
               id="filter-guest-kyc"
-              ariaLabel="Filter by KYC Status"
+              aria-label="Filter by KYC Status"
               value={kycFilter}
-              options={KYC_STATUS_OPTIONS}
-              onChange={(next) => {
-                setKycFilter(next);
+              onChange={(e) => {
+                setKycFilter(e.target.value);
                 setPage(1);
               }}
               wrapperClassName="relative min-w-[165px]"
-            />
+              className="h-10 w-full pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
+            >
+              {KYC_STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -379,13 +405,7 @@ export function GuestManagementContent() {
                   scope="col"
                   className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                 >
-                  {"KYC / ID Proof"}
-                </th>
-                <th
-                  scope="col"
-                  className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
-                >
-                  {"Segment"}
+                  {"ID Proof"}
                 </th>
                 <th
                   scope="col"
@@ -405,7 +425,7 @@ export function GuestManagementContent() {
               {loading ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={5}
                     className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
                   >
                     Loading guest directory...
@@ -414,7 +434,7 @@ export function GuestManagementContent() {
               ) : paginatedGuests.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={5}
                     className="py-10 px-gutter-lg text-center font-body text-body-md text-on-surface-muted"
                   >
                     No guests found matching your filters.
@@ -423,7 +443,9 @@ export function GuestManagementContent() {
               ) : (
                 paginatedGuests.map((guest) => {
                   const isDisabled = guest.status === "disabled";
-                  const subtitle = guest.city ? `${guest.guestCode} • ${guest.city}` : guest.guestCode;
+                  const subtitle = [guest.city ?? "", isDisabled ? "Disabled" : ""]
+                    .filter(Boolean)
+                    .join(" • ");
                   const staysLabel = `${guest.staysCount} ${guest.staysCount === 1 ? "stay" : "stays"}${guest.preferredCategory ? ` • ${guest.preferredCategory}` : ""
                     }`;
 
@@ -435,10 +457,11 @@ export function GuestManagementContent() {
                     >
                       <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                         <p className="font-label text-label-md text-on-surface">{guest.fullName}</p>
-                        <p className="font-supporting text-supporting-sm text-on-surface-muted">
-                          {subtitle}
-                          {isDisabled ? " • Disabled" : ""}
-                        </p>
+                        {subtitle ? (
+                          <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                            {subtitle}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
                         <p className="font-body text-body-md text-on-surface tabular-nums">
@@ -448,45 +471,42 @@ export function GuestManagementContent() {
                           {guest.email}
                         </p>
                       </td>
-                      <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                        <span className={kycBadgeClass(guest.kycVerified)}>{guest.kycLabel}</span>
-                        {guest.idNumber ? (
-                          <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5 tabular-nums">
-                            {guest.idNumber}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                        <span className={segmentBadgeClass(guest.segment)}>
-                          {guest.segmentLabel}
-                        </span>
+                      <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
+                        {formatIdProofTypeLabel(guest.idProofType)}
                       </td>
                       <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
                         {staysLabel}
                       </td>
                       <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
                         <div className="inline-flex items-center justify-center gap-gutter-xs">
-                          <button
+                          <Button
                             type="button"
-                            onClick={() =>
-                              router.push(
-                                `/dashboard/add-edit-guest?id=${encodeURIComponent(guest.id)}`,
-                              )
-                            }
-                            className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm cursor-pointer"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              try {
+                                window.sessionStorage.setItem(EDIT_GUEST_ID_KEY, guest.id);
+                              } catch {
+                                // Ignore storage errors
+                              }
+                              router.push("/dashboard/edit-guest");
+                            }}
                           >
                             {"Edit"}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setToggleTarget(guest)}
-                            className={`h-8 px-gutter-md rounded-control border border-border bg-surface-card font-supporting text-supporting-sm cursor-pointer ${isDisabled
+                            className={
+                              isDisabled
                                 ? "text-on-success-container hover:bg-success-container"
                                 : "text-on-error-container hover:bg-error-container"
-                              }`}
+                            }
                           >
                             {isDisabled ? "Enable" : "Disable"}
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -531,71 +551,41 @@ export function GuestManagementContent() {
               </p>
             </div>
             <div className="flex items-center justify-end gap-gutter-sm">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 disabled={isToggling}
                 onClick={() => setToggleTarget(null)}
-                className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                className="h-9 px-gutter-md font-label text-label-md"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant={toggleTarget.status === "disabled" ? "primary" : "danger"}
+                size="sm"
                 disabled={isToggling}
                 onClick={() => void handleConfirmToggle()}
-                className={`h-9 px-gutter-md rounded-control font-label text-label-md disabled:opacity-60 ${toggleTarget.status === "disabled"
-                    ? "bg-primary text-on-primary hover:bg-primary-hover"
-                    : "bg-error text-on-primary hover:opacity-90"
-                  }`}
+                className="h-9 px-gutter-md font-label text-label-md"
               >
                 {isToggling
                   ? "Updating..."
                   : toggleTarget.status === "disabled"
                     ? "Confirm Enable"
                     : "Confirm Disable"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
       ) : null}
 
       {toast ? (
-        <div
-          id="guests-toast"
-          role="status"
-          aria-live="polite"
-          style={
-            toast.isError
-              ? undefined
-              : {
-                backgroundColor: "#DCFCE7",
-                color: "#166534",
-                borderColor: "#86EFAC",
-              }
-          }
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md flex items-center gap-2 ${toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : ""
-            }`}
-        >
-          {!toast.isError ? (
-            <svg
-              style={{ color: "#16A34A" }}
-              className="w-4 h-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-          ) : null}
-          <span>{toast.message}</span>
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </main>
   );

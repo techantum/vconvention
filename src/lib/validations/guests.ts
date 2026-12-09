@@ -114,7 +114,7 @@ export function validateIdNumberForType(
   return "Invalid ID Proof Type.";
 }
 
-export function maskIdNumber(idProofType: GuestIdProofType, rawValue: string): string {
+export function maskIdNumber(idProofType: string, rawValue: string): string {
   const trimmed = rawValue.trim();
   if (!trimmed) return "";
   if (isMaskedStoredId(idProofType, trimmed)) {
@@ -164,26 +164,32 @@ export const upsertGuestSchema = z
       .min(1, "Mobile number is required.")
       .transform(normalizeIndianPhone)
       .refine((val) => /^\d{10}$/.test(val), {
-        message: "Mobile number must be exactly 10 digits.",
+        message: "Enter a valid mobile number",
       })
       .refine((val) => isValidGuestPhone(val), {
-        message: "Mobile number must start with 6, 7, 8, or 9.",
+        message: "Enter a valid mobile number",
       }),
     email: z
       .string()
       .trim()
-      .min(1, "Email address is required.")
       .max(160, "Email address is too long.")
-      .refine(isValidGuestEmail, {
-        message: "Enter a valid email address (e.g., guest@domain.com).",
+      .optional()
+      .nullable()
+      .transform((val) => (val ? val.toLowerCase() : ""))
+      .refine((val) => val === "" || isValidGuestEmail(val), {
+        message: "Enter a valid email",
+      }),
+    segment: z
+      .enum(GUEST_SEGMENTS, {
+        message: "Please select a guest tier.",
       })
-      .transform((val) => val.toLowerCase()),
-    segment: z.enum(GUEST_SEGMENTS, {
-      message: "Please select a guest tier.",
-    }),
-    idProofType: z.enum(GUEST_ID_PROOF_TYPES, {
-      message: "Please select an ID proof type.",
-    }),
+      .default("regular"),
+    idProofType: z
+      .string()
+      .trim()
+      .min(1, "Please select an ID proof type.")
+      .max(80)
+      .default("aadhaar"),
     idNumber: z
       .string()
       .trim()

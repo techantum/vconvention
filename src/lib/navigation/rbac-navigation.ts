@@ -37,6 +37,8 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/add-edit-asset-and-amenity": "/dashboard/room-assets-amenities",
   "/dashboard/add-edit-room-and-rate-mapping": "/dashboard/room-rate-mapping",
   "/dashboard/add-edit-guest": "/dashboard/guest-management",
+  "/dashboard/add-guest": "/dashboard/guest-management",
+  "/dashboard/edit-guest": "/dashboard/guest-management",
   "/dashboard/generate-edit-invoice": "/dashboard/invoices",
   "/dashboard/edit-invoice": "/dashboard/invoices",
   "/dashboard/generate-invoice": "/dashboard/invoices",
@@ -66,6 +68,9 @@ export function resolveActiveNavHref(pathname: string): string {
   }
   if (normalized.startsWith("/dashboard/roles-permissions/")) {
     return "/dashboard/roles-permissions";
+  }
+  if (normalized.startsWith("/dashboard/edit-guest/")) {
+    return "/dashboard/guest-management";
   }
   return normalized;
 }

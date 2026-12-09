@@ -690,7 +690,6 @@ export const guests = pgTable(
     index("guests_phone_idx").on(table.phone),
     index("guests_email_idx").on(table.email),
     check("guests_segment_valid", sql`${table.segment} IN ('vip', 'corporate', 'repeat', 'regular')`),
-    check("guests_id_proof_valid", sql`${table.idProofType} IN ('aadhaar', 'passport', 'dl')`),
     check("guests_status_valid", sql`${table.status} IN ('active', 'disabled')`),
   ],
 );

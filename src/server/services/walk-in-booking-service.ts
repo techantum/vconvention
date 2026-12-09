@@ -102,6 +102,12 @@ function generateWalkInCode(): string {
   return `WLK-${datePart}-${randomPart}`;
 }
 
+function generateGuestCode(): string {
+  const datePart = todayIsoDate().slice(2).replace(/-/g, "");
+  const randomPart = String(Math.floor(1000 + Math.random() * 9000));
+  return `GST-${datePart}${randomPart}`;
+}
+
 function resolveCategoryRateBreakdown(
   categoryBaseRate: string | number,
   activePlans: Array<{
@@ -501,6 +507,42 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
       },
       tx,
     );
+
+    const [existingGuest] = await tx
+      .select({
+        id: guests.id,
+        email: guests.email,
+      })
+      .from(guests)
+      .where(eq(guests.phone, input.guestPhone))
+      .limit(1);
+
+    if (!existingGuest) {
+      await tx.insert(guests).values({
+        hotelId: input.hotelId,
+        guestCode: generateGuestCode(),
+        fullName: input.guestName,
+        phone: input.guestPhone,
+        email: input.guestEmail,
+        segment: "regular",
+        idProofType: input.idProofType || "aadhaar",
+        kycVerified: false,
+        preferredCategory: category.name,
+        status: "active",
+        createdBy: userId,
+      });
+    } else {
+      await tx
+        .update(guests)
+        .set({
+          preferredCategory: category.name,
+          ...(existingGuest.email.trim() === "" && input.guestEmail
+            ? { email: input.guestEmail }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(guests.id, existingGuest.id));
+    }
 
     const today = todayIsoDate();
     if (input.checkInDate <= today && today < input.checkOutDate) {

@@ -3,14 +3,9 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
-import {
-  formatIdNumberInput,
-  validateIdNumberForType,
-} from "@/lib/validations/guests";
-import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
+import { Select } from "@/components/ui/select";
 
 type GuestSegment = "vip" | "corporate" | "repeat" | "regular";
-type GuestIdProofType = "aadhaar" | "passport" | "dl";
 type GuestStatus = "active" | "disabled";
 
 type GuestDetailDto = {
@@ -21,7 +16,7 @@ type GuestDetailDto = {
   email: string;
   segment: GuestSegment;
   segmentLabel: string;
-  idProofType: GuestIdProofType;
+  idProofType: string;
   idNumber: string;
   kycVerified: boolean;
   kycLabel: string;
@@ -32,23 +27,21 @@ type GuestFieldName =
   | "fullName"
   | "phone"
   | "email"
-  | "segment"
-  | "idProofType"
-  | "idNumber";
+  | "idProofType";
+
+type IdProofOption = {
+  id: string;
+  label: string;
+  value: string;
+};
 
 const FLASH_TOAST_KEY = "vconvention.guests.flashToast";
+const EDIT_GUEST_ID_KEY = "vconvention.guests.editGuestId";
 
-const GUEST_TIER_OPTIONS: readonly SmartSelectOption[] = [
-  { value: "vip", label: "VIP Repeat Guest" },
-  { value: "corporate", label: "Corporate Account" },
-  { value: "repeat", label: "Repeat Guest" },
-  { value: "regular", label: "Regular" },
-];
-
-const ID_PROOF_OPTIONS: readonly SmartSelectOption[] = [
-  { value: "aadhaar", label: "Aadhaar Card" },
-  { value: "passport", label: "Passport" },
-  { value: "dl", label: "Driving License" },
+const DEFAULT_ID_PROOF_OPTIONS: IdProofOption[] = [
+  { id: "default-aadhaar", label: "Aadhaar Card", value: "aadhaar" },
+  { id: "default-passport", label: "Passport", value: "passport" },
+  { id: "default-dl", label: "Driving License", value: "dl" },
 ];
 
 class ApiRequestError extends Error {
@@ -85,12 +78,29 @@ function inputClass(hasError: boolean, extra = ""): string {
     }`;
 }
 
-export function AddEditGuestContent() {
+export function AddEditGuestContent({
+  mode,
+  guestId,
+}: {
+  mode?: "add" | "edit";
+  guestId?: string;
+} = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const queryId = searchParams.get("id") ?? "";
-  const queryMode = (searchParams.get("mode") ?? "").toLowerCase();
-  const isAddMode = !queryId || queryMode === "add";
+  const [storedEditId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      return window.sessionStorage.getItem(EDIT_GUEST_ID_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const queryMode = (mode ?? searchParams.get("mode") ?? "").toLowerCase();
+  const queryId =
+    guestId ??
+    searchParams.get("id") ??
+    (queryMode === "edit" ? storedEditId : "");
+  const isAddMode = queryMode === "add" || (!queryId && queryMode !== "edit");
 
   const [loading, setLoading] = useState(!isAddMode);
   const [guest, setGuest] = useState<GuestDetailDto | null>(null);
@@ -98,11 +108,38 @@ export function AddEditGuestContent() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [segment, setSegment] = useState("");
   const [idProofType, setIdProofType] = useState("");
+  const [idProofOptions, setIdProofOptions] = useState<IdProofOption[]>(DEFAULT_ID_PROOF_OPTIONS);
   const [idNumber, setIdNumber] = useState("");
   const [loadedMaskedId, setLoadedMaskedId] = useState("");
   const [loadedIdProofType, setLoadedIdProofType] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiJson<{ options: Array<{ id: string; label: string; value: string }> }>(
+      "/api/dropdown-settings?key=id_proof_type&activeOnly=true",
+    )
+      .then((res) => {
+        if (cancelled || !Array.isArray(res.options) || res.options.length === 0) return;
+        const seen = new Set<string>();
+        const unique: IdProofOption[] = [];
+        for (const opt of res.options) {
+          const norm = opt.value.trim().toLowerCase();
+          if (!norm || seen.has(norm)) continue;
+          seen.add(norm);
+          unique.push({ id: opt.id, label: opt.label, value: opt.value });
+        }
+        if (unique.length > 0) {
+          setIdProofOptions(unique);
+        }
+      })
+      .catch(() => {
+        // Keep default ID proof options if dropdown settings fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<GuestFieldName, string>>>({});
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -147,7 +184,6 @@ export function AddEditGuestContent() {
     setFullName("");
     setPhone("");
     setEmail("");
-    setSegment("");
     setIdProofType("");
     setIdNumber("");
     setLoadedMaskedId("");
@@ -174,7 +210,6 @@ export function AddEditGuestContent() {
         setFullName(g.fullName);
         setPhone(g.phone);
         setEmail(g.email);
-        setSegment(g.segment);
         setIdProofType(g.idProofType);
         setIdNumber(g.idNumber ?? "");
         setLoadedIdProofType(g.idProofType);
@@ -222,45 +257,22 @@ export function AddEditGuestContent() {
       case "phone": {
         const cleaned = phone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
         if (!cleaned) return "Mobile number is required.";
-        if (!/^\d{10}$/.test(cleaned)) return "Mobile number must be exactly 10 digits.";
+        if (!/^\d{10}$/.test(cleaned)) return "Enter a valid mobile number";
         if (!/^[6-9]\d{9}$/.test(cleaned)) {
-          return "Mobile number must start with 6, 7, 8, or 9.";
+          return "Enter a valid mobile number";
         }
         return null;
       }
       case "email": {
         const trimmed = email.trim();
-        if (!trimmed) return "Email address is required.";
+        if (!trimmed) return null;
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-          return "Enter a valid email address (e.g., guest@domain.com).";
+          return "Enter a valid email";
         }
         return null;
       }
-      case "segment":
-        return segment ? null : "Please select a guest tier.";
       case "idProofType":
         return idProofType ? null : "Please select an ID proof type.";
-      case "idNumber": {
-        const isUnchangedMasked =
-          !isAddMode &&
-          Boolean(loadedMaskedId) &&
-          idProofType === loadedIdProofType &&
-          idNumber.trim().toUpperCase() === loadedMaskedId.trim().toUpperCase();
-        return validateIdNumberForType(idProofType, idNumber, isUnchangedMasked);
-      }
-    }
-  }
-
-  function idNumberPlaceholder(): string {
-    switch (idProofType) {
-      case "aadhaar":
-        return "e.g. 1234 5678 9012";
-      case "dl":
-        return "e.g. TS-1420200012345";
-      case "passport":
-        return "e.g. K1234567";
-      default:
-        return "Select ID proof type first";
     }
   }
 
@@ -269,7 +281,6 @@ export function AddEditGuestContent() {
       setIdProofType(nextType);
       setIdNumber("");
       clearFieldError("idProofType");
-      clearFieldError("idNumber");
     }
   }
 
@@ -285,9 +296,7 @@ export function AddEditGuestContent() {
       "fullName",
       "phone",
       "email",
-      "segment",
       "idProofType",
-      "idNumber",
     ];
     const nextErrors: Partial<Record<GuestFieldName, string>> = {};
     for (const f of fieldsToCheck) {
@@ -310,7 +319,7 @@ export function AddEditGuestContent() {
         fullName: fullName.trim(),
         phone: cleanedPhone,
         email: email.trim().toLowerCase(),
-        segment,
+        segment: guest?.segment ?? "regular",
         idProofType,
         idNumber: idNumber.trim() || null,
       };
@@ -411,7 +420,7 @@ export function AddEditGuestContent() {
                 <PermissionGate permission="guest_management.create">
                   <button
                     type="button"
-                    onClick={() => router.push("/dashboard/add-edit-guest?mode=add")}
+                    onClick={() => router.push("/dashboard/add-guest")}
                     className="px-gutter-md py-1.5 rounded-control text-on-surface-muted hover:text-on-surface font-label text-label-md cursor-pointer"
                   >
                     <span data-design-text-token="label-md">{"Add Guest"}</span>
@@ -504,7 +513,7 @@ export function AddEditGuestContent() {
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Full Name"}
+                {"Full Name"} <span className="text-error">*</span>
               </label>
               <input
                 id="gst-name"
@@ -534,7 +543,7 @@ export function AddEditGuestContent() {
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"Mobile Number"}
+                {"Mobile Number"} <span className="text-error">*</span>
               </label>
               <input
                 id="gst-phone"
@@ -573,7 +582,7 @@ export function AddEditGuestContent() {
                 id="gst-email"
                 type="email"
                 disabled={loading || (!isAddMode && !guest)}
-                placeholder="Enter email address (e.g., guest@domain.com)"
+                placeholder="Enter email address"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -593,54 +602,33 @@ export function AddEditGuestContent() {
             </div>
             <div className="flex flex-col gap-1.5">
               <label
-                htmlFor="gst-tier"
-                data-design-text-token="label-md"
-                className="font-label text-label-md text-on-surface"
-              >
-                {"Guest Tier"}
-              </label>
-              <SmartSelect
-                id="gst-tier"
-                ariaLabel="Guest Tier"
-                value={segment}
-                options={GUEST_TIER_OPTIONS}
-                placeholder="Select guest tier"
-                disabled={loading || (!isAddMode && !guest)}
-                hasError={Boolean(fieldErrors.segment)}
-                onChange={(next) => {
-                  setSegment(next);
-                  clearFieldError("segment");
-                }}
-                onBlur={() => handleFieldBlur("segment")}
-              />
-              {fieldErrors.segment ? (
-                <p
-                  role="alert"
-                  className="font-supporting text-supporting-sm text-on-error-container"
-                >
-                  {fieldErrors.segment}
-                </p>
-              ) : null}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label
                 htmlFor="gst-idtype"
                 data-design-text-token="label-md"
                 className="font-label text-label-md text-on-surface"
               >
-                {"ID Proof Type"}
+                {"ID Proof Type"} <span className="text-error">*</span>
               </label>
-              <SmartSelect
+              <Select
                 id="gst-idtype"
-                ariaLabel="ID Proof Type"
+                aria-label="ID Proof Type"
                 value={idProofType}
-                options={ID_PROOF_OPTIONS}
-                placeholder="Select ID proof type"
                 disabled={loading || (!isAddMode && !guest)}
-                hasError={Boolean(fieldErrors.idProofType)}
-                onChange={handleIdProofTypeChange}
+                aria-invalid={Boolean(fieldErrors.idProofType)}
+                onChange={(e) => handleIdProofTypeChange(e.target.value)}
                 onBlur={() => handleFieldBlur("idProofType")}
-              />
+                wrapperClassName="relative w-full"
+                className={`h-10 w-full pl-gutter-md pr-9 ${
+                  fieldErrors.idProofType ? "border-error focus:border-error focus:ring-error/20" : ""
+                }`}
+                iconClassName="w-4 h-4 right-3"
+              >
+                <option value="">Select ID proof type</option>
+                {idProofOptions.map((opt) => (
+                  <option key={opt.id} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
               {fieldErrors.idProofType ? (
                 <p
                   role="alert"
@@ -650,7 +638,7 @@ export function AddEditGuestContent() {
                 </p>
               ) : null}
             </div>
-            <div className="flex flex-col gap-1.5">
+            {/* <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="gst-idnum"
                 data-design-text-token="label-md"
@@ -682,7 +670,7 @@ export function AddEditGuestContent() {
                   {fieldErrors.idNumber}
                 </p>
               ) : null}
-            </div>
+            </div> */}
           </div>
         </section>
         {/* <footer className="pt-gutter-lg border-t border-border flex items-center justify-end gap-gutter-md">
