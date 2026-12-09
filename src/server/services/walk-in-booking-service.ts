@@ -1,10 +1,12 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
+  guests,
   roomAllocations,
   roomBlocks,
   rooms,
   roomStatusHistory,
+  walkInBookings,
 } from "@/lib/db/domain-schema";
 import {
   hasGlobalPermission,
@@ -409,6 +411,29 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
       );
     }
 
+    const activeWalkIns = await tx
+      .select({
+        checkInDate: walkInBookings.checkInDate,
+        checkOutDate: walkInBookings.checkOutDate,
+      })
+      .from(walkInBookings)
+      .where(
+        and(
+          eq(walkInBookings.roomId, lockedRoom.id),
+          inArray(walkInBookings.bookingStatus, ["confirmed", "checked_in"]),
+        ),
+      );
+    const overlappingWalkIn = activeWalkIns.find((booking) =>
+      staysOverlap(booking.checkInDate, booking.checkOutDate, input.checkInDate, input.checkOutDate),
+    );
+    if (overlappingWalkIn) {
+      throw new AppError(
+        409,
+        "OVERLAPPING_ALLOCATION",
+        `Room ${lockedRoom.room_number} is already booked (${overlappingWalkIn.checkInDate} to ${overlappingWalkIn.checkOutDate}).`,
+      );
+    }
+
     const activeBlocks = await tx
       .select()
       .from(roomBlocks)
@@ -536,4 +561,99 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
     booking: created.walkInRecord,
     roomNumber: created.roomNumber,
   };
+}
+
+export interface GuestLookupMatch {
+  guestName: string;
+  guestPhone: string;
+  guestEmail: string;
+  idProofType: string;
+  source: "guests" | "walk_in_bookings";
+}
+
+export async function lookupGuestByPhone(
+  userId: string,
+  phone: string,
+  hotelId?: string,
+): Promise<GuestLookupMatch | null> {
+  const access = await requireActiveAccess(userId);
+  const hotelScope = resolveHotelScopeForWalkIn(access);
+
+  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
+    return null;
+  }
+
+  if (hotelId && Array.isArray(hotelScope) && !hotelScope.includes(hotelId)) {
+    return null;
+  }
+
+  const walkInWhere = [eq(walkInBookings.guestPhone, phone)];
+  if (hotelId) {
+    walkInWhere.push(eq(walkInBookings.hotelId, hotelId));
+  } else if (Array.isArray(hotelScope)) {
+    walkInWhere.push(inArray(walkInBookings.hotelId, hotelScope));
+  }
+
+  const guestWhere = [eq(guests.phone, phone)];
+  if (hotelId) {
+    guestWhere.push(eq(guests.hotelId, hotelId));
+  } else if (Array.isArray(hotelScope)) {
+    guestWhere.push(inArray(guests.hotelId, hotelScope));
+  }
+
+  const [[latestBooking], [latestGuest]] = await Promise.all([
+    db
+      .select({
+        guestName: walkInBookings.guestName,
+        guestPhone: walkInBookings.guestPhone,
+        guestEmail: walkInBookings.guestEmail,
+        idProofType: walkInBookings.idProofType,
+        createdAt: walkInBookings.createdAt,
+      })
+      .from(walkInBookings)
+      .where(and(...walkInWhere))
+      .orderBy(desc(walkInBookings.createdAt))
+      .limit(1),
+    db
+      .select({
+        fullName: guests.fullName,
+        phone: guests.phone,
+        email: guests.email,
+        idProofType: guests.idProofType,
+        updatedAt: guests.updatedAt,
+      })
+      .from(guests)
+      .where(and(...guestWhere))
+      .orderBy(desc(guests.updatedAt))
+      .limit(1),
+  ]);
+
+  if (!latestBooking && !latestGuest) {
+    return null;
+  }
+
+  if (
+    latestGuest &&
+    (!latestBooking || latestGuest.updatedAt >= latestBooking.createdAt)
+  ) {
+    return {
+      guestName: latestGuest.fullName,
+      guestPhone: latestGuest.phone,
+      guestEmail: latestGuest.email,
+      idProofType: latestGuest.idProofType,
+      source: "guests",
+    };
+  }
+
+  if (latestBooking) {
+    return {
+      guestName: latestBooking.guestName,
+      guestPhone: latestBooking.guestPhone,
+      guestEmail: latestBooking.guestEmail,
+      idProofType: latestBooking.idProofType,
+      source: "walk_in_bookings",
+    };
+  }
+
+  return null;
 }
