@@ -169,7 +169,16 @@ export function calculateDashboardMetrics(
 
   const categoryCounts = new Map<
     string,
-    { total: number; available: number; occupied: number; reserved: number }
+    {
+      total: number;
+      available: number;
+      occupied: number;
+      reserved: number;
+      blocked: number;
+      cleaning: number;
+      maintenance: number;
+      otherStatuses: Record<string, number>;
+    }
   >();
   for (const room of rooms) {
     const counts = categoryCounts.get(room.categoryName) ?? {
@@ -177,11 +186,20 @@ export function calculateDashboardMetrics(
       available: 0,
       occupied: 0,
       reserved: 0,
+      blocked: 0,
+      cleaning: 0,
+      maintenance: 0,
+      otherStatuses: {},
     };
+    const statusKey = room.status.toLowerCase();
     counts.total += 1;
-    if (room.status.toLowerCase() === "available") counts.available += 1;
-    if (room.status.toLowerCase() === "occupied") counts.occupied += 1;
-    if (room.status.toLowerCase() === "reserved") counts.reserved += 1;
+    if (statusKey === "available") counts.available += 1;
+    else if (statusKey === "occupied") counts.occupied += 1;
+    else if (statusKey === "reserved") counts.reserved += 1;
+    else if (statusKey === "blocked") counts.blocked += 1;
+    else if (statusKey === "cleaning") counts.cleaning += 1;
+    else if (statusKey === "maintenance") counts.maintenance += 1;
+    else counts.otherStatuses[statusKey] = (counts.otherStatuses[statusKey] ?? 0) + 1;
     categoryCounts.set(room.categoryName, counts);
   }
 
