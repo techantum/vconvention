@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { COUNTRY_CODES } from "@/lib/constants/country-codes";
 
 export type BrandingData = {
@@ -586,7 +588,6 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
       setForm(toFormValues(updated));
       setLogoUrl(updated.logoUrl);
       setFaviconUrl(updated.faviconUrl);
-      setStatus({ message: "Branding saved.", ok: true });
       showToast("Branding saved");
     } catch (error) {
       setStatus({
@@ -629,13 +630,11 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
       if (kind === "logo") {
         setLogoError(false);
         setLogoUrl(updated.logoUrl);
-        setStatus({ message: "Logo uploaded.", ok: true });
         showToast("Logo uploaded");
       } else {
         setFaviconError(false);
         setFaviconUrl(updated.faviconUrl);
         applyLiveFavicon(updated.faviconUrl);
-        setStatus({ message: "Favicon uploaded.", ok: true });
         showToast("Favicon uploaded");
       }
       if (input) input.value = "";
@@ -725,12 +724,13 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                 Upload the company logo and favicon, and configure contact details, colours, and typography for the platform.
               </p>
             </div>
-            <button
+            <Button
               id="branding-save"
               type="button"
+              variant="primary"
+              size="md"
               disabled={saving}
               onClick={handleSave}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-control bg-primary px-3.5 text-on-primary shadow-sm transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60"
             >
               <svg
                 className="h-4 w-4"
@@ -746,10 +746,8 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                 <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
                 <path d="M7 3v4a1 1 0 0 0 1 1h7" />
               </svg>
-              <span className="font-label text-label-md text-[13px] font-medium">
-                {saving ? "Saving..." : "Save Branding"}
-              </span>
-            </button>
+              <span>{saving ? "Saving..." : "Save Branding"}</span>
+            </Button>
           </div>
 
           {status ? (
@@ -800,13 +798,15 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                     accept="image/png,image/jpeg,image/webp,image/svg+xml"
                     className="block w-full text-sm text-on-surface-muted file:mr-3 file:h-10 file:cursor-pointer file:rounded-control file:border-0 file:bg-primary-container file:px-4 file:text-[13px] file:font-medium file:text-primary"
                   />
-                  <button
+                  <Button
                     id="logo-upload"
                     type="button"
+                    variant="secondary"
+                    size="md"
                     data-component-variant="secondary"
                     disabled={uploadingLogo}
                     onClick={() => handleUpload("logo")}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-control border border-border bg-surface-card px-4 text-on-surface transition-colors duration-150 hover:bg-surface-muted disabled:opacity-60"
+                    className="w-full"
                   >
                     <svg
                       className="h-4 w-4"
@@ -822,10 +822,8 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                       <polyline points="17 8 12 3 7 8" />
                       <line x1="12" x2="12" y1="3" y2="15" />
                     </svg>
-                    <span className="text-[13px] font-medium">
-                      {uploadingLogo ? "Uploading..." : "Upload Logo"}
-                    </span>
-                  </button>
+                    <span>{uploadingLogo ? "Uploading..." : "Upload Logo"}</span>
+                  </Button>
                 </div>
               </div>
             </section>
@@ -864,13 +862,15 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                     accept="image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml,image/webp,image/jpeg,.ico"
                     className="block w-full text-sm text-on-surface-muted file:mr-3 file:h-10 file:cursor-pointer file:rounded-control file:border-0 file:bg-primary-container file:px-4 file:text-[13px] file:font-medium file:text-primary"
                   />
-                  <button
+                  <Button
                     id="favicon-upload"
                     type="button"
+                    variant="secondary"
+                    size="md"
                     data-component-variant="secondary"
                     disabled={uploadingFavicon}
                     onClick={() => handleUpload("favicon")}
-                    className="inline-flex h-10 items-center justify-center gap-2 rounded-control border border-border bg-surface-card px-4 text-on-surface transition-colors duration-150 hover:bg-surface-muted disabled:opacity-60"
+                    className="w-full"
                   >
                     <svg
                       className="h-4 w-4"
@@ -886,10 +886,8 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                       <polyline points="17 8 12 3 7 8" />
                       <line x1="12" x2="12" y1="3" y2="15" />
                     </svg>
-                    <span className="text-[13px] font-medium">
-                      {uploadingFavicon ? "Uploading..." : "Upload Favicon"}
-                    </span>
-                  </button>
+                    <span>{uploadingFavicon ? "Uploading..." : "Upload Favicon"}</span>
+                  </Button>
                 </div>
               </div>
             </section>
@@ -1170,7 +1168,7 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                 <label htmlFor="fontFamily" className="text-[13px] font-medium text-on-surface">
                   Font Family
                 </label>
-                <select
+                <Select
                   id="fontFamily"
                   name="fontFamily"
                   value={form.fontFamily}
@@ -1182,7 +1180,7 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                       {font}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               {TYPOGRAPHY_FIELDS.map((field) => {
