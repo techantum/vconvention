@@ -272,17 +272,17 @@ export function AdminSidebar({
         } ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         <div
-          className={`h-16 flex items-center border-b border-border shrink-0 ${
+          className={`relative h-16 flex items-center border-b border-border shrink-0 ${
             collapsed
-              ? "px-gutter-xl justify-between lg:px-0 lg:justify-center"
-              : "px-gutter-xl justify-between"
+              ? "px-3 justify-between lg:px-0 lg:justify-center"
+              : "px-3 justify-center"
           }`}
         >
           <Link
             href="/dashboard"
             prefetch={false}
             onClick={onMobileClose}
-            className={`flex items-center gap-gutter-sm min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+            className={`flex h-full w-full items-center justify-center min-w-0 px-9 py-1.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
               collapsed ? "lg:hidden" : ""
             }`}
           >
@@ -293,7 +293,7 @@ export function AdminSidebar({
                   src={logoUrl}
                   alt={brandName}
                   onError={() => setLogoError(true)}
-                  className="h-8 w-auto max-w-[160px] object-contain"
+                  className="h-full w-full object-contain"
                 />
                 <span className="sr-only">{brandName}</span>
               </>
@@ -312,7 +312,9 @@ export function AdminSidebar({
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setSidebarCollapsed(!collapsed)}
-            className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface shrink-0 transition-colors"
+            className={`hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface shrink-0 transition-colors cursor-pointer ${
+              collapsed ? "" : "lg:absolute lg:right-2 lg:top-1/2 lg:-translate-y-1/2"
+            }`}
           >
             <svg
               className="w-4 h-4"

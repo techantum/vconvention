@@ -158,7 +158,7 @@ function injectBranding(html: string, branding: Awaited<ReturnType<typeof getBra
     next = next.replace(
       /(<a href="\/dashboard"[^>]*>)([\s\S]*?)(<\/a>)/,
       (_match, open: string, _inner: string, close: string) =>
-        `${open}<img src="${branding.logoUrl}" alt="${branding.companyName}" class="h-8 w-auto max-w-[160px] object-contain" /><span class="sr-only">${branding.companyName}</span>${close}`,
+        `${open}<img src="${branding.logoUrl}" alt="${branding.companyName}" class="h-full w-full object-contain" /><span class="sr-only">${branding.companyName}</span>${close}`,
     );
   } else {
     next = next.replace(/>VCONVENTION</g, `>${branding.companyName}<`);

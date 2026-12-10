@@ -1,6 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
-import Link from "next/link";
 import { Suspense } from "react";
 import { requireSession } from "@/lib/auth/session";
 import { user } from "@/lib/db/auth-schema";
@@ -10,6 +9,7 @@ import { hasGlobalPermission, hotelIdsForPermission } from "@/lib/permissions/ac
 import { AppError } from "@/lib/utils/api";
 import { loadAccessContext } from "@/server/services/access-service";
 import { ReservationPageShell } from "../reservation-page-shell";
+import { AuditLogsClient, type AuditLogRow } from "./audit-logs-client";
 
 export const instant = false;
 
@@ -61,89 +61,32 @@ async function AuditLogsData({ selectedUserId }: { selectedUserId?: string }) {
       ? `${visibleRows[0].userName} (${visibleRows[0].userEmail ?? selectedUserId})`
       : selectedUserId;
 
+  const formatter = new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  });
+
+  const serializedRows: AuditLogRow[] = visibleRows.map((row) => ({
+    id: row.id,
+    userId: row.userId,
+    userName: row.userName,
+    userEmail: row.userEmail,
+    action: row.action,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    hotelId: row.hotelId,
+    hotelName: row.hotelName,
+    createdAtIso: row.createdAt.toISOString(),
+    formattedTime: formatter.format(row.createdAt),
+  }));
+
   return (
-    <main className="flex-1 min-w-0 bg-surface p-gutter-xl">
-      <div className="mx-auto flex max-w-[1600px] flex-col gap-gutter-xl">
-        <header className="flex flex-col gap-gutter-md sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="font-title text-page-title text-on-surface">
-              {selectedUserId ? "User Activity History" : "Audit Logs"}
-            </h1>
-            <p className="mt-1 font-body text-body-md text-on-surface-muted">
-              {selectedUserLabel
-                ? `Showing activity and sign-in history for ${selectedUserLabel}.`
-                : "Live user activity, sign-in history, and role/permission audit trail."}
-            </p>
-          </div>
-          {selectedUserId ? (
-            <Link
-              href="/dashboard/audit-logs"
-              className="inline-flex h-10 items-center rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface hover:bg-surface-muted"
-            >
-              Show All Activity
-            </Link>
-          ) : null}
-        </header>
-        <section className="overflow-hidden rounded-card border border-border bg-surface-card">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead className="bg-surface text-xs text-on-surface-muted">
-                <tr>
-                  <th className="whitespace-nowrap px-4 py-3 font-medium">Timestamp</th>
-                  <th className="whitespace-nowrap px-4 py-3 font-medium">User</th>
-                  <th className="whitespace-nowrap px-4 py-3 font-medium">Action</th>
-                  <th className="whitespace-nowrap px-4 py-3 font-medium">Entity</th>
-                  <th className="whitespace-nowrap px-4 py-3 font-medium">Hotel</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {visibleRows.length ? (
-                  visibleRows.map((row) => (
-                    <tr key={row.id} className="text-sm">
-                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
-                        {new Intl.DateTimeFormat("en-IN", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                          timeZone: "Asia/Kolkata",
-                        }).format(row.createdAt)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-on-surface">
-                        {row.userId ? (
-                          <Link
-                            href={`/dashboard/audit-logs?userId=${encodeURIComponent(row.userId)}`}
-                            className="font-medium text-primary hover:underline"
-                          >
-                            {row.userName ?? row.userEmail ?? row.userId.slice(0, 8)}
-                          </Link>
-                        ) : (
-                          <span className="text-on-surface-muted">System</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-on-surface">
-                        {row.action}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
-                        {row.entityType}
-                        {row.entityId ? ` (${row.entityId.slice(0, 8)}…)` : ""}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
-                        {row.hotelName ?? "Global"}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-on-surface-muted">
-                      No audit log entries recorded yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-    </main>
+    <AuditLogsClient
+      rows={serializedRows}
+      selectedUserId={selectedUserId}
+      selectedUserLabel={selectedUserLabel}
+    />
   );
 }
 
