@@ -1,12 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 
-const buttonClass =
-  "inline-flex h-10 items-center justify-center rounded-control bg-primary px-gutter-lg font-label text-label-md text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50";
-const secondaryButtonClass =
-  "inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-gutter-lg font-label text-label-md text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
 const controlClass =
   "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 
@@ -59,6 +57,14 @@ export function CashCollectionsClient({
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [collections, setCollections] = useState<PersistedCashCollection[]>(initialCollections);
+  const [hotelFilter, setHotelFilter] = useState("all");
+  const filteredCollections = useMemo(
+    () =>
+      hotelFilter === "all"
+        ? collections
+        : collections.filter((item) => item.hotelId === hotelFilter),
+    [collections, hotelFilter],
+  );
   const [form, setForm] = useState<HandoverForm>({
     hotelId: hotels[0]?.id ?? "",
     shift: "",
@@ -164,14 +170,16 @@ export function CashCollectionsClient({
               is calculated automatically from opening and closing balances.
             </p>
           </div>
-          <button
+          <Button
             type="button"
-            className={`${buttonClass} h-12 gap-gutter-sm`}
+            variant="primary"
+            size="lg"
             onClick={openDialog}
             disabled={hotels.length === 0}
+            className="h-12"
           >
             Record Handover
-          </button>
+          </Button>
         </header>
 
         {notice ? (
@@ -184,6 +192,23 @@ export function CashCollectionsClient({
         ) : null}
 
         <section className="overflow-hidden rounded-card border border-border bg-surface-card">
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md border-b border-border p-gutter-lg">
+            <Select
+              aria-label="Filter by Organisation"
+              value={hotelFilter}
+              onChange={(e) => setHotelFilter(e.target.value)}
+              wrapperClassName="relative min-w-52"
+              className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
+            >
+              <option value="all">All Organisations</option>
+              {hotels.map((hotel) => (
+                <option key={hotel.id} value={hotel.id}>
+                  {hotel.name}
+                </option>
+              ))}
+            </Select>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-left">
               <thead className="border-b border-border bg-surface">
@@ -208,8 +233,8 @@ export function CashCollectionsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {collections.length > 0 ? (
-                  collections.map((collection) => (
+                {filteredCollections.length > 0 ? (
+                  filteredCollections.map((collection) => (
                     <tr key={collection.id} className="hover:bg-surface">
                       <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
                         {collection.hotelName}
@@ -271,10 +296,12 @@ export function CashCollectionsClient({
             </h2>
             <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
               Hotel
-              <select
+              <Select
                 value={form.hotelId}
                 onChange={(e) => setForm((prev) => ({ ...prev, hotelId: e.target.value }))}
-                className={controlClass}
+                wrapperClassName="relative w-full"
+                className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
+                iconClassName="w-4 h-4 right-3"
                 required
               >
                 {hotels.map((hotel) => (
@@ -282,14 +309,16 @@ export function CashCollectionsClient({
                     {hotel.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
               Shift
-              <select
+              <Select
                 value={form.shift}
                 onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value as Shift }))}
-                className={controlClass}
+                wrapperClassName="relative w-full"
+                className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
+                iconClassName="w-4 h-4 right-3"
                 required
               >
                 <option value="">Select shift</option>
@@ -298,7 +327,7 @@ export function CashCollectionsClient({
                     {label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium text-on-surface">
               Cashier Name
@@ -328,16 +357,17 @@ export function CashCollectionsClient({
               </p>
             ) : null}
             <div className="flex justify-end gap-gutter-md">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="md"
                 onClick={() => dialogRef.current?.close()}
-                className={secondaryButtonClass}
               >
                 Cancel
-              </button>
-              <button type="submit" disabled={saving} className={buttonClass}>
+              </Button>
+              <Button type="submit" variant="primary" size="md" disabled={saving}>
                 {saving ? "Saving..." : "Save Handover"}
-              </button>
+              </Button>
             </div>
           </form>
         </dialog>

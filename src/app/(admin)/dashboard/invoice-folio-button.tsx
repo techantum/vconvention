@@ -1,6 +1,7 @@
 "use client";
 
 import { jsPDF } from "jspdf";
+import { Button } from "@/components/ui/button";
 
 export type InvoiceCharge = {
   date: string;
@@ -399,13 +400,15 @@ function openInvoicePdf(invoice: InvoiceFolioData) {
 
 export function InvoiceFolioButton({ invoice }: { invoice: InvoiceFolioData }) {
   return (
-    <button
+    <Button
       type="button"
-      className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface-card px-gutter-md font-label text-label-md text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+      variant="secondary"
+      size="sm"
+      className="h-9 font-label text-label-md"
       aria-label={`View invoice ${invoice.number}`}
       onClick={() => openInvoicePdf(invoice)}
     >
       View
-    </button>
+    </Button>
   );
 }

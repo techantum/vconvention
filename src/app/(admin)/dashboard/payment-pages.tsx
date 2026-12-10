@@ -8,8 +8,11 @@ import {
   listPersistedPayments,
 } from "@/server/services/payment-service";
 import { listReservationsWorkspace } from "@/server/services/reservation-service";
+import { Button } from "@/components/ui/button";
 import { CashCollectionsClient } from "./cash-collections-client";
-import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
+import { EdcPaymentsClient } from "./edc-payments-client";
+import { type InvoiceFolioData } from "./invoice-folio-button";
+import { InvoicesClient } from "./invoices-client";
 import { RecordPaymentForm } from "./record-payment/record-payment-form";
 import { PaymentTransactionsTable } from "./payment-transactions-table";
 
@@ -338,13 +341,14 @@ function FormCard({
 
 async function PaymentTransactionsPage() {
   const session = await requireSession(await headers());
-  const [persisted, reservationData] = await Promise.all([
+  const [persisted, reservationData, hotels] = await Promise.all([
     listPersistedPayments(session.user.id).catch(() => []),
     listReservationsWorkspace(session.user.id, {
       hotelId: "all",
       source: "all",
       status: "all",
     }),
+    listAuthorizedHotels(session.user.id, "active").catch(() => []),
   ]);
 
   const persistedWalkInIds = new Set(
@@ -354,6 +358,7 @@ async function PaymentTransactionsPage() {
   const transactions = [
     ...persisted.map((p) => ({
       id: p.id.slice(0, 8).toUpperCase(),
+      hotelId: p.hotelId,
       booking: p.bookingCode ?? "—",
       guest: p.guestName ?? "Walk-in / Direct",
       room: p.hotelName,
@@ -374,6 +379,7 @@ async function PaymentTransactionsPage() {
       )
       .map((r) => ({
         id: `TXN-${r.bookingCode}`,
+        hotelId: r.hotelId,
         booking: r.bookingCode,
         guest: r.guestName,
         room: `${r.roomNumber} · ${r.categoryName}`,
@@ -390,70 +396,20 @@ async function PaymentTransactionsPage() {
       title="Payment Transactions"
       description="Unified payment ledger across UPI, Card/EDC, Cash, and OTA Virtual Cards for V Convention."
       action={
-        <Link href="/dashboard/record-payment" className={`${buttonClass} h-12 gap-gutter-sm`}>
+        <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
           <span aria-hidden="true" className="text-xl leading-none">
             +
           </span>
           Record Payment
-        </Link>
+        </Button>
       }
       showPreviewNotice={false}
     >
       <section className="overflow-hidden rounded-card border border-border bg-surface-card">
-        <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-lg lg:flex-row lg:items-center lg:justify-between">
-          <label className="relative block w-full lg:max-w-80">
-            <span className="sr-only">Search transactions</span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="pointer-events-none absolute left-gutter-md top-1/2 h-5 w-5 -translate-y-1/2 text-on-surface-muted"
-            >
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 4.2 4.2" />
-            </svg>
-            <input
-              className={`${controlClass} h-12 w-full pl-11`}
-              placeholder="Search Txn ID, booking, or guest"
-              type="search"
-            />
-          </label>
-          <div className="flex flex-wrap gap-gutter-md">
-            <label>
-              <span className="sr-only">Date range</span>
-              <select className={`${controlClass} h-12 min-w-44`} defaultValue="today">
-                <option value="today">Today</option>
-                <option value="week">This week</option>
-                <option value="month">This month</option>
-                <option value="all">All dates</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Payment mode</span>
-              <select className={`${controlClass} h-12 min-w-52`} defaultValue="all">
-                <option value="all">All Payment Modes</option>
-                <option value="upi">UPI</option>
-                <option value="edc">Card/EDC</option>
-                <option value="cash">Cash</option>
-                <option value="ota">OTA Virtual Card</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Transaction status</span>
-              <select className={`${controlClass} h-12 min-w-40`} defaultValue="all">
-                <option value="all">All Statuses</option>
-                <option value="captured">Captured</option>
-                <option value="settled">Settled</option>
-                <option value="pending">Pending</option>
-                <option value="failed">Failed</option>
-                <option value="refunded">Refunded</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <PaymentTransactionsTable transactions={transactions} />
+        <PaymentTransactionsTable
+          transactions={transactions}
+          hotels={hotels.map((h) => ({ id: h.id, name: h.name }))}
+        />
       </section>
     </PageFrame>
   );
@@ -461,13 +417,14 @@ async function PaymentTransactionsPage() {
 
 async function EdcPaymentsPage() {
   const session = await requireSession(await headers());
-  const [persisted, reservationData] = await Promise.all([
+  const [persisted, reservationData, hotels] = await Promise.all([
     listPersistedPayments(session.user.id).catch(() => []),
     listReservationsWorkspace(session.user.id, {
       hotelId: "all",
       source: "all",
       status: "all",
     }),
+    listAuthorizedHotels(session.user.id, "active").catch(() => []),
   ]);
 
   const edcRows = [
@@ -475,6 +432,7 @@ async function EdcPaymentsPage() {
       .filter((p) => p.paymentType === "edc" || p.method !== "cash")
       .map((p) => ({
         id: p.id,
+        hotelId: p.hotelId,
         hotel: p.hotelName,
         reference: p.retrievalReferenceNumber ?? p.providerReference ?? "—",
         method: paymentModeLabel(p.method),
@@ -485,6 +443,7 @@ async function EdcPaymentsPage() {
       .filter((r) => r.walkInId && r.status !== "cancelled" && (r.paymentMode === "edc" || r.paymentMode === "upi") && r.advanceAmount > 0)
       .map((r) => ({
         id: r.id,
+        hotelId: r.hotelId,
         hotel: r.hotelName,
         reference: r.bookingCode,
         method: paymentModeLabel(r.paymentMode),
@@ -498,74 +457,16 @@ async function EdcPaymentsPage() {
       title="EDC Payments"
       description="Electronic card and UPI terminal transactions, RRN references, and live statuses."
       action={
-        <Link href="/dashboard/record-payment" className={`${buttonClass} h-12 gap-gutter-sm`}>
+        <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
           + Record EDC Payment
-        </Link>
+        </Button>
       }
       showPreviewNotice={false}
     >
-      <section className="overflow-hidden rounded-card border border-border bg-surface-card">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-left">
-            <thead className="border-b border-border bg-surface">
-              <tr>
-                {["Hotel", "RRN / Booking Reference", "Payment Method", "Amount", "Status"].map(
-                  (column) => (
-                    <th
-                      key={column}
-                      scope="col"
-                      className={`whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface-muted ${
-                        column === "Amount" ? "text-right" : ""
-                      }`}
-                    >
-                      {column}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {edcRows.length > 0 ? (
-                edcRows.map((transaction) => (
-                  <tr key={transaction.id} className="hover:bg-surface">
-                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
-                      {transaction.hotel}
-                    </td>
-                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
-                      {transaction.reference}
-                    </td>
-                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
-                      {transaction.method}
-                    </td>
-                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right font-label text-label-md text-on-surface">
-                      {transaction.amount}
-                    </td>
-                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
-                      <span
-                        className={`inline-flex rounded-full px-gutter-md py-gutter-xs font-supporting text-supporting-sm ${
-                          transaction.status === "Captured"
-                            ? "bg-success-container text-on-success-container"
-                            : transaction.status === "Failed" || transaction.status === "Cancelled"
-                              ? "bg-error-container text-on-error-container"
-                              : "bg-warning-container text-on-warning-container"
-                        }`}
-                      >
-                        {transaction.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={5} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
-                    No electronic or EDC transactions recorded yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <EdcPaymentsClient
+        rows={edcRows}
+        hotels={hotels.map((h) => ({ id: h.id, name: h.name }))}
+      />
     </PageFrame>
   );
 }
@@ -584,7 +485,9 @@ async function CashCollectionsPage() {
   );
 }
 
-function InvoicesPage() {
+async function InvoicesPage() {
+  const session = await requireSession(await headers());
+  const hotels = await listAuthorizedHotels(session.user.id, "active").catch(() => []);
   const invoices: InvoiceFolioData[] = [
     {
       number: "INV-VC-26-0891",
@@ -677,7 +580,7 @@ function InvoicesPage() {
       title="Invoices"
       description="Review V Convention invoice and guest folio details. Current entries are sample previews."
       action={
-        <Link href="/dashboard/generate-invoice" className={`${buttonClass} h-12 gap-gutter-sm`}>
+        <Button href="/dashboard/generate-invoice" variant="primary" size="lg" className="h-12">
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
@@ -690,126 +593,13 @@ function InvoicesPage() {
             <path d="M13 3v7h7M12 13v6m-3-3h6" />
           </svg>
           Generate Invoice
-        </Link>
+        </Button>
       }
     >
-      <section className="overflow-hidden rounded-card border border-border bg-surface-card">
-        <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-lg lg:flex-row lg:items-center lg:justify-between">
-          <label className="relative block w-full lg:max-w-80">
-            <span className="sr-only">Search invoices</span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="pointer-events-none absolute left-gutter-md top-1/2 h-5 w-5 -translate-y-1/2 text-on-surface-muted"
-            >
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 4.2 4.2" />
-            </svg>
-            <input
-              className={`${controlClass} h-12 w-full pl-11`}
-              placeholder="Search invoice no., guest, or"
-              type="search"
-            />
-          </label>
-          <div className="flex flex-wrap gap-gutter-md">
-            <label>
-              <span className="sr-only">Invoice date range</span>
-              <select className={`${controlClass} h-12 min-w-44`} defaultValue="30-days">
-                <option value="30-days">Last 30 Days</option>
-                <option value="today">Today</option>
-                <option value="week">Last 7 Days</option>
-                <option value="all">All Dates</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">GST slab</span>
-              <select className={`${controlClass} h-12 min-w-44`} defaultValue="all">
-                <option value="all">All GST Slabs</option>
-                <option value="5">5%</option>
-                <option value="12">12%</option>
-                <option value="18">18%</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Billing type</span>
-              <select className={`${controlClass} h-12 min-w-48`} defaultValue="all">
-                <option value="all">All Billing Types</option>
-                <option value="guest">Guest</option>
-                <option value="corporate">Corporate</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] border-collapse text-left">
-            <thead className="border-b border-border bg-surface">
-              <tr>
-                {[
-                  "Invoice No.",
-                  "Guest / Company",
-                  "Taxable Value",
-                  "GST (CGST + SGST)",
-                  "Grand Total",
-                  "Action",
-                ].map((column) => (
-                  <th
-                    key={column}
-                    scope="col"
-                    className={`whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface-muted ${
-                      column === "Action" ? "text-right" : ""
-                    }`}
-                  >
-                    {column}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {invoices.map((invoice) => (
-                <tr key={invoice.number} className="hover:bg-surface">
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-primary">
-                    {invoice.number}
-                  </td>
-                  <td className="px-gutter-lg py-gutter-md">
-                    <p className="whitespace-nowrap font-label text-label-md text-on-surface">
-                      {invoice.guestName}
-                    </p>
-                    <p className="whitespace-nowrap font-supporting text-supporting-sm text-on-surface-muted">
-                      {invoice.roomType} · {invoice.totalNights}
-                    </p>
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
-                    {invoice.netTaxableValue}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
-                    {invoice.gstOnFood === "₹0"
-                      ? `${invoice.cgst} CGST + ${invoice.sgst} SGST`
-                      : invoice.gstOnFood}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
-                    {invoice.grandTotal}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right">
-                    <div className="flex items-center justify-end gap-gutter-sm">
-                      <Link
-                        href="/dashboard/edit-invoice"
-                        className={`${secondaryButtonClass} h-9 px-gutter-md`}
-                        aria-label={`Edit ${invoice.number}`}
-                      >
-                        Edit
-                      </Link>
-                      <InvoiceFolioButton invoice={invoice} />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <InvoicesClient
+        invoices={invoices}
+        hotels={hotels.map((h) => ({ id: h.id, name: h.name }))}
+      />
     </PageFrame>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 
 export type PaymentReceiptData = {
   transactionId: string;
@@ -34,14 +35,16 @@ export function PaymentReceiptButton({ receipt }: { receipt: PaymentReceiptData 
 
   return (
     <>
-      <button
+      <Button
         type="button"
-        className="inline-flex h-9 w-24 shrink-0 items-center justify-center rounded-control border border-border bg-surface-card px-0 font-label text-label-md text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        variant="secondary"
+        size="sm"
+        className="h-9 w-24 px-0 font-label text-label-md"
         aria-label={`View receipt for ${receipt.transactionId}`}
         onClick={() => setIsOpen(true)}
       >
         Receipt
-      </button>
+      </Button>
       {isOpen ? (
         <div
           role="dialog"
@@ -63,14 +66,15 @@ export function PaymentReceiptButton({ receipt }: { receipt: PaymentReceiptData 
                   Sample receipt · {`RCT-${receipt.transactionId}`}
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-label="Close receipt"
                 onClick={() => setIsOpen(false)}
-                className="rounded-control px-gutter-sm py-gutter-xs font-body text-body-md text-on-surface-muted hover:bg-surface-muted"
               >
                 Close
-              </button>
+              </Button>
             </header>
 
             <div className="flex items-center justify-between gap-gutter-md border-b border-border py-gutter-lg">

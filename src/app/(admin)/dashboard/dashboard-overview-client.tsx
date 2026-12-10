@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import {
   calculateDashboardMetrics,
   dashboardDateKey,
@@ -9,12 +11,10 @@ import {
   type DashboardSnapshot,
 } from "@/lib/dashboard/dashboard-metrics";
 
-type DashboardTab = "overview" | "rooms" | "reservations" | "payments-ota" | "inspections";
+type DashboardTab = "overview" | "payments-ota" | "inspections";
 
 const DASHBOARD_TABS: Array<{ id: DashboardTab; label: string }> = [
   { id: "overview", label: "Overview" },
-  { id: "rooms", label: "Rooms & Availability" },
-  { id: "reservations", label: "Reservations" },
   { id: "payments-ota", label: "Payments & OTA" },
   { id: "inspections", label: "Inspections" },
 ];
@@ -69,7 +69,6 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
   const [hotelId, setHotelId] = useState("all");
   const [period, setPeriod] = useState<DashboardPeriod>("7d");
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
@@ -136,17 +135,15 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
   );
   const filteredReservations = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return metrics.recentReservations.filter((reservation) => {
-      const matchesQuery =
-        !query ||
-        `${reservation.bookingCode} ${reservation.guestName} ${reservation.hotelName} ${reservation.roomNumber}`
+    return metrics.recentReservations
+      .filter((reservation) => {
+        if (!query) return true;
+        return `${reservation.bookingCode} ${reservation.guestName} ${reservation.hotelName} ${reservation.roomNumber}`
           .toLowerCase()
           .includes(query);
-      return (
-        matchesQuery && (statusFilter === "all" || reservation.statusFilterKey === statusFilter)
-      );
-    });
-  }, [metrics.recentReservations, search, statusFilter]);
+      })
+      .slice(0, 5);
+  }, [metrics.recentReservations, search]);
   const sourceTotal = metrics.bookingSources.reduce((sum, source) => sum + source.count, 0);
   const circumference = 289;
   const sourceSegments = metrics.bookingSources.map((source, index) => {
@@ -191,12 +188,13 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
             <label className="sr-only" htmlFor="dashboard-hotel">
               Select hotel
             </label>
-            <select
+            <Select
               id="dashboard-hotel"
               aria-label="Select Hotel or Organisation"
               value={hotelId}
               onChange={(event) => setHotelId(event.target.value)}
-              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface"
+              className="h-10 cursor-pointer pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
             >
               <option value="all">All accessible hotels</option>
               {liveSnapshot.hotels.map((hotel) => (
@@ -204,48 +202,45 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
                   {hotel.name}
                 </option>
               ))}
-            </select>
+            </Select>
             <label className="sr-only" htmlFor="dashboard-period">
               Select date range
             </label>
-            <select
+            <Select
               id="dashboard-period"
               aria-label="Select Date Range"
               value={period}
               onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}
-              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface"
+              className="h-10 cursor-pointer pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
             >
               <option value="today">Today ({formatDate(todayLabel)})</option>
               <option value="7d">Last 7 Days</option>
               <option value="30d">Last 30 Days</option>
               <option value="month">This Month</option>
-            </select>
-            <button
+            </Select>
+            <Button
               type="button"
+              variant="secondary"
+              size="md"
               onClick={() => void handleManualRefresh()}
               disabled={isRefreshing}
-              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface hover:bg-surface-muted disabled:cursor-wait disabled:opacity-60"
+              className="cursor-pointer disabled:cursor-wait"
             >
               {isRefreshing ? "Refreshing..." : "Refresh"}
-            </button>
+            </Button>
           </div>
         </header>
 
-        <div
-          role="status"
-          aria-live="polite"
-          className={`rounded-control border px-gutter-lg py-gutter-md font-supporting text-supporting-sm ${
-            refreshError
-              ? "border-error/30 bg-error-container text-on-error-container"
-              : "border-info/20 bg-info-container text-on-info-container"
-          }`}
-        >
-          {refreshError
-            ? refreshError
-            : isRefreshing
-              ? "Refreshing live dashboard data..."
-              : `Live data · Updated ${formatTime(liveSnapshot.generatedAt)} · Refreshes every 30 seconds`}
-        </div>
+        {refreshError ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-control border border-error/30 bg-error-container px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-error-container"
+          >
+            {refreshError}
+          </div>
+        ) : null}
 
         <nav
           aria-label="Dashboard sections"
@@ -261,7 +256,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded-control px-4 py-2 text-sm font-medium transition-colors ${
+                className={`cursor-pointer rounded-control px-4 py-2 text-sm font-medium transition-colors ${
                   selected
                     ? "bg-primary text-on-primary"
                     : "border border-border bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
@@ -273,7 +268,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           })}
         </nav>
 
-        {(activeTab === "overview" || activeTab === "rooms") && (
+        {activeTab === "overview" && (
           <section
             aria-label="Key Performance Indicators"
             className="grid gap-gutter-lg sm:grid-cols-2 xl:grid-cols-3"
@@ -317,12 +312,12 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           </section>
         )}
 
-        {(activeTab === "overview" || activeTab === "rooms" || activeTab === "reservations") && (
+        {activeTab === "overview" && (
           <section
             aria-label="Occupancy and Booking Analytics"
             className="grid gap-gutter-lg xl:grid-cols-3"
           >
-            {(activeTab === "overview" || activeTab === "rooms") && (
+            {activeTab === "overview" && (
               <article className="rounded-card border border-border bg-surface-card p-gutter-xl xl:col-span-2">
             <div className="mb-gutter-lg flex flex-wrap items-start justify-between gap-gutter-md">
               <div>
@@ -376,7 +371,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
               </article>
             )}
 
-            {(activeTab === "overview" || activeTab === "reservations") && (
+            {activeTab === "overview" && (
               <article className="rounded-card border border-border bg-surface-card p-gutter-xl">
             <h2 className="font-section text-section-heading text-on-surface">Booking Sources</h2>
             <p className="font-supporting text-supporting-sm text-on-surface-muted">
@@ -445,7 +440,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           </section>
         )}
 
-        {(activeTab === "overview" || activeTab === "rooms") && (
+        {activeTab === "overview" && (
           <section
             aria-label="Room Availability Overview"
             className="rounded-card border border-border bg-surface-card p-gutter-xl"
@@ -528,7 +523,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           </section>
         )}
 
-        {(activeTab === "overview" || activeTab === "reservations") && (
+        {activeTab === "overview" && (
           <section
             aria-label="Recent Reservations"
             className="overflow-hidden rounded-card border border-border bg-surface-card"
@@ -551,19 +546,13 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
                 onChange={(event) => setSearch(event.target.value)}
                 className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md"
               />
-              <select
-                aria-label="Filter by booking status"
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md"
+              <Button
+                href="/dashboard/all-reservations"
+                variant="secondary"
+                size="md"
               >
-                <option value="all">All Statuses</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="checked-in">Checked In</option>
-                <option value="pending-payment">Pending Payment</option>
-                <option value="checked-out">Checked Out</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
+                View All
+              </Button>
             </div>
           </div>
           <div className="overflow-x-auto">

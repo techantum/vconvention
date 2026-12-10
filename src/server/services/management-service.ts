@@ -12,7 +12,11 @@ import {
   userHotelRoles,
 } from "@/lib/db/domain-schema";
 import { allPermissionDefinitions } from "@/lib/permissions/catalog";
-import { hasGlobalPermission, type AccessContext } from "@/lib/permissions/access";
+import {
+  hasGlobalPermission,
+  hotelIdsForPermission,
+  type AccessContext,
+} from "@/lib/permissions/access";
 import { createUserSlugMap } from "@/lib/users/user-slug";
 import { AppError } from "@/lib/utils/api";
 import {
@@ -73,16 +77,22 @@ async function resolvePermissionRows(tx: ManagementTransaction, keys: string[]) 
   return rows;
 }
 
+function hasManagementPermission(access: AccessContext, permission: string): boolean {
+  if (hasGlobalPermission(access, permission)) return true;
+  const scoped = hotelIdsForPermission(access, permission);
+  return Array.isArray(scoped) && scoped.length > 0;
+}
+
 export async function requireGlobalManagementPermission(userId: string, permission: string) {
   const access = await loadAccessContext(userId);
-  if (!access || !hasGlobalPermission(access, permission)) {
+  if (!access || !hasManagementPermission(access, permission)) {
     throw new AppError(403, "FORBIDDEN", "You do not have permission to manage users and access.");
   }
   return access;
 }
 
 function assertCanGrant(access: AccessContext, keys: string[]) {
-  const forbidden = keys.find((key) => !hasGlobalPermission(access, key));
+  const forbidden = keys.find((key) => !hasManagementPermission(access, key));
   if (forbidden) {
     throw new AppError(403, "FORBIDDEN", "You cannot grant permissions you do not have.");
   }
