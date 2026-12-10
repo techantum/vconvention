@@ -63,12 +63,14 @@ export function RoleForm({
   const isProtectedSuperAdmin = initialRole?.key === "super_admin";
   const [name, setName] = useState(initialRole?.name ?? "");
   const [description, setDescription] = useState(initialRole?.description ?? "");
-  const [selectedPermissions, setSelectedPermissions] = useState(
-    () =>
-      isProtectedSuperAdmin
-        ? new Set(permissions.map((permission) => permission.key))
-        : normalizeLegacyPermissionKeys(initialRole?.permissions ?? []),
-  );
+  const availablePermissionKeys = new Set(permissions.map((permission) => permission.key));
+  const [selectedPermissions, setSelectedPermissions] = useState(() => {
+    if (isProtectedSuperAdmin) {
+      return new Set(permissions.map((permission) => permission.key));
+    }
+    const normalized = normalizeLegacyPermissionKeys(initialRole?.permissions ?? []);
+    return new Set([...normalized].filter((key) => availablePermissionKeys.has(key)));
+  });
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(loadError);
   const [pending, setPending] = useState(false);
@@ -101,6 +103,9 @@ export function RoleForm({
     setPending(true);
 
     try {
+      const validPermissions = [...selectedPermissions].filter((key) =>
+        availablePermissionKeys.has(key),
+      );
       const response = await fetch(
         initialRole ? `/api/roles/${encodeURIComponent(initialRole.id)}` : "/api/roles",
         {
@@ -109,7 +114,7 @@ export function RoleForm({
           body: JSON.stringify({
             name: name.trim(),
             description: description.trim() || null,
-            permissions: [...selectedPermissions],
+            permissions: validPermissions,
           }),
         },
       );
@@ -124,8 +129,6 @@ export function RoleForm({
       setPending(false);
     }
   }
-
-  const availablePermissionKeys = new Set(permissions.map((permission) => permission.key));
 
   return (
     <main className="flex w-full flex-1 flex-col gap-6 p-6">
