@@ -81,7 +81,9 @@ function canViewGuests(access: AccessContext): boolean {
 function canManageGuests(access: AccessContext): boolean {
   const writePermissions = [
     "guest_management.create",
+    "guest_management.update",
     "guest_management.edit",
+    "all_reservations.update",
     "all_reservations.edit",
     "all_reservations.create",
     "walk_in_booking.create",

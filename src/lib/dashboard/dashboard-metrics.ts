@@ -146,8 +146,7 @@ export function calculateDashboardMetrics(
       reservations
         .filter(
           (reservation) =>
-            reservation.status !== "cancelled" &&
-            reservation.status !== "checked_out" &&
+            reservation.status === "checked_in" &&
             reservation.checkInDate <= date &&
             date < reservation.checkOutDate,
         )

@@ -6,6 +6,7 @@ import {
   hasPublicPermission,
   type PublicAccessContext,
 } from "@/lib/permissions/access";
+import { permissionKeyAliases } from "@/lib/permissions/catalog";
 
 type AccessSnapshot =
   | { status: "loading"; access: null }
@@ -60,7 +61,7 @@ function handleFocus() {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1 && typeof window !== "undefined") {
-    void refreshAccess();
+    void refreshAccess(true);
     window.addEventListener("focus", handleFocus);
   }
   return () => {
@@ -100,7 +101,18 @@ export function PermissionGate({
   if (snapshot.status !== "ready") return null;
 
   const permissions = typeof permission === "string" ? [permission] : permission;
-  if (!permissions.some((key) => hasPublicPermission(snapshot.access, key, hotelId))) {
+  const hasAccess = (key: string) => {
+    if (hotelId !== undefined) {
+      return hasPublicPermission(snapshot.access, key, hotelId);
+    }
+    if (snapshot.access.accountStatus !== "active") return false;
+    if (snapshot.access.isSuperAdmin) return true;
+    const aliases = permissionKeyAliases(key);
+    return snapshot.access.assignments.some((assignment) =>
+      aliases.some((alias) => assignment.permissions.includes(alias)),
+    );
+  };
+  if (!permissions.some(hasAccess)) {
     return null;
   }
   return <>{children}</>;

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import {
   calculateDashboardMetrics,
   dashboardDateKey,
@@ -135,11 +137,12 @@ export function LiveReportClient({
             <p className="mt-1 font-body text-body-md text-on-surface-muted">{meta.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-md">
-            <select
+            <Select
               aria-label="Filter by hotel"
               value={hotelId}
               onChange={(event) => setHotelId(event.target.value)}
-              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface"
+              className="h-10 cursor-pointer pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
             >
               <option value="all">All accessible hotels</option>
               {liveSnapshot.hotels.map((hotel) => (
@@ -147,32 +150,31 @@ export function LiveReportClient({
                   {hotel.name}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="Select report range"
               value={period}
               onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}
-              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface"
+              className="h-10 cursor-pointer pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
             >
               <option value="today">Today ({formatDate(todayLabel)})</option>
               <option value="7d">Last 7 Days</option>
               <option value="30d">Last 30 Days</option>
               <option value="month">This Month</option>
-            </select>
-            <button
+            </Select>
+            <Button
               type="button"
+              variant="secondary"
+              size="md"
               onClick={() => void refresh()}
               disabled={isRefreshing}
-              className="h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface hover:bg-surface-muted disabled:opacity-60"
+              className="cursor-pointer disabled:cursor-wait"
             >
               {isRefreshing ? "Refreshing..." : "Refresh"}
-            </button>
+            </Button>
           </div>
         </header>
-
-        <div className="rounded-control border border-info/20 bg-info-container px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-info-container">
-          Live data · Updated {formatTime(liveSnapshot.generatedAt)} · {formatDate(metrics.startDate)} – {formatDate(metrics.endDate)}
-        </div>
 
         {kind === "reservations" && (
           <>

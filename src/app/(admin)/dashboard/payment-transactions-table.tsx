@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { PaymentReceiptButton } from "./payment-receipt-button";
 
 const REFUND_STORAGE_KEY = "vconvention-payment-refunded-transactions";
@@ -9,6 +10,7 @@ const REFUND_STORAGE_CHANGE_EVENT = "vconvention-payment-refund-change";
 
 type PaymentTransaction = {
   id: string;
+  hotelId?: string;
   booking: string;
   guest: string;
   room: string;
@@ -17,6 +19,11 @@ type PaymentTransaction = {
   amount: string;
   status: string;
   reference: string;
+};
+
+type HotelOption = {
+  id: string;
+  name: string;
 };
 
 type RefundStorageSnapshot = {
@@ -117,17 +124,54 @@ function saveRefundedTransaction(transactionId: string) {
 
 export function PaymentTransactionsTable({
   transactions: initialTransactions,
+  hotels = [],
 }: {
   transactions: PaymentTransaction[];
+  hotels?: HotelOption[];
 }) {
   const refundStorage = useSyncExternalStore(
     subscribeToRefundStorage,
     getRefundStorageSnapshot,
     () => SERVER_REFUND_SNAPSHOT,
   );
+  const [search, setSearch] = useState("");
+  const [hotelFilter, setHotelFilter] = useState("all");
+  const [methodFilter, setMethodFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [refundTarget, setRefundTarget] = useState<PaymentTransaction | null>(null);
   const [refundNotice, setRefundNotice] = useState("");
   const [refundWriteError, setRefundWriteError] = useState("");
+
+  const filteredTransactions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return initialTransactions.filter((t) => {
+      if (hotelFilter !== "all" && t.hotelId !== hotelFilter) return false;
+      if (methodFilter !== "all") {
+        const m = t.method.toLowerCase();
+        if (methodFilter === "upi" && !m.includes("upi")) return false;
+        if (methodFilter === "edc" && !m.includes("edc") && !m.includes("card")) return false;
+        if (methodFilter === "cash" && !m.includes("cash")) return false;
+      }
+      const effectiveStatus = (
+        t.status === "Refunded" || refundStorage.refundedTransactionIds.includes(t.id)
+          ? "refunded"
+          : t.status
+      ).toLowerCase();
+      if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
+      if (q) {
+        const haystack = `${t.id} ${t.booking} ${t.guest} ${t.room} ${t.reference}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    hotelFilter,
+    initialTransactions,
+    methodFilter,
+    refundStorage.refundedTransactionIds,
+    search,
+    statusFilter,
+  ]);
 
   useEffect(() => {
     if (!refundTarget) {
@@ -167,6 +211,74 @@ export function PaymentTransactionsTable({
 
   return (
     <>
+      <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-lg lg:flex-row lg:items-center lg:justify-between">
+        <label className="relative block w-full lg:max-w-80">
+          <span className="sr-only">Search transactions</span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            className="pointer-events-none absolute left-gutter-md top-1/2 h-5 w-5 -translate-y-1/2 text-on-surface-muted"
+          >
+            <circle cx="10.8" cy="10.8" r="6.8" />
+            <path d="m16 16 4.2 4.2" />
+          </svg>
+          <input
+            className="h-12 w-full rounded-control border border-border bg-surface-card pl-11 pr-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            placeholder="Search Txn ID, booking, or guest"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <div className="flex flex-wrap gap-gutter-md">
+          <Select
+            aria-label="Filter by Organisation"
+            value={hotelFilter}
+            onChange={(e) => setHotelFilter(e.target.value)}
+            wrapperClassName="relative min-w-48"
+            className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
+            iconClassName="w-4 h-4 right-3"
+          >
+            <option value="all">All Organisations</option>
+            {hotels.map((hotel) => (
+              <option key={hotel.id} value={hotel.id}>
+                {hotel.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label="Payment mode"
+            value={methodFilter}
+            onChange={(e) => setMethodFilter(e.target.value)}
+            wrapperClassName="relative min-w-48"
+            className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
+            iconClassName="w-4 h-4 right-3"
+          >
+            <option value="all">All Payment Modes</option>
+            <option value="upi">UPI</option>
+            <option value="edc">Card/EDC</option>
+            <option value="cash">Cash</option>
+          </Select>
+          <Select
+            aria-label="Transaction status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            wrapperClassName="relative min-w-40"
+            className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
+            iconClassName="w-4 h-4 right-3"
+          >
+            <option value="all">All Statuses</option>
+            <option value="captured">Captured</option>
+            <option value="partial">Partial</option>
+            <option value="pending">Pending</option>
+            <option value="failed">Failed</option>
+            <option value="refunded">Refunded</option>
+          </Select>
+        </div>
+      </div>
       {refundStorage.error || refundWriteError ? (
         <p
           role="alert"
@@ -203,7 +315,14 @@ export function PaymentTransactionsTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {initialTransactions.map((initialTransaction) => {
+            {filteredTransactions.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
+                  No payment transactions found.
+                </td>
+              </tr>
+            ) : (
+              filteredTransactions.map((initialTransaction) => {
               const isRefunded =
                 initialTransaction.status === "Refunded" ||
                 refundStorage.refundedTransactionIds.includes(initialTransaction.id);
@@ -243,13 +362,15 @@ export function PaymentTransactionsTable({
                   </td>
                   <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-center">
                     <div className="flex items-center justify-center gap-gutter-sm">
-                      <Link
+                      <Button
                         href="/dashboard/record-payment?mode=edit"
-                        className="inline-flex h-9 w-24 shrink-0 items-center justify-center rounded-control border border-border bg-surface-card px-0 font-label text-label-md text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        variant="secondary"
+                        size="sm"
+                        className="h-9 w-24 px-0 font-label text-label-md"
                         aria-label={`Edit ${transaction.id}`}
                       >
                         Edit
-                      </Link>
+                      </Button>
                       <PaymentReceiptButton
                         receipt={{
                           transactionId: transaction.id,
@@ -263,12 +384,14 @@ export function PaymentTransactionsTable({
                           reference: transaction.reference,
                         }}
                       />
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="sm"
                         disabled={
                           isRefunded || !refundStorage.loaded || Boolean(refundStorage.error)
                         }
-                        className="inline-flex h-9 w-24 shrink-0 items-center justify-center rounded-control border border-border bg-surface-card px-0 font-label text-label-md text-error hover:bg-error-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="h-9 w-24 px-0 font-label text-label-md text-error hover:bg-error-container hover:text-error"
                         aria-label={`${isRefunded ? "Refunded" : "Refund"} ${transaction.id}`}
                         onClick={() => {
                           setRefundNotice("");
@@ -277,12 +400,12 @@ export function PaymentTransactionsTable({
                         }}
                       >
                         {isRefunded ? "Refunded" : "Refund"}
-                      </button>
+                      </Button>
                     </div>
                   </td>
                 </tr>
               );
-            })}
+            }))}
           </tbody>
         </table>
       </div>
@@ -322,20 +445,22 @@ export function PaymentTransactionsTable({
               </p>
             ) : null}
             <div className="mt-gutter-xl flex justify-end gap-gutter-md">
-              <button
+              <Button
                 type="button"
-                className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-gutter-lg font-label text-label-md text-on-surface hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                variant="secondary"
+                size="md"
                 onClick={() => setRefundTarget(null)}
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="inline-flex h-10 items-center justify-center rounded-control bg-error px-gutter-lg font-label text-label-md text-on-primary hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30"
+                variant="danger"
+                size="md"
                 onClick={confirmRefund}
               >
                 Confirm Refund
-              </button>
+              </Button>
             </div>
           </section>
         </div>
