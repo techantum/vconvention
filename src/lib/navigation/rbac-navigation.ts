@@ -24,6 +24,7 @@ const RESOURCE_ALIAS_PERMISSIONS: Record<string, readonly string[]> = {
   room_availability: ["room_availability.view", "room_blocks.view"],
   availability_sync: ["availability_sync.view", "ota_sync.view"],
   sync_monitor: ["sync_monitor.view", "ota_sync.view"],
+  gst_config: ["gst_config.view", "invoice_settings.view"],
 };
 
 const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
@@ -56,6 +57,7 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/reservation-payments": "/dashboard/all-reservations",
   "/dashboard/add-edit-reservation": "/dashboard/all-reservations",
   "/dashboard/add-edit-stay-extension": "/dashboard/stay-extensions",
+  "/dashboard/invoice-settings": "/dashboard/gst-config",
 };
 
 export function resolveActiveNavHref(pathname: string): string {

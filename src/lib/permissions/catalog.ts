@@ -32,7 +32,12 @@ export const FOUNDATION_RESOURCES = [
 
 export type FoundationResource = (typeof FOUNDATION_RESOURCES)[number];
 
-export const LEGACY_PERMISSION_RESOURCES = ["rooms", "room_blocks", "ota_sync"] as const;
+export const LEGACY_PERMISSION_RESOURCES = [
+  "rooms",
+  "room_blocks",
+  "ota_sync",
+  "invoice_settings",
+] as const;
 
 export const EXTENDED_ACTION_RESOURCES = [...FOUNDATION_RESOURCES] as const;
 

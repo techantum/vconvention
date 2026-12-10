@@ -41,9 +41,8 @@ import {
 } from "@/server/repositories/stay-extension-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { getEffectiveGstTaxPercentage } from "@/server/services/gst-settings-service";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
-
-const GST_RATE = 0.12;
 
 export type CheckedInStayOptionDto = {
   bookingKind: "walk_in" | "allocation";
@@ -253,9 +252,13 @@ function computeNightlyRate(
   return Math.max(0, Math.round(categoryBaseRate * 100) / 100);
 }
 
-function computeExtensionCharges(nightlyRate: number, extraNights: number) {
+function computeExtensionCharges(
+  nightlyRate: number,
+  extraNights: number,
+  gstPercentage: number,
+) {
   const tariff = Math.round(nightlyRate * extraNights * 100) / 100;
-  const gst = Math.round(tariff * GST_RATE * 100) / 100;
+  const gst = Math.round(tariff * (gstPercentage / 100) * 100) / 100;
   const total = Math.round((tariff + gst) * 100) / 100;
   return { tariff, gst, total };
 }
@@ -725,7 +728,8 @@ export async function previewExtensionAvailabilityAndCharges(
   }
 
   const extraNights = countExtraNights(baseCheckoutDate, params.requestedCheckoutDate);
-  const charges = computeExtensionCharges(stay.applicableNightlyRate, extraNights);
+  const gstPercentage = await getEffectiveGstTaxPercentage();
+  const charges = computeExtensionCharges(stay.applicableNightlyRate, extraNights, gstPercentage);
   const stayForAvailability = editingExt
     ? {
         ...stay,
@@ -1058,7 +1062,8 @@ export async function createStayExtensionRequest(userId: string, input: CreateSt
       baseNightlyRate = Number(planRow?.weekdayRate) || 0;
     }
 
-    const charges = computeExtensionCharges(baseNightlyRate, extraNights);
+    const gstPercentage = await getEffectiveGstTaxPercentage();
+    const charges = computeExtensionCharges(baseNightlyRate, extraNights, gstPercentage);
     const isTransfer = lockedAssignedRoom.id !== originalRoomId;
     const availabilityNote = isTransfer
       ? `Move to ${lockedAssignedRoom.room_number}`
@@ -1123,7 +1128,7 @@ export async function createStayExtensionRequest(userId: string, input: CreateSt
           description: `Stay extended to ${input.requestedCheckoutDate} (${extraNights} nights)`,
           quantity: Math.max(1, extraNights),
           unitRate: Math.round(baseNightlyRate),
-          gstRate: 12,
+          gstRate: Math.round(gstPercentage),
           amount: Math.round(charges.total),
           folioStatus: "Unpaid",
           createdBy: userId,
@@ -1438,7 +1443,8 @@ export async function decideOrUpdateStayExtension(
     }
 
     const extraNights = countExtraNights(currentCheckoutDate, nextReqDate);
-    const charges = computeExtensionCharges(nightlyRate, extraNights);
+    const gstPercentage = await getEffectiveGstTaxPercentage();
+    const charges = computeExtensionCharges(nightlyRate, extraNights, gstPercentage);
     const prevTariff = wasConfirmed ? Number(ext.additionalTariff) || 0 : 0;
     const prevGst = wasConfirmed ? Number(ext.additionalGst) || 0 : 0;
     const prevTotal = wasConfirmed ? Number(ext.additionalCharges) || 0 : 0;
@@ -1523,7 +1529,7 @@ export async function decideOrUpdateStayExtension(
             description: `Stay extended to ${nextReqDate} (${extraNights} nights)`,
             quantity: Math.max(1, extraNights),
             unitRate: Math.round(nightlyRate),
-            gstRate: 12,
+            gstRate: Math.round(gstPercentage),
             amount: Math.round(charges.total),
             folioStatus: "Unpaid",
             createdBy: userId,

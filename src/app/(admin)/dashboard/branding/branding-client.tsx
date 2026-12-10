@@ -234,10 +234,10 @@ const NAV_GROUPS = [
 const SETTINGS_GROUP = {
   label: "Settings",
   items: [
-    { label: "Hotel Settings", href: "/dashboard/hotel-settings" },
-    { label: "Payment Configuration", href: "/dashboard/payment-config" },
-    { label: "GST Configuration", href: "/dashboard/gst-config" },
-    { label: "Invoice Settings", href: "/dashboard/invoice-settings" },
+    // { label: "Hotel Settings", href: "/dashboard/hotel-settings" },
+    // { label: "Payment Configuration", href: "/dashboard/payment-config" },
+    { label: "GST & Invoice Settings", href: "/dashboard/gst-config" },
+    // { label: "Invoice Settings", href: "/dashboard/invoice-settings" },
     { label: "Dropdown Settings", href: "/dashboard/dropdown-settings" },
     { label: "Audit Logs", href: "/dashboard/audit-logs" },
   ],

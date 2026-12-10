@@ -8,11 +8,16 @@ import {
   listPersistedPayments,
 } from "@/server/services/payment-service";
 import { listReservationsWorkspace } from "@/server/services/reservation-service";
+import { getGstInvoiceSettings } from "@/server/services/gst-settings-service";
 import { Button } from "@/components/ui/button";
 import { CashCollectionsClient } from "./cash-collections-client";
 import { EdcPaymentsClient } from "./edc-payments-client";
 import { type InvoiceFolioData } from "./invoice-folio-button";
 import { InvoicesClient } from "./invoices-client";
+import { getGstInvoiceSettings } from "@/server/services/gst-settings-service";
+import { CashCollectionsClient } from "./cash-collections-client";
+import { GstInvoiceSettingsClient } from "./gst-config/gst-invoice-settings-client";
+import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
 import { RecordPaymentForm } from "./record-payment/record-payment-form";
 import { PaymentTransactionsTable } from "./payment-transactions-table";
 
@@ -1090,77 +1095,44 @@ function GenerateInvoicePage() {
   );
 }
 
-function InvoiceSettingsPage() {
+async function GstInvoiceSettingsPage() {
+  const settings = await getGstInvoiceSettings();
   return (
-    <FormCard
-      title="Invoice Settings"
-      description="Set invoice numbering and the default invoice footer."
+    <PageFrame
+      title="GST & Invoice Settings"
+      description="Configure the applicable GST tax percentage, invoice numbering, and default invoice settings."
+      showPreviewNotice={false}
     >
-      <FormSection title="Invoice numbering">
-        <FormField label="Invoice prefix" value="INV-VC-" />
-        <FormField label="Next sequence number" value="0892" />
-        <FormSelect
-          label="Reset sequence"
-          options={["Never", "Every financial year", "Every calendar year"]}
-        />
-      </FormSection>
-      <FormSection title="Invoice defaults">
-        <FormField label="Default footer" value="Thank you for staying at V Convention." />
-        <FormField label="Payment terms" value="Due on receipt" />
-      </FormSection>
-      <div className="flex justify-end">
-        <button type="button" className={buttonClass}>
-          Save settings
-        </button>
-      </div>
-    </FormCard>
-  );
-}
-
-function GstConfigPage() {
-  return (
-    <FormCard
-      title="GST Configuration"
-      description="Maintain property GST details and applicable tax slabs."
-    >
-      <FormSection title="Property tax details">
-        <FormField label="Property GSTIN" value="29AABCT1332L1ZW" />
-        <FormField label="Accommodation HSN code" value="996311" />
-      </FormSection>
-      <FormSection title="Tax slabs">
-        <FormField label="5% slab" value="5% (2.5% CGST + 2.5% SGST)" />
-        <FormField label="12% slab" value="12% (6% CGST + 6% SGST)" />
-        <FormField label="18% slab" value="18% (9% CGST + 9% SGST)" />
-        <FormField label="Inter-state supply" value="IGST applies where required" />
-      </FormSection>
-      <div className="flex justify-end">
-        <button type="button" className={buttonClass}>
-          Save GST configuration
-        </button>
-      </div>
-    </FormCard>
+      <GstInvoiceSettingsClient initialSettings={settings} />
+    </PageFrame>
   );
 }
 
 async function GstReportsPage() {
-  const reservations = await loadLivePaymentReservations();
+  const [reservations, gstSettings] = await Promise.all([
+    loadLivePaymentReservations(),
+    getGstInvoiceSettings(),
+  ]);
+  const gstPct = gstSettings.gstTaxPercentage;
+  const halfPct = Math.round((gstPct / 2) * 100) / 100;
   const active = reservations.filter((r) => r.status !== "cancelled" && r.totalPayable > 0);
   const totalPayable = active.reduce((acc, r) => acc + r.totalPayable, 0);
-  const estimatedTaxable = Math.round(totalPayable / 1.12);
+  const estimatedTaxable =
+    gstPct > 0 ? Math.round(totalPayable / (1 + gstPct / 100)) : Math.round(totalPayable);
   const estimatedTotalTax = totalPayable - estimatedTaxable;
   const halfTax = Math.round(estimatedTotalTax / 2);
 
   return (
     <PageFrame
       title="GST Reports"
-      description="Live taxable booking totals and estimated GST breakdown across active reservations."
+      description={`Live taxable booking totals and estimated GST breakdown (${gstPct}%) across active reservations.`}
       showPreviewNotice={false}
     >
       <StatCards
         items={[
           { label: "Taxable value", value: INR.format(estimatedTaxable), detail: `${active.length} active bookings` },
-          { label: "CGST", value: INR.format(halfTax), detail: "Estimated 6%" },
-          { label: "SGST", value: INR.format(estimatedTotalTax - halfTax), detail: "Estimated 6%" },
+          { label: "CGST", value: INR.format(halfTax), detail: `Estimated ${halfPct}%` },
+          { label: "SGST", value: INR.format(estimatedTotalTax - halfTax), detail: `Estimated ${halfPct}%` },
           { label: "Total payable", value: INR.format(totalPayable), detail: "Inclusive of tax" },
         ]}
       />
@@ -1229,9 +1201,18 @@ export function PaymentPageContent({
     case "generate-invoice":
       return <GenerateInvoicePage />;
     case "invoice-settings":
-      return <InvoiceSettingsPage />;
     case "gst-config":
-      return <GstConfigPage />;
+      return (
+        <Suspense
+          fallback={
+            <div className="p-gutter-xl text-sm text-on-surface-muted">
+              Loading GST &amp; invoice settings...
+            </div>
+          }
+        >
+          <GstInvoiceSettingsPage />
+        </Suspense>
+      );
     case "gst-reports":
       return (
         <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading GST reports...</div>}>
