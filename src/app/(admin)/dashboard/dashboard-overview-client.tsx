@@ -282,7 +282,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           <KpiCard
             title="Total Rooms"
             value={NUMBER.format(metrics.totalRooms)}
-            detail="Active inventory"
+            detail={`${NUMBER.format(metrics.roomStatuses.available)} available · ${NUMBER.format(metrics.roomStatuses.occupied)} occupied · ${NUMBER.format(metrics.roomStatuses.reserved)} reserved`}
             href="/dashboard/room-inventory"
           />
           <KpiCard
@@ -294,7 +294,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           <KpiCard
             title="Occupied Rooms"
             value={NUMBER.format(metrics.occupiedRooms)}
-            detail="Current room status"
+            detail={`${NUMBER.format(metrics.occupiedRooms)} occupied · ${NUMBER.format(metrics.roomStatuses.reserved)} reserved`}
             href="/dashboard/room-inventory"
           />
           <KpiCard
@@ -352,8 +352,8 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              {chartPoints.map((point) => (
-                <g key={point.date}>
+              {chartPoints.map((point, index) => (
+                <g key={`${point.date}-${index}`}>
                   <circle
                     cx={point.x}
                     cy={point.y}
@@ -487,33 +487,49 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           </div>
           <div className="mt-gutter-lg grid gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
             {metrics.categories.length ? (
-              metrics.categories.map((category) => (
-                <div
-                  key={category.name}
-                  className="rounded-control border border-border p-gutter-lg"
-                >
-                  <div className="flex justify-between gap-gutter-sm">
-                    <span className="font-label text-label-md text-on-surface">
-                      {category.name}
-                    </span>
-                    <span className="text-supporting-sm text-on-surface-muted">
-                      {category.total} total
-                    </span>
+              metrics.categories.map((category) => {
+                const otherCount = Math.max(
+                  0,
+                  category.total - category.available - category.occupied - category.reserved,
+                );
+                return (
+                  <div
+                    key={category.name}
+                    className="rounded-control border border-border p-gutter-lg"
+                  >
+                    <div className="flex justify-between gap-gutter-sm">
+                      <span className="font-label text-label-md text-on-surface">
+                        {category.name}
+                      </span>
+                      <span className="text-supporting-sm text-on-surface-muted">
+                        {category.total} total
+                      </span>
+                    </div>
+                    <div className="my-3 flex h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                      <div
+                        className="h-full bg-primary"
+                        style={{
+                          width: `${category.total ? (category.occupied / category.total) * 100 : 0}%`,
+                        }}
+                      />
+                      <div
+                        className="h-full bg-info"
+                        style={{
+                          width: `${category.total ? (category.reserved / category.total) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs">
+                      <span className="text-success">Available {category.available}</span>
+                      <span className="text-primary">Occupied {category.occupied}</span>
+                      <span className="text-info">Reserved {category.reserved}</span>
+                      {otherCount > 0 ? (
+                        <span className="text-on-surface-muted">Other {otherCount}</span>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="my-3 h-1.5 overflow-hidden rounded-full bg-surface-muted">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width: `${category.total ? (category.occupied / category.total) * 100 : 0}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="flex justify-between gap-2 text-xs">
-                    <span className="text-success">Available {category.available}</span>
-                    <span className="text-on-surface-muted">Occupied {category.occupied}</span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : (
               <p className="text-supporting-sm text-on-surface-muted">
                 No active room inventory is available.
