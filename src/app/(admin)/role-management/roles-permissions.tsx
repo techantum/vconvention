@@ -77,27 +77,29 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
             Review roles and manage their access.
           </p>
         </div>
-        <Link
-          href="/dashboard/add-edit-role-and-permissions?mode=create"
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-        >
-          <svg
-            aria-hidden="true"
-            className="size-4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            viewBox="0 0 24 24"
+        <PermissionGate permission="roles.create">
+          <Link
+            href="/dashboard/add-edit-role-and-permissions?mode=create"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 3 5.5 5.7v5.5c0 4.1 2.8 7.7 6.5 9.3 3.7-1.6 6.5-5.2 6.5-9.3V5.7L12 3Z"
-            />
-            <path strokeLinecap="round" d="M12 8v6m-3-3h6" />
-          </svg>
-          Create Role
-        </Link>
+            <svg
+              aria-hidden="true"
+              className="size-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 3 5.5 5.7v5.5c0 4.1 2.8 7.7 6.5 9.3 3.7-1.6 6.5-5.2 6.5-9.3V5.7L12 3Z"
+              />
+              <path strokeLinecap="round" d="M12 8v6m-3-3h6" />
+            </svg>
+            Create Role
+          </Link>
+        </PermissionGate>
       </div>
 
       {error ? (
@@ -135,12 +137,14 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                 >
                   Status
                 </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-right text-[13px] leading-[18px] font-medium text-on-surface-muted"
-                >
-                  Action
-                </th>
+                <PermissionGate permission="roles.update">
+                  <th
+                    scope="col"
+                    className="px-4 py-3 text-right text-[13px] leading-[18px] font-medium text-on-surface-muted"
+                  >
+                    Action
+                  </th>
+                </PermissionGate>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -202,18 +206,18 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                         </span>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {role.key === "super_admin" ? (
-                        <Link
-                          href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
-                          title={`View ${role.name}`}
-                          aria-label={`View ${role.name}`}
-                          className={`${buttonClassName} text-on-surface`}
-                        >
-                          View
-                        </Link>
-                      ) : (
-                        <PermissionGate permission="roles.update">
+                    <PermissionGate permission="roles.update">
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        {role.key === "super_admin" ? (
+                          <Link
+                            href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
+                            title={`View ${role.name}`}
+                            aria-label={`View ${role.name}`}
+                            className={`${buttonClassName} text-on-surface`}
+                          >
+                            View
+                          </Link>
+                        ) : (
                           <Link
                             href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
                             title={`Edit ${role.name}`}
@@ -222,9 +226,9 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                           >
                             Edit
                           </Link>
-                        </PermissionGate>
-                      )}
-                    </td>
+                        )}
+                      </td>
+                    </PermissionGate>
                   </tr>
                 ))
               ) : (

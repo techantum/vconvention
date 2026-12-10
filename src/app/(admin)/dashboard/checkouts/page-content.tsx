@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { todayIsoDate } from "@/lib/rooms/rules";
@@ -1059,27 +1060,37 @@ export function CheckoutsContent() {
               </button>
               {checkoutScheduleValidation.kind === "past" ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCheckoutTarget(null);
-                      router.push("/dashboard/stay-extensions");
-                    }}
-                    className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+                  <PermissionGate
+                    permission="stay_extensions.view"
+                    hotelId={checkoutTarget.hotelId}
                   >
-                    Extend Stay
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const id = checkoutTarget.id;
-                      setCheckoutTarget(null);
-                      router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
-                    }}
-                    className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCheckoutTarget(null);
+                        router.push("/dashboard/stay-extensions");
+                      }}
+                      className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+                    >
+                      Extend Stay
+                    </button>
+                  </PermissionGate>
+                  <PermissionGate
+                    permission={["all_reservations.update", "reservations_check_in.update"]}
+                    hotelId={checkoutTarget.hotelId}
                   >
-                    Update Booking Date
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = checkoutTarget.id;
+                        setCheckoutTarget(null);
+                        router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
+                      }}
+                      className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+                    >
+                      Update Booking Date
+                    </button>
+                  </PermissionGate>
                 </>
               ) : null}
               <button

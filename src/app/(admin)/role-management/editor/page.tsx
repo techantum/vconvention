@@ -15,8 +15,14 @@ export const instant = false;
 
 export default async function RoleEditorPage({ searchParams }: RoleEditorPageProps) {
   const session = await requirePageSession();
+  const query = await searchParams;
+  const requestedRoleId = Array.isArray(query.roleId) ? query.roleId[0] : query.roleId;
   try {
     await requireGlobalManagementPermission(session.user.id, "roles.view");
+    await requireGlobalManagementPermission(
+      session.user.id,
+      requestedRoleId ? "roles.update" : "roles.create",
+    );
   } catch (error) {
     if (error instanceof AppError && error.status === 403) {
       return (
@@ -29,9 +35,6 @@ export default async function RoleEditorPage({ searchParams }: RoleEditorPagePro
     }
     throw error;
   }
-
-  const query = await searchParams;
-  const requestedRoleId = Array.isArray(query.roleId) ? query.roleId[0] : query.roleId;
   const [roles, permissions, branding] = await Promise.all([
     listManagedRoles(),
     Promise.resolve(allPermissionDefinitions()),

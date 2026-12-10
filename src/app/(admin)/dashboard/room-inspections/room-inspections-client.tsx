@@ -240,7 +240,7 @@ export function RoomInspectionsClient({
           </p>
         </div>
         <PermissionGate
-          permission="room_operations_audits.create"
+          permission={["room_inspections.create", "room_operations_audits.create"]}
           hotelId={selectedHotelId === "all" ? null : selectedHotelId}
         >
           <Link
@@ -499,7 +499,7 @@ export function RoomInspectionsClient({
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <PermissionGate
-                          permission="room_operations_audits.update"
+                          permission={["room_inspections.update", "room_operations_audits.update"]}
                           hotelId={row.hotelId}
                         >
                           <Link

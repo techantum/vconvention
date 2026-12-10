@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
 
@@ -621,31 +622,33 @@ export function AvailabilityCalendarContent() {
             </span>
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard/walk-in-booking")}
-          data-component-id="button-with-icon"
-          data-component-type="button"
-          data-component-variant="with-icon"
-          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change cursor-pointer"
-        >
-          <svg
-            className="w-4 h-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <PermissionGate permission="walk_in_booking.view">
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/walk-in-booking")}
+            data-component-id="button-with-icon"
+            data-component-type="button"
+            data-component-variant="with-icon"
+            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change cursor-pointer"
           >
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-          <span data-design-text-token="label-md" className="font-label text-label-md">
-            {"Book Available Room"}
-          </span>
-        </button>
+            <svg
+              className="w-4 h-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span data-design-text-token="label-md" className="font-label text-label-md">
+              {"Book Available Room"}
+            </span>
+          </button>
+        </PermissionGate>
       </div>
 
       <section aria-label="Room Availability Matrix">
@@ -722,27 +725,45 @@ export function AvailabilityCalendarContent() {
                         return (
                           <td key={`${room.roomId}-${cell.date}`} className={tdClass}>
                             {cell.status === "available" ? (
-                              <button
-                                type="button"
-                                onClick={() => router.push("/dashboard/walk-in-booking")}
-                                title={`Room ${room.roomNumber} available on ${cell.date} — Click to book`}
-                                className={`${cellPillClass(cell.status)} hover:opacity-90 cursor-pointer`}
-                              >
-                                {cell.label}
-                              </button>
-                            ) : cell.bookingId ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  router.push(
-                                    `/dashboard/edit-reservation?id=${encodeURIComponent(cell.bookingId!)}`,
-                                  )
+                              <PermissionGate
+                                permission="walk_in_booking.view"
+                                fallback={
+                                  <span className={cellPillClass(cell.status)} title={cell.label}>
+                                    {cell.label}
+                                  </span>
                                 }
-                                title={`${cell.bookingCode ? `${cell.bookingCode} • ` : ""}${cell.label}`}
-                                className={`${cellPillClass(cell.status)} hover:opacity-90 cursor-pointer`}
                               >
-                                {cell.label}
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => router.push("/dashboard/walk-in-booking")}
+                                  title={`Room ${room.roomNumber} available on ${cell.date} — Click to book`}
+                                  className={`${cellPillClass(cell.status)} hover:opacity-90 cursor-pointer`}
+                                >
+                                  {cell.label}
+                                </button>
+                              </PermissionGate>
+                            ) : cell.bookingId ? (
+                              <PermissionGate
+                                permission={["all_reservations.update", "reservations_check_in.update"]}
+                                fallback={
+                                  <span className={cellPillClass(cell.status)} title={cell.label}>
+                                    {cell.label}
+                                  </span>
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    router.push(
+                                      `/dashboard/edit-reservation?id=${encodeURIComponent(cell.bookingId!)}`,
+                                    )
+                                  }
+                                  title={`${cell.bookingCode ? `${cell.bookingCode} • ` : ""}${cell.label}`}
+                                  className={`${cellPillClass(cell.status)} hover:opacity-90 cursor-pointer`}
+                                >
+                                  {cell.label}
+                                </button>
+                              </PermissionGate>
                             ) : (
                               <span className={cellPillClass(cell.status)} title={cell.label}>
                                 {cell.label}

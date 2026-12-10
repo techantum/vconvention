@@ -9,6 +9,7 @@ import {
 } from "@/server/services/payment-service";
 import { listReservationsWorkspace } from "@/server/services/reservation-service";
 import { getGstInvoiceSettings } from "@/server/services/gst-settings-service";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { CashCollectionsClient } from "./cash-collections-client";
 import { EdcPaymentsClient } from "./edc-payments-client";
@@ -398,12 +399,14 @@ async function PaymentTransactionsPage() {
       title="Payment Transactions"
       description="Unified payment ledger across UPI, Card/EDC, Cash, and OTA Virtual Cards for V Convention."
       action={
-        <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
-          <span aria-hidden="true" className="text-xl leading-none">
-            +
-          </span>
-          Record Payment
-        </Button>
+        <PermissionGate permission="payment_transactions.create">
+          <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
+            <span aria-hidden="true" className="text-xl leading-none">
+              +
+            </span>
+            Record Payment
+          </Button>
+        </PermissionGate>
       }
       showPreviewNotice={false}
     >
@@ -459,9 +462,11 @@ async function EdcPaymentsPage() {
       title="EDC Payments"
       description="Electronic card and UPI terminal transactions, RRN references, and live statuses."
       action={
-        <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
-          + Record EDC Payment
-        </Button>
+        <PermissionGate permission={["edc_payments.create", "payment_transactions.create"]}>
+          <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
+            + Record EDC Payment
+          </Button>
+        </PermissionGate>
       }
       showPreviewNotice={false}
     >
@@ -590,20 +595,22 @@ async function InvoicesPage() {
       title="Invoices"
       description="Review V Convention invoice and guest folio details. Current entries are sample previews."
       action={
-        <Button href="/dashboard/generate-invoice" variant="primary" size="lg" className="h-12">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            className="h-5 w-5"
-          >
-            <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z" />
-            <path d="M13 3v7h7M12 13v6m-3-3h6" />
-          </svg>
-          Generate Invoice
-        </Button>
+        <PermissionGate permission="invoices.create">
+          <Button href="/dashboard/generate-invoice" variant="primary" size="lg" className="h-12">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              className="h-5 w-5"
+            >
+              <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z" />
+              <path d="M13 3v7h7M12 13v6m-3-3h6" />
+            </svg>
+            Generate Invoice
+          </Button>
+        </PermissionGate>
       }
     >
       <InvoicesClient

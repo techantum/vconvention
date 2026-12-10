@@ -83,10 +83,12 @@ function getServerSnapshot() {
 export function PermissionGate({
   permission,
   hotelId,
+  fallback = null,
   children,
 }: {
   permission: string | readonly string[];
   hotelId?: string | null;
+  fallback?: ReactNode;
   children: ReactNode;
 }) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -98,7 +100,7 @@ export function PermissionGate({
     void refreshAccess(true);
   }, [pathname]);
 
-  if (snapshot.status !== "ready") return null;
+  if (snapshot.status !== "ready") return <>{fallback}</>;
 
   const permissions = typeof permission === "string" ? [permission] : permission;
   const hasAccess = (key: string) => {
@@ -113,7 +115,7 @@ export function PermissionGate({
     );
   };
   if (!permissions.some(hasAccess)) {
-    return null;
+    return <>{fallback}</>;
   }
   return <>{children}</>;
 }

@@ -405,33 +405,37 @@ export default function RoomPricingPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-gutter-md">
-              <button
-                type="button"
-                onClick={() => router.push(addHref)}
-                data-component-id="button-secondary"
-                data-component-type="button"
-                data-component-variant="secondary"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted cursor-pointer"
-              >
-                <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect width="18" height="18" x="3" y="4" rx="2" />
-                  <path d="M16 2v4" />
-                  <path d="M8 2v4" />
-                  <path d="M3 10h18" />
-                  <path d="M17 14h-6" />
-                  <path d="M13 18H7" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">Add Seasonal Rule</span>
-              </button>
-              <button
-                data-component-id="button-primary"
-                data-component-type="button"
-                data-component-variant="primary"
-                type="button"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover"
-              >
-                <span data-design-text-token="label-md" className="font-label text-label-md">Save &amp; Sync Rates</span>
-              </button>
+              <PermissionGate permission="room_pricing.create">
+                <button
+                  type="button"
+                  onClick={() => router.push(addHref)}
+                  data-component-id="button-secondary"
+                  data-component-type="button"
+                  data-component-variant="secondary"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted cursor-pointer"
+                >
+                  <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect width="18" height="18" x="3" y="4" rx="2" />
+                    <path d="M16 2v4" />
+                    <path d="M8 2v4" />
+                    <path d="M3 10h18" />
+                    <path d="M17 14h-6" />
+                    <path d="M13 18H7" />
+                  </svg>
+                  <span data-design-text-token="label-md" className="font-label text-label-md">Add Seasonal Rule</span>
+                </button>
+              </PermissionGate>
+              <PermissionGate permission="room_pricing.update">
+                <button
+                  data-component-id="button-primary"
+                  data-component-type="button"
+                  data-component-variant="primary"
+                  type="button"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover"
+                >
+                  <span data-design-text-token="label-md" className="font-label text-label-md">Save &amp; Sync Rates</span>
+                </button>
+              </PermissionGate>
             </div>
           </div>
 
