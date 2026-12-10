@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Select } from "@/components/ui/select";
 import type { MiscChargeRecord } from "../misc-charges/misc-charges-client";
 
@@ -161,7 +161,7 @@ export function AddEditMiscChargeClient({
         chargeCategory: CHARGE_CATEGORIES[0],
         quantity: 1,
         unitRate: 0,
-        gstRate: 18,
+        gstRate: 12,
         amount: 0,
         description: "",
         inspectionItemId: null,
@@ -169,8 +169,48 @@ export function AddEditMiscChargeClient({
     ];
   });
 
+  const [defaultGstRate, setDefaultGstRate] = useState(12);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/gst-settings", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { ok?: boolean; data?: { settings?: { gstTaxPercentage?: number } } } | null) => {
+        const pct = body?.data?.settings?.gstTaxPercentage;
+        if (!cancelled && typeof pct === "number" && Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+          const rounded = Math.round(pct);
+          setDefaultGstRate(rounded);
+          if (!editingCharge && !prefilledInspection) {
+            setLineItems((prev) =>
+              prev.map((item) =>
+                item.unitRate === 0 && item.amount === 0 && item.description === ""
+                  ? { ...item, gstRate: rounded }
+                  : item,
+              ),
+            );
+          }
+        }
+      })
+      .catch(() => {
+        // Keep fallback 12% GST rate if settings lookup fails
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editingCharge, prefilledInspection]);
+
+  const gstSlabOptions = useMemo(() => {
+    const values = new Set<number>(GST_SLABS.map((s) => s.value));
+    values.add(defaultGstRate);
+    for (const item of lineItems) {
+      if (Number.isFinite(item.gstRate)) values.add(item.gstRate);
+    }
+    return [...values]
+      .sort((a, b) => a - b)
+      .map((value) => ({ value, label: `${value}% GST` }));
+  }, [defaultGstRate, lineItems]);
 
   const selectedBookingRoom = useMemo(
     () => bookingRoomOptions.find((o) => o.key === selectedKey) ?? null,
@@ -202,7 +242,7 @@ export function AddEditMiscChargeClient({
         chargeCategory: CHARGE_CATEGORIES[0],
         quantity: 1,
         unitRate: 0,
-        gstRate: 18,
+        gstRate: defaultGstRate,
         amount: 0,
         description: "",
         inspectionItemId: null,
@@ -527,7 +567,7 @@ export function AddEditMiscChargeClient({
                     wrapperClassName="relative flex w-full items-center"
                     className="w-full"
                   >
-                    {GST_SLABS.map((slab) => (
+                    {gstSlabOptions.map((slab) => (
                       <option key={slab.value} value={String(slab.value)}>
                         {slab.label}
                       </option>
