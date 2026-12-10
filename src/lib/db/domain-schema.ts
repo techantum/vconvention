@@ -1028,6 +1028,11 @@ export const gstInvoiceSettings = pgTable("gst_invoice_settings", {
   nextSequenceNumber: text("next_sequence_number").notNull().default("0892"),
   resetSequence: text("reset_sequence").notNull().default("Never"),
   defaultFooter: text("default_footer").notNull().default("Thank you for staying at V Convention."),
+  termsAndConditions: text("terms_and_conditions")
+    .notNull()
+    .default(
+      "Check-out time is 11:00 AM. Late check-out is subject to availability and additional charges.\nAll disputes are subject to local jurisdiction.\nPlease retain this invoice for your records.",
+    ),
   paymentTerms: text("payment_terms").notNull().default("Due on receipt"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

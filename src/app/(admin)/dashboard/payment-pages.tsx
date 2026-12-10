@@ -488,9 +488,8 @@ async function CashCollectionsPage() {
 }
 
 async function InvoicesPage() {
-  const session = await requireSession(await headers());
-  const hotels = await listAuthorizedHotels(session.user.id, "active").catch(() => []);
-  const invoices: InvoiceFolioData[] = [
+  const gstSettings = await getGstInvoiceSettings();
+  const baseInvoices: InvoiceFolioData[] = [
     {
       number: "INV-VC-26-0891",
       invoiceDate: "02 Dec 2026",
@@ -576,6 +575,11 @@ async function InvoicesPage() {
       paymentStatus: "Settled",
     },
   ];
+  const invoices: InvoiceFolioData[] = baseInvoices.map((inv) => ({
+    ...inv,
+    termsAndConditions: gstSettings.termsAndConditions,
+    footerText: gstSettings.defaultFooter,
+  }));
 
   return (
     <PageFrame
@@ -1097,7 +1101,7 @@ async function GstInvoiceSettingsPage() {
   return (
     <PageFrame
       title="GST & Invoice Settings"
-      description="Configure the applicable GST tax percentage, invoice numbering, and default invoice settings."
+      description="Configure the applicable GST tax percentage and default invoice settings."
       showPreviewNotice={false}
     >
       <GstInvoiceSettingsClient initialSettings={settings} />

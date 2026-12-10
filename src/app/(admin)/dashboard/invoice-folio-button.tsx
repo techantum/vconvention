@@ -44,6 +44,8 @@ export type InvoiceFolioData = {
   transactionId: string;
   paymentReference: string;
   paymentStatus: string;
+  termsAndConditions?: string;
+  footerText?: string;
 };
 
 const hotelDetails = {
@@ -65,6 +67,80 @@ function printableText(value: string) {
   return value.replace(/₹/g, "INR ").replace(/[—–]/g, "-").replace(/[·•]/g, "|");
 }
 
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function stripTagsToLines(html: string): string[] {
+  return decodeHtmlEntities(
+    html
+      .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<[^>]+>/g, ""),
+  )
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+function parseRichTextLines(raw?: string): string[] {
+  if (!raw || !raw.trim()) return [];
+  return stripTagsToLines(raw);
+}
+
+function parseTermsRows(raw?: string): [string, string][] {
+  if (!raw || !raw.trim()) return [];
+
+  const rows: [string, string][] = [];
+  const listPattern = /<(ul|ol)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = listPattern.exec(raw)) !== null) {
+    const before = raw.slice(lastIndex, match.index);
+    for (const line of stripTagsToLines(before)) {
+      rows.push(["", line]);
+    }
+
+    const listType = match[1].toLowerCase();
+    const listBody = match[2];
+    const itemPattern = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+    let itemMatch: RegExpExecArray | null;
+    let orderIndex = 1;
+    let matchedItem = false;
+
+    while ((itemMatch = itemPattern.exec(listBody)) !== null) {
+      matchedItem = true;
+      const text = stripTagsToLines(itemMatch[1]).join(" ").trim();
+      if (!text) continue;
+      rows.push([listType === "ul" ? "•" : `${orderIndex}.`, text]);
+      orderIndex += 1;
+    }
+
+    if (!matchedItem) {
+      for (const line of stripTagsToLines(listBody)) {
+        rows.push([listType === "ul" ? "•" : `${orderIndex}.`, line]);
+        orderIndex += 1;
+      }
+    }
+
+    lastIndex = listPattern.lastIndex;
+  }
+
+  const after = raw.slice(lastIndex);
+  for (const line of stripTagsToLines(after)) {
+    rows.push(["", line]);
+  }
+
+  return rows;
+}
+
 function drawDetailsPanel(
   pdf: jsPDF,
   x: number,
@@ -73,10 +149,12 @@ function drawDetailsPanel(
   title: string,
   rows: [string, string][],
 ) {
-  const labelWidth = title === "Terms & Conditions" ? 5 : 27;
+  const isTermsPanel = title === "Terms & Conditions";
+  const labelWidth = isTermsPanel ? 7 : 27;
   const preparedRows = rows.map(([label, value]) => {
-    const lines = pdf.splitTextToSize(printableText(value || "-"), width - labelWidth - 8);
-    return { label, lines, height: Math.max(4.8, lines.length * 3.8) + 0.4 };
+    const valueIndent = isTermsPanel && label === "" ? 3 : labelWidth;
+    const lines = pdf.splitTextToSize(printableText(value || "-"), width - valueIndent - 5);
+    return { label, valueIndent, lines, height: Math.max(4.8, lines.length * 3.8) + 0.4 };
   });
   const panelHeight = 9 + preparedRows.reduce((total, row) => total + row.height, 0);
 
@@ -92,13 +170,19 @@ function drawDetailsPanel(
 
   let rowY = y + 12;
   for (const row of preparedRows) {
+    if (row.label === "•") {
+      pdf.setFillColor(34, 40, 49);
+      pdf.circle(x + 4, rowY - 1, 0.65, "F");
+    } else if (row.label) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(7);
+      pdf.setTextColor(99, 110, 123);
+      pdf.text(printableText(row.label), x + 3, rowY);
+    }
     pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(7);
-    pdf.setTextColor(99, 110, 123);
-    pdf.text(printableText(row.label), x + 3, rowY);
     pdf.setFontSize(7.5);
     pdf.setTextColor(34, 40, 49);
-    pdf.text(row.lines, x + labelWidth, rowY);
+    pdf.text(row.lines, x + row.valueIndent, rowY);
     rowY += row.height;
   }
 
@@ -307,17 +391,22 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
     ["Reference", invoice.paymentReference],
     ["Status", invoice.paymentStatus],
   ]);
+  const parsedTerms = parseTermsRows(invoice.termsAndConditions);
+  const termsRows: [string, string][] =
+    parsedTerms.length > 0
+      ? parsedTerms
+      : [
+          ["1.", "Amounts and guest details are sample preview data."],
+          ["2.", "This preview is not a tax invoice or proof of payment."],
+          ["3.", "Configure hotel address and contact details before issuing."],
+        ];
   const termsHeight = drawDetailsPanel(
     pdf,
     page.margin + infoWidth + infoGap,
     y,
     infoWidth,
     "Terms & Conditions",
-    [
-      ["1", "Amounts and guest details are sample preview data."],
-      ["2", "This preview is not a tax invoice or proof of payment."],
-      ["3", "Configure hotel address and contact details before issuing."],
-    ],
+    termsRows,
   );
   y += Math.max(paymentHeight, termsHeight) + 8;
 
@@ -335,6 +424,20 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
   pdf.setTextColor(70, 78, 88);
   pdf.text("Guest Signature", page.margin, y + 4);
   pdf.text("For V Convention - Authorized Signatory", rightSignatureX, y + 4);
+
+  const footerLines = parseRichTextLines(invoice.footerText);
+  if (footerLines.length > 0) {
+    const footerY = y + 11;
+    if (footerY < page.height - 6) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(99, 110, 123);
+      pdf.text(printableText(footerLines.join(" | ")), center, footerY, {
+        align: "center",
+        maxWidth: page.contentWidth,
+      });
+    }
+  }
 
   return pdf.output("blob");
 }
