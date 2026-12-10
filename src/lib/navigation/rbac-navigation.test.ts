@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canAccessDashboardPath,
   canViewNavResource,
   filterAllNavigationByAccess,
   getAllowedHrefSet,
@@ -112,5 +113,26 @@ describe("rbac-navigation", () => {
     );
     expect(resolveActiveNavHref("/dashboard/edit-invoice")).toBe("/dashboard/invoices");
     expect(resolveActiveNavHref("/dashboard/generate-invoice")).toBe("/dashboard/invoices");
+  });
+
+  it("blocks direct access to routes without view permission", () => {
+    const access = {
+      isSuperAdmin: false,
+      permissions: ["room_inventory.view", "room_inventory.create"],
+    };
+
+    expect(canAccessDashboardPath("/dashboard", access)).toBe(true);
+    expect(canAccessDashboardPath("/dashboard/room-inventory", access)).toBe(true);
+    expect(canAccessDashboardPath("/dashboard/add-room", access)).toBe(true);
+    expect(canAccessDashboardPath("/dashboard/add-edit-room", access)).toBe(true);
+    expect(canAccessDashboardPath("/dashboard/edit-room", access)).toBe(false);
+    expect(canAccessDashboardPath("/dashboard/branding", access)).toBe(false);
+    expect(canAccessDashboardPath("/dashboard/gst-reports", access)).toBe(false);
+    expect(canAccessDashboardPath("/dashboard/all-users", access)).toBe(false);
+    expect(canAccessDashboardPath("/dashboard/users/create", access)).toBe(false);
+    expect(canAccessDashboardPath("/dashboard/edit-guest/g1", access)).toBe(false);
+    expect(canAccessDashboardPath("/dashboard/branding", { isSuperAdmin: true, permissions: [] })).toBe(
+      true,
+    );
   });
 });

@@ -661,30 +661,32 @@ export function AllReservationsContent() {
               {"Export CSV"}
             </span>
           </Button>
-          <Button
-            variant="primary"
-            href="/dashboard/walk-in-booking"
-            data-component-id="button-with-icon"
-            data-component-type="button"
-            data-component-variant="with-icon"
-          >
-            <svg
-              className="w-4 h-4 group-hover:rotate-90"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          <PermissionGate permission="walk_in_booking.view">
+            <Button
+              variant="primary"
+              href="/dashboard/walk-in-booking"
+              data-component-id="button-with-icon"
+              data-component-type="button"
+              data-component-variant="with-icon"
             >
-              <path d="M5 12h14" />
-              <path d="M12 5v14" />
-            </svg>
-            <span data-design-text-token="label-md" className="font-label text-label-md">
-              {"New Walk-In"}
-            </span>
-          </Button>
+              <svg
+                className="w-4 h-4 group-hover:rotate-90"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+              <span data-design-text-token="label-md" className="font-label text-label-md">
+                {"New Walk-In"}
+              </span>
+            </Button>
+          </PermissionGate>
         </div>
       </div>
 

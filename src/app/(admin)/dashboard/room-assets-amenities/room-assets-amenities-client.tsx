@@ -159,26 +159,28 @@ export function RoomAssetsAmenitiesClient({
             Configure guest amenities and track physical room assets.
           </p>
         </div>
-        <Link
-          href={
-            (() => {
-              const base =
-                activeTab === "amenities"
-                  ? "/dashboard/room-assets-amenities/create-amenity"
-                  : "/dashboard/room-assets-amenities/create-asset";
-              return selectedHotelId !== "all"
-                ? `${base}?hotelId=${encodeURIComponent(selectedHotelId)}`
-                : base;
-            })()
-          }
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover"
-        >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-          <span>{activeTab === "amenities" ? "Add Amenity" : "Add Asset"}</span>
-        </Link>
+        <PermissionGate permission="room_assets_amenities.create">
+          <Link
+            href={
+              (() => {
+                const base =
+                  activeTab === "amenities"
+                    ? "/dashboard/room-assets-amenities/create-amenity"
+                    : "/dashboard/room-assets-amenities/create-asset";
+                return selectedHotelId !== "all"
+                  ? `${base}?hotelId=${encodeURIComponent(selectedHotelId)}`
+                  : base;
+              })()
+            }
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span>{activeTab === "amenities" ? "Add Amenity" : "Add Asset"}</span>
+          </Link>
+        </PermissionGate>
       </div>
 
       <section

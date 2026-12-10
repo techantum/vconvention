@@ -702,26 +702,28 @@ export function RoomInventoryClient({
                 ))}
               </Select>
 
-              <Button
-                variant="primary"
-                href={
-                  selectedHotel
-                    ? `/dashboard/add-room?${new URLSearchParams(
-                        selectedHotel.id
-                          ? { hotelId: selectedHotel.id, hotelCode: selectedHotel.code }
-                          : { hotelCode: selectedHotel.code },
-                      ).toString()}`
-                    : "/dashboard/add-room"
-                }
-              >
-                <svg className="w-4 h-4 group-hover:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M5 12h14" />
-                  <path d="M12 5v14" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">
-                  Add Room
-                </span>
-              </Button>
+              <PermissionGate permission={["room_inventory.create", "rooms.create"]}>
+                <Button
+                  variant="primary"
+                  href={
+                    selectedHotel
+                      ? `/dashboard/add-room?${new URLSearchParams(
+                          selectedHotel.id
+                            ? { hotelId: selectedHotel.id, hotelCode: selectedHotel.code }
+                            : { hotelCode: selectedHotel.code },
+                        ).toString()}`
+                      : "/dashboard/add-room"
+                  }
+                >
+                  <svg className="w-4 h-4 group-hover:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="M12 5v14" />
+                  </svg>
+                  <span data-design-text-token="label-md" className="font-label text-label-md">
+                    Add Room
+                  </span>
+                </Button>
+              </PermissionGate>
             </div>
           </div>
 

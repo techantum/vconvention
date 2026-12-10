@@ -8,7 +8,11 @@ function hasSessionCookie(request: NextRequest) {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const protectedPage = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
+  const protectedPage =
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/") ||
+    pathname === "/role-management" ||
+    pathname.startsWith("/role-management/");
   const protectedApi = pathname === "/api/me" || pathname === "/api/hotels" || pathname.startsWith("/api/hotels/");
 
   if ((protectedPage || protectedApi) && !hasSessionCookie(request)) {
@@ -25,5 +29,13 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard", "/dashboard/:path*", "/api/me", "/api/hotels", "/api/hotels/:path*"],
+  matcher: [
+    "/dashboard",
+    "/dashboard/:path*",
+    "/role-management",
+    "/role-management/:path*",
+    "/api/me",
+    "/api/hotels",
+    "/api/hotels/:path*",
+  ],
 };

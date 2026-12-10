@@ -596,25 +596,27 @@ export default function RoomCategoriesPage() {
                 Configure room types, occupancy limits, bedding, and base tariffs across all properties.
               </p>
             </div>
-            <Link
-              id="add-category-btn"
-              href={
-                activePropertyId
-                  ? `/dashboard/add-edit-room-category?mode=add&hotelId=${encodeURIComponent(activePropertyId)}`
-                  : "/dashboard/add-edit-room-category?mode=add"
-              }
-              prefetch={false}
-              data-component-id="button-with-icon"
-              data-component-type="button"
-              data-component-variant="with-icon"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
-            >
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
-              <span data-design-text-token="label-md" className="font-label text-label-md">Add Category</span>
-            </Link>
+            <PermissionGate permission="room_categories.create">
+              <Link
+                id="add-category-btn"
+                href={
+                  activePropertyId
+                    ? `/dashboard/add-edit-room-category?mode=add&hotelId=${encodeURIComponent(activePropertyId)}`
+                    : "/dashboard/add-edit-room-category?mode=add"
+                }
+                prefetch={false}
+                data-component-id="button-with-icon"
+                data-component-type="button"
+                data-component-variant="with-icon"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="M12 5v14" />
+                </svg>
+                <span data-design-text-token="label-md" className="font-label text-label-md">Add Category</span>
+              </Link>
+            </PermissionGate>
           </div>
 
           {/* Filters Bar */}

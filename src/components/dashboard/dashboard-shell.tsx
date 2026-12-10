@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
+import type { SidebarAccessProfile } from "@/lib/navigation/rbac-navigation";
 import { AdminHeader } from "@/components/dashboard/admin-header";
 import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 
@@ -12,12 +13,14 @@ export function DashboardShell({
   branding,
   activeHref,
   userInitials,
+  access,
   children,
 }: {
   branding: BrandingTheme;
   activeGroupId?: string;
   activeHref: string;
   userInitials: string;
+  access?: SidebarAccessProfile | null;
   children: React.ReactNode;
 }) {
   const isNestedInShell = useContext(DashboardShellContext);
@@ -30,6 +33,7 @@ export function DashboardShell({
       branding={branding}
       activeHref={activeHref}
       userInitials={userInitials}
+      access={access}
     >
       {children}
     </DashboardShellFrame>
@@ -40,11 +44,13 @@ function DashboardShellFrame({
   branding,
   activeHref,
   userInitials,
+  access,
   children,
 }: {
   branding: BrandingTheme;
   activeHref: string;
   userInitials: string;
+  access?: SidebarAccessProfile | null;
   children: React.ReactNode;
 }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -73,6 +79,7 @@ function DashboardShellFrame({
           logoUrl={branding.logoUrl}
           mobileOpen={mobileSidebarOpen}
           onMobileClose={() => setMobileSidebarOpen(false)}
+          access={access}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">

@@ -149,12 +149,14 @@ export function AllUsersClient() {
             Manage V Convention staff accounts, assigned roles, and login status.
           </p>
         </div>
-        <Link
-          href="/dashboard/users/create"
-          className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-        >
-          Create User
-        </Link>
+        <PermissionGate permission="users.create">
+          <Link
+            href="/dashboard/users/create"
+            className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          >
+            Create User
+          </Link>
+        </PermissionGate>
       </div>
 
       {notice ? (
@@ -287,6 +289,7 @@ export function AllUsersClient() {
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         <div className="inline-flex items-center gap-2">
+                          <PermissionGate permission="users.update">
                             <button
                               type="button"
                               role="switch"
@@ -322,6 +325,7 @@ export function AllUsersClient() {
                                 }`}
                               />
                             </button>
+                          </PermissionGate>
                           <span className="text-xs text-on-surface-muted">
                             {isSuperAdmin && isEnabled
                               ? "Protected"

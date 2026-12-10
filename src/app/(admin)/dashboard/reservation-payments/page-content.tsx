@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
@@ -287,12 +288,17 @@ export function ReservationPaymentsContent() {
 
           <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
             {reservation ? (
-              <Button
-                variant="secondary"
-                href={`/dashboard/edit-reservation?id=${encodeURIComponent(reservation.id)}`}
+              <PermissionGate
+                permission={["all_reservations.update", "reservations_check_in.update"]}
+                hotelId={reservation.hotelId}
               >
-                Edit Reservation
-              </Button>
+                <Button
+                  variant="secondary"
+                  href={`/dashboard/edit-reservation?id=${encodeURIComponent(reservation.id)}`}
+                >
+                  Edit Reservation
+                </Button>
+              </PermissionGate>
             ) : null}
             <Button variant="secondary" href="/dashboard/all-reservations">
               All Reservations

@@ -1,3 +1,4 @@
+import { permissionKeyAliases } from "@/lib/permissions/catalog";
 import {
   navigationGroups,
   settingsNavigationGroup,
@@ -52,6 +53,7 @@ const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
   "/dashboard/record-edit-payment": "/dashboard/payment-transactions",
   "/dashboard/record-payment": "/dashboard/payment-transactions",
   "/dashboard/schedule-edit-inspection": "/dashboard/room-inspections",
+  "/dashboard/room-inspection-form": "/dashboard/room-inspections",
   "/dashboard/add-reservation": "/dashboard/all-reservations",
   "/dashboard/edit-reservation": "/dashboard/all-reservations",
   "/dashboard/reservation-payments": "/dashboard/all-reservations",
@@ -79,6 +81,9 @@ export function resolveActiveNavHref(pathname: string): string {
   }
   if (normalized.startsWith("/dashboard/misc-charges/")) {
     return "/dashboard/misc-charges";
+  }
+  if (normalized.startsWith("/dashboard/room-assets-amenities/")) {
+    return "/dashboard/room-assets-amenities";
   }
   return normalized;
 }
@@ -153,4 +158,120 @@ export function getAllowedHrefSet(access: SidebarAccessProfile | null): Set<stri
     for (const item of settingsGroup.items) allowed.add(item.href);
   }
   return allowed;
+}
+
+export function canAccessDashboardPath(
+  pathname: string,
+  access: SidebarAccessProfile | null,
+): boolean {
+  if (!access) return false;
+  if (isSuperAdminAccess(access)) return true;
+  const resolved = resolveActiveNavHref(pathname);
+  if (resolved === "/dashboard") return true;
+  const allowed = getAllowedHrefSet(access);
+  if (allowed !== null && !allowed.has(resolved)) return false;
+
+  const actions = requiredActionsForPath(pathname);
+  if (!actions) return true;
+
+  const resource = findNavResourceForHref(resolved);
+  if (!resource) return false;
+  return actions.some((action) => hasResourceAction(resource, action, access));
+}
+
+const RESOURCE_ACTION_ALIAS_BASES: Record<string, readonly string[]> = {
+  room_inventory: ["room_inventory", "rooms"],
+  room_availability: ["room_availability", "room_blocks"],
+  availability_sync: ["availability_sync", "ota_sync"],
+  sync_monitor: ["sync_monitor", "ota_sync"],
+  gst_config: ["gst_config", "invoice_settings"],
+};
+
+export function findNavResourceForHref(href: string): string | null {
+  const resolved = resolveActiveNavHref(href);
+  for (const item of standaloneNavigationItems) {
+    if (item.href === resolved) return item.resource;
+  }
+  for (const group of navigationGroups) {
+    for (const item of group.items) {
+      if (item.href === resolved) return item.resource;
+    }
+  }
+  for (const item of settingsNavigationGroup.items) {
+    if (item.href === resolved) return item.resource;
+  }
+  return null;
+}
+
+export function hasResourceAction(
+  resource: string,
+  action: "view" | "create" | "update" | "delete",
+  access: SidebarAccessProfile | null,
+): boolean {
+  if (!access) return false;
+  if (isSuperAdminAccess(access)) return true;
+  const permissionSet = new Set(access.permissions);
+  const bases = RESOURCE_ACTION_ALIAS_BASES[resource] ?? [resource];
+  return bases.some((base) =>
+    permissionKeyAliases(`${base}.${action}`).some((key) => permissionSet.has(key)),
+  );
+}
+
+const CREATE_ONLY_PATHS = new Set<string>([
+  "/dashboard/add-room",
+  "/dashboard/add-guest",
+  "/dashboard/add-reservation",
+  "/dashboard/add-service-assignment",
+  "/dashboard/hotels-organisations/create",
+  "/dashboard/users/create",
+  "/dashboard/misc-charges/create",
+  "/dashboard/room-assets-amenities/create",
+  "/dashboard/room-assets-amenities/create-amenity",
+  "/dashboard/room-assets-amenities/create-asset",
+  "/dashboard/generate-invoice",
+  "/dashboard/record-payment",
+]);
+
+const UPDATE_ONLY_PATHS = new Set<string>([
+  "/dashboard/edit-room",
+  "/dashboard/edit-guest",
+  "/dashboard/edit-reservation",
+  "/dashboard/edit-service-assignment",
+  "/dashboard/edit-invoice",
+  "/dashboard/misc-charges/edit",
+]);
+
+const CREATE_OR_UPDATE_PATHS = new Set<string>([
+  "/dashboard/add-edit-room",
+  "/dashboard/add-edit-room-category",
+  "/dashboard/add-edit-guest",
+  "/dashboard/add-edit-reservation",
+  "/dashboard/add-edit-service-assignment",
+  "/dashboard/add-edit-user",
+  "/dashboard/add-edit-rate-plan",
+  "/dashboard/add-edit-miscellaneous-charge",
+  "/dashboard/add-edit-stay-extension",
+  "/dashboard/generate-edit-invoice",
+  "/dashboard/record-edit-payment",
+  "/dashboard/schedule-edit-inspection",
+  "/dashboard/room-inspection-form",
+]);
+
+export function requiredActionsForPath(pathname: string): ("create" | "update")[] | null {
+  const normalized = pathname.replace(/\/+$/, "") || "/dashboard";
+  if (CREATE_ONLY_PATHS.has(normalized)) return ["create"];
+  if (UPDATE_ONLY_PATHS.has(normalized)) return ["update"];
+  if (CREATE_OR_UPDATE_PATHS.has(normalized)) return ["create", "update"];
+  if (
+    normalized.startsWith("/dashboard/edit-guest/") ||
+    normalized.startsWith("/dashboard/hotels-organisations/edit/") ||
+    normalized.startsWith("/dashboard/misc-charges/edit/") ||
+    normalized.startsWith("/dashboard/room-assets-amenities/edit/") ||
+    normalized.startsWith("/dashboard/room-assets-amenities/edit-amenity/") ||
+    normalized.startsWith("/dashboard/room-assets-amenities/edit-asset/") ||
+    (normalized.startsWith("/dashboard/users/") && normalized.endsWith("/edit"))
+  ) {
+    return ["update"];
+  }
+  return null;
 }
