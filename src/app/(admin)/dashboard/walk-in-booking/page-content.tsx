@@ -936,11 +936,11 @@ export function WalkInBookingContent() {
     if (!trimmedPhone) {
       addErr("guestPhone", "Mobile number is required.", phoneRef.current);
     } else if (!/^\d{10}$/.test(trimmedPhone)) {
-      addErr("guestPhone", "Mobile number must be exactly 10 digits.", phoneRef.current);
+      addErr("guestPhone", "Enter a valid mobile number", phoneRef.current);
     } else if (!isValidGuestPhone(trimmedPhone)) {
       addErr(
         "guestPhone",
-        "Mobile number must start with 6, 7, 8, or 9.",
+        "Enter a valid mobile number",
         phoneRef.current,
       );
     }
@@ -949,7 +949,7 @@ export function WalkInBookingContent() {
     if (trimmedEmail && !isValidGuestEmail(trimmedEmail)) {
       addErr(
         "guestEmail",
-        "Enter a valid email address (e.g., guest@domain.com).",
+        "Enter a valid email",
         emailRef.current,
       );
     }
@@ -1596,12 +1596,12 @@ export function WalkInBookingContent() {
                     if (digits && !/^[6-9]/.test(digits)) {
                       setFieldErrors((prev) => ({
                         ...prev,
-                        guestPhone: "Mobile number must start with 6, 7, 8, or 9.",
+                        guestPhone: "Enter a valid mobile number",
                       }));
                     } else if (digits && digits.length !== 10) {
                       setFieldErrors((prev) => ({
                         ...prev,
-                        guestPhone: "Mobile number must be exactly 10 digits.",
+                        guestPhone: "Enter a valid mobile number",
                       }));
                     } else {
                       clearFieldError("guestPhone");
@@ -1636,7 +1636,7 @@ export function WalkInBookingContent() {
                     if (trimmed && !isValidGuestEmail(trimmed)) {
                       setFieldErrors((prev) => ({
                         ...prev,
-                        guestEmail: "Enter a valid email address (e.g., guest@domain.com).",
+                        guestEmail: "Enter a valid email",
                       }));
                     } else {
                       clearFieldError("guestEmail");

@@ -24,7 +24,10 @@ export async function findGuestConflict(
   excludeId?: string,
   executor: DbOrTx = db,
 ) {
-  const conditions = [or(eq(guests.phone, phone), eq(guests.email, email))];
+  const matchCondition = email.trim()
+    ? or(eq(guests.phone, phone), eq(guests.email, email))
+    : eq(guests.phone, phone);
+  const conditions = [matchCondition];
   if (excludeId) {
     conditions.push(ne(guests.id, excludeId));
   }
@@ -45,6 +48,11 @@ export async function insertGuest(values: GuestInsert, executor: DbOrTx = db) {
   return created;
 }
 
+export async function insertGuests(values: GuestInsert[], executor: DbOrTx = db) {
+  if (values.length === 0) return [];
+  return executor.insert(guests).values(values).returning();
+}
+
 export async function updateGuestById(
   guestId: string,
   values: Partial<GuestInsert>,
@@ -61,8 +69,11 @@ export async function updateGuestById(
 export async function listGuestBookingActivity(executor: DbOrTx = db) {
   return executor
     .select({
+      hotelId: walkInBookings.hotelId,
+      guestName: walkInBookings.guestName,
       guestPhone: walkInBookings.guestPhone,
       guestEmail: walkInBookings.guestEmail,
+      idProofType: walkInBookings.idProofType,
       bookingStatus: walkInBookings.bookingStatus,
       checkInDate: walkInBookings.checkInDate,
       checkOutDate: walkInBookings.checkOutDate,

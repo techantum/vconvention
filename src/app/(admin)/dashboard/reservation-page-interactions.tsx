@@ -98,7 +98,7 @@ export function ReservationPageInteractions({ children }: ReservationPageInterac
       const badge = row?.querySelector<HTMLSpanElement>("span.rounded-full");
 
       if (label === "Add Guest") {
-        router.push("/dashboard/add-edit-guest");
+        router.push("/dashboard/add-guest");
         return;
       }
 

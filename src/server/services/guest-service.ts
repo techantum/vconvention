@@ -19,10 +19,12 @@ import {
   findGuestById,
   findGuestConflict,
   insertGuest,
+  insertGuests,
   listAllGuests,
   listGuestBookingActivity,
   updateGuestById,
 } from "@/server/repositories/guest-repository";
+import { listHotels } from "@/server/repositories/hotel-repository";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 
@@ -30,6 +32,7 @@ export type GuestStayStatus = "checked-in" | "upcoming" | "past" | "none";
 
 export type GuestDto = {
   id: string;
+  hotelId: string | null;
   guestCode: string;
   fullName: string;
   phone: string;
@@ -128,6 +131,7 @@ function toGuestDto(
   activityMap: Map<
     string,
     {
+      hotelId: string | null;
       staysCount: number;
       stayStatus: GuestStayStatus;
       preferredCategory: string | null;
@@ -138,6 +142,7 @@ function toGuestDto(
   const emailKey = `e:${row.email.trim().toLowerCase()}`;
   const stats = activityMap.get(phoneKey) ??
     activityMap.get(emailKey) ?? {
+      hotelId: null,
       staysCount: 0,
       stayStatus: "none" as GuestStayStatus,
       preferredCategory: null,
@@ -149,6 +154,7 @@ function toGuestDto(
 
   return {
     id: row.id,
+    hotelId: row.hotelId ?? stats.hotelId ?? null,
     guestCode: row.guestCode,
     fullName: row.fullName,
     phone: row.phone,
@@ -176,6 +182,7 @@ function buildGuestActivityMap(
   const map = new Map<
     string,
     {
+      hotelId: string | null;
       staysCount: number;
       stayStatus: GuestStayStatus;
       preferredCategory: string | null;
@@ -203,11 +210,15 @@ function buildGuestActivityMap(
 
     for (const key of keys) {
       const existing = map.get(key) ?? {
+        hotelId: null as string | null,
         staysCount: 0,
         stayStatus: "none" as GuestStayStatus,
         preferredCategory: null as string | null,
       };
       existing.staysCount += 1;
+      if (!existing.hotelId && booking.hotelId) {
+        existing.hotelId = booking.hotelId;
+      }
       if (!existing.preferredCategory && booking.categoryName) {
         existing.preferredCategory = booking.categoryName;
       }
@@ -227,10 +238,72 @@ export async function listGuestsDirectory(userId: string, query: ListGuestsQuery
     throw new AppError(403, "FORBIDDEN", "You do not have permission to view guest profiles.");
   }
 
-  const [guestRows, bookings] = await Promise.all([
+  const [existingGuestRows, bookings, allHotels] = await Promise.all([
     listAllGuests(),
     listGuestBookingActivity(),
+    listHotels({ status: "active" }),
   ]);
+
+  const seenPhones = new Set(
+    existingGuestRows
+      .map((g) => normalizeIndianPhone(g.phone))
+      .filter((p) => p.length > 0),
+  );
+  const usedCodes = new Set(existingGuestRows.map((g) => g.guestCode));
+
+  const nextUniqueGuestCode = () => {
+    let code = generateGuestCode();
+    while (usedCodes.has(code)) {
+      code = generateGuestCode();
+    }
+    usedCodes.add(code);
+    return code;
+  };
+
+  const missingGuestInserts: Parameters<typeof insertGuests>[0] = [];
+  for (const booking of bookings) {
+    const normPhone = normalizeIndianPhone(booking.guestPhone);
+    if (!normPhone || seenPhones.has(normPhone)) continue;
+    seenPhones.add(normPhone);
+    missingGuestInserts.push({
+      hotelId: booking.hotelId,
+      guestCode: nextUniqueGuestCode(),
+      fullName: booking.guestName,
+      phone: booking.guestPhone,
+      email: booking.guestEmail ?? "",
+      segment: "regular",
+      idProofType: booking.idProofType || "aadhaar",
+      kycVerified: false,
+      preferredCategory: booking.categoryName,
+      status: "active",
+      createdBy: userId,
+    });
+  }
+
+  let backfilledRows: typeof existingGuestRows = [];
+  if (missingGuestInserts.length > 0) {
+    try {
+      backfilledRows = await insertGuests(missingGuestInserts);
+    } catch {
+      for (const item of missingGuestInserts) {
+        try {
+          const inserted = await insertGuest(item);
+          if (inserted) backfilledRows.push(inserted);
+        } catch {
+          try {
+            const fallbackInserted = await insertGuest({
+              ...item,
+              idProofType: "aadhaar",
+            });
+            if (fallbackInserted) backfilledRows.push(fallbackInserted);
+          } catch {
+            // Skip row if database constraint prevents persisting
+          }
+        }
+      }
+    }
+  }
+  const guestRows = [...backfilledRows, ...existingGuestRows];
 
   const activityMap = buildGuestActivityMap(bookings);
   const allDtos = guestRows.map((row) => toGuestDto(row, activityMap));
@@ -255,7 +328,11 @@ export async function listGuestsDirectory(userId: string, query: ListGuestsQuery
     return true;
   });
 
-  return { guests: filtered };
+  const hotels = allHotels
+    .filter((h) => h.status === "active")
+    .map((h) => ({ id: h.id, name: h.name }));
+
+  return { guests: filtered, hotels };
 }
 
 export async function getGuestDetailForEdit(userId: string, guestId: string) {
