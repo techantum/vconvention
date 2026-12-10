@@ -1,18 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import type { GstInvoiceSettingsData } from "@/server/services/gst-settings-service";
-
-const RESET_OPTIONS = [
-  "Never",
-  "Every financial year",
-  "Every calendar year",
-] as const;
 
 const controlClass =
   "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
-const buttonClass =
-  "inline-flex h-10 items-center justify-center rounded-control bg-primary px-gutter-lg font-label text-label-md text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60 cursor-pointer";
 
 export function GstInvoiceSettingsClient({
   initialSettings,
@@ -22,13 +16,8 @@ export function GstInvoiceSettingsClient({
   const [gstTaxPercentage, setGstTaxPercentage] = useState(
     String(initialSettings.gstTaxPercentage),
   );
-  const [invoicePrefix, setInvoicePrefix] = useState(initialSettings.invoicePrefix);
-  const [nextSequenceNumber, setNextSequenceNumber] = useState(initialSettings.nextSequenceNumber);
-  const [resetSequence, setResetSequence] = useState<GstInvoiceSettingsData["resetSequence"]>(
-    initialSettings.resetSequence,
-  );
   const [defaultFooter, setDefaultFooter] = useState(initialSettings.defaultFooter);
-  const [paymentTerms, setPaymentTerms] = useState(initialSettings.paymentTerms);
+  const [termsAndConditions, setTermsAndConditions] = useState(initialSettings.termsAndConditions);
 
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -57,11 +46,8 @@ export function GstInvoiceSettingsClient({
         credentials: "same-origin",
         body: JSON.stringify({
           gstTaxPercentage: parsedPct,
-          invoicePrefix,
-          nextSequenceNumber,
-          resetSequence,
           defaultFooter,
-          paymentTerms,
+          termsAndConditions,
         }),
       });
       const body = (await response.json()) as {
@@ -80,11 +66,8 @@ export function GstInvoiceSettingsClient({
 
       const saved = body.data.settings;
       setGstTaxPercentage(String(saved.gstTaxPercentage));
-      setInvoicePrefix(saved.invoicePrefix);
-      setNextSequenceNumber(saved.nextSequenceNumber);
-      setResetSequence(saved.resetSequence);
       setDefaultFooter(saved.defaultFooter);
-      setPaymentTerms(saved.paymentTerms);
+      setTermsAndConditions(saved.termsAndConditions);
       setStatus({
         type: "success",
         message: `Saved. ${saved.gstTaxPercentage}% GST will now be applied.`,
@@ -104,6 +87,17 @@ export function GstInvoiceSettingsClient({
       onSubmit={handleSubmit}
       className="flex flex-col gap-gutter-xl rounded-card border border-border bg-surface-card p-gutter-xl"
     >
+      <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-wrap items-center justify-between gap-gutter-md rounded-t-card border-b border-border bg-surface-card/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
+        <span className="font-supporting text-supporting-sm text-on-surface-muted">
+          {validPct
+            ? `Active GST rate: ${parsedPct}% (${halfPct}% CGST + ${halfPct}% SGST)`
+            : "Enter a valid GST percentage between 0 and 100"}
+        </span>
+        <Button type="submit" variant="primary" size="md" disabled={saving}>
+          {saving ? "Saving..." : "Save GST & invoice settings"}
+        </Button>
+      </div>
+
       {status ? (
         <div
           role="status"
@@ -145,79 +139,28 @@ export function GstInvoiceSettingsClient({
 
       <section className="flex flex-col gap-gutter-md">
         <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">
-          Invoice numbering
-        </h2>
-        <div className="grid gap-gutter-md md:grid-cols-2">
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Invoice prefix
-            <input
-              type="text"
-              value={invoicePrefix}
-              onChange={(e) => setInvoicePrefix(e.target.value)}
-              className={controlClass}
-              required
-            />
-          </label>
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Next sequence number
-            <input
-              type="text"
-              value={nextSequenceNumber}
-              onChange={(e) => setNextSequenceNumber(e.target.value)}
-              className={controlClass}
-              required
-            />
-          </label>
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Reset sequence
-            <select
-              value={resetSequence}
-              onChange={(e) =>
-                setResetSequence(e.target.value as GstInvoiceSettingsData["resetSequence"])
-              }
-              className={controlClass}
-            >
-              {RESET_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-gutter-md">
-        <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">
           Invoice defaults
         </h2>
         <div className="grid gap-gutter-md md:grid-cols-2">
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Default footer
-            <input
-              type="text"
+          <div className="md:col-span-2">
+            <RichTextEditor
+              label="Default footer"
               value={defaultFooter}
-              onChange={(e) => setDefaultFooter(e.target.value)}
-              className={controlClass}
+              onChange={setDefaultFooter}
+              placeholder="Enter default invoice footer text"
             />
-          </label>
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Payment terms
-            <input
-              type="text"
-              value={paymentTerms}
-              onChange={(e) => setPaymentTerms(e.target.value)}
-              className={controlClass}
+          </div>
+          <div className="md:col-span-2">
+            <RichTextEditor
+              label="Terms & Conditions"
+              value={termsAndConditions}
+              onChange={setTermsAndConditions}
+              placeholder="Enter invoice terms and conditions"
+              hint="These terms and conditions are automatically fetched into generated invoices."
             />
-          </label>
+          </div>
         </div>
       </section>
-
-      <div className="flex justify-end">
-        <button type="submit" disabled={saving} className={buttonClass}>
-          {saving ? "Saving..." : "Save GST & invoice settings"}
-        </button>
-      </div>
     </form>
   );
 }

@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS "gst_invoice_settings" (
   "next_sequence_number" text DEFAULT '0892' NOT NULL,
   "reset_sequence" text DEFAULT 'Never' NOT NULL,
   "default_footer" text DEFAULT 'Thank you for staying at V Convention.' NOT NULL,
+  "terms_and_conditions" text DEFAULT 'Check-out time is 11:00 AM. Late check-out is subject to availability and additional charges.
+All disputes are subject to local jurisdiction.
+Please retain this invoice for your records.' NOT NULL,
   "payment_terms" text DEFAULT 'Due on receipt' NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL
