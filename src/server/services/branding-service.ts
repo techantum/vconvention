@@ -1,5 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { hasGlobalPermission } from "@/lib/permissions/access";
 import { DEFAULT_BRANDING_THEME, type BrandingTheme } from "@/lib/branding/theme";
 import { AppError } from "@/lib/utils/api";
@@ -13,28 +11,19 @@ import {
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 
-const LOGO_DIR = path.join(process.cwd(), "public", "uploads", "branding");
-type BrandingRow = Awaited<ReturnType<typeof ensureBrandingSettings>>;
-let cachedBranding: BrandingRow | null = null;
-
-function setBrandingCache(value: BrandingRow) {
-  cachedBranding = value;
-  return value;
-}
-
 const ALLOWED_LOGO_TYPES = new Map([
-  ["image/png", "png"],
-  ["image/jpeg", "jpg"],
-  ["image/webp", "webp"],
-  ["image/svg+xml", "svg"],
+  ["image/png", "image/png"],
+  ["image/jpeg", "image/jpeg"],
+  ["image/webp", "image/webp"],
+  ["image/svg+xml", "image/svg+xml"],
 ]);
 const ALLOWED_FAVICON_TYPES = new Map([
-  ["image/x-icon", "ico"],
-  ["image/vnd.microsoft.icon", "ico"],
-  ["image/png", "png"],
-  ["image/svg+xml", "svg"],
-  ["image/webp", "webp"],
-  ["image/jpeg", "jpg"],
+  ["image/x-icon", "image/x-icon"],
+  ["image/vnd.microsoft.icon", "image/x-icon"],
+  ["image/png", "image/png"],
+  ["image/svg+xml", "image/svg+xml"],
+  ["image/webp", "image/webp"],
+  ["image/jpeg", "image/jpeg"],
 ]);
 
 export async function getBrandingSettings() {
@@ -85,7 +74,6 @@ export async function saveBrandingSettings(userId: string, input: BrandingUpdate
 
   if (!updated)
     throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save branding settings.");
-  setBrandingCache(updated);
 
   await writeAuditLog({
     userId,
@@ -102,31 +90,25 @@ export async function saveBrandingLogo(userId: string, file: File) {
   await requireBrandingPermission(userId, "branding.update");
   await ensureBrandingSettings();
 
-  const extension = ALLOWED_LOGO_TYPES.get(file.type);
-  if (!extension) {
+  const mimeType = ALLOWED_LOGO_TYPES.get(file.type);
+  if (!mimeType) {
     throw new AppError(400, "INVALID_LOGO_TYPE", "Logo must be PNG, JPG, WEBP, or SVG.");
   }
   if (file.size > 2 * 1024 * 1024) {
     throw new AppError(400, "LOGO_TOO_LARGE", "Logo must be 2MB or smaller.");
   }
 
-  await mkdir(LOGO_DIR, { recursive: true });
-  const filename = `logo-${Date.now()}.${extension}`;
-  const absolute = path.join(LOGO_DIR, filename);
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(absolute, buffer);
-
-  const logoUrl = `/uploads/branding/${filename}`;
+  const logoUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
   const updated = await updateBrandingSettings({ logoUrl });
   if (!updated) throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save logo.");
-  setBrandingCache(updated);
 
   await writeAuditLog({
     userId,
     action: "branding.logo_uploaded",
     entityType: "branding_settings",
     entityId: updated.id,
-    metadata: { logoUrl },
+    metadata: { fileName: file.name, mimeType, bytes: buffer.length },
   });
 
   return updated;
@@ -136,45 +118,35 @@ export async function saveBrandingFavicon(userId: string, file: File) {
   await requireBrandingPermission(userId, "branding.update");
   await ensureBrandingSettings();
 
-  let extension = ALLOWED_FAVICON_TYPES.get(file.type);
-  if (!extension && file.name.toLowerCase().endsWith(".ico")) {
-    extension = "ico";
+  let mimeType = ALLOWED_FAVICON_TYPES.get(file.type);
+  if (!mimeType && file.name.toLowerCase().endsWith(".ico")) {
+    mimeType = "image/x-icon";
   }
-  if (!extension) {
+  if (!mimeType) {
     throw new AppError(400, "INVALID_FAVICON_TYPE", "Favicon must be ICO, PNG, SVG, WEBP, or JPG.");
   }
   if (file.size > 1 * 1024 * 1024) {
     throw new AppError(400, "FAVICON_TOO_LARGE", "Favicon must be 1MB or smaller.");
   }
 
-  await mkdir(LOGO_DIR, { recursive: true });
-  const filename = `favicon-${Date.now()}.${extension}`;
-  const absolute = path.join(LOGO_DIR, filename);
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(absolute, buffer);
-
-  const faviconUrl = `/uploads/branding/${filename}`;
+  const faviconUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
   const updated = await updateBrandingSettings({ faviconUrl });
   if (!updated) throw new AppError(500, "BRANDING_SAVE_FAILED", "Could not save favicon.");
-  setBrandingCache(updated);
 
   await writeAuditLog({
     userId,
     action: "branding.favicon_uploaded",
     entityType: "branding_settings",
     entityId: updated.id,
-    metadata: { faviconUrl },
+    metadata: { fileName: file.name, mimeType, bytes: buffer.length },
   });
 
   return updated;
 }
 
 export async function getBrandingForTheme() {
-  if (cachedBranding) {
-    return cachedBranding;
-  }
-  const value = (await findBrandingSettings()) ?? (await ensureBrandingSettings());
-  return setBrandingCache(value);
+  return (await findBrandingSettings()) ?? (await ensureBrandingSettings());
 }
 
 export async function getBrandingForThemeOrDefault(): Promise<BrandingTheme> {
