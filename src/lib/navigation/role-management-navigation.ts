@@ -221,18 +221,22 @@ export const settingsNavigationGroup = {
   label: "Settings",
   icon: "settings",
   items: [
-    { label: "Hotel Settings", href: "/dashboard/hotel-settings", resource: "hotel_settings" },
+    // { label: "Hotel Settings", href: "/dashboard/hotel-settings", resource: "hotel_settings" },
+    // {
+    //   label: "Payment Configuration",
+    //   href: "/dashboard/payment-config",
+    //   resource: "payment_config",
+    // },
     {
-      label: "Payment Configuration",
-      href: "/dashboard/payment-config",
-      resource: "payment_config",
+      label: "GST & Invoice Settings",
+      href: "/dashboard/gst-config",
+      resource: "gst_config",
     },
-    { label: "GST Configuration", href: "/dashboard/gst-config", resource: "gst_config" },
-    {
-      label: "Invoice Settings",
-      href: "/dashboard/invoice-settings",
-      resource: "invoice_settings",
-    },
+    // {
+    //   label: "Invoice Settings",
+    //   href: "/dashboard/invoice-settings",
+    //   resource: "invoice_settings",
+    // },
     {
       label: "Dropdown Settings",
       href: "/dashboard/dropdown-settings",

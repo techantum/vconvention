@@ -39,9 +39,8 @@ import { insertWalkInBooking } from "@/server/repositories/walk-in-booking-repos
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import { assertCategoryCapacityForNewBooking } from "@/server/services/category-capacity-guard";
+import { getEffectiveGstTaxPercentage } from "@/server/services/gst-settings-service";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
-
-const GST_RATE = 0.12;
 
 async function requireActiveAccess(userId: string): Promise<AccessContext> {
   const access = await loadAccessContext(userId);
@@ -315,7 +314,8 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
   const nightlyRate =
     Math.round((rateInfo.nightlyRate + extraAdults * rateInfo.extraAdultCharge) * 100) / 100;
   const roomTariff = Math.round(nightlyRate * nights * 100) / 100;
-  const gstAmount = Math.round(roomTariff * GST_RATE * 100) / 100;
+  const gstPercentage = await getEffectiveGstTaxPercentage();
+  const gstAmount = Math.round(roomTariff * (gstPercentage / 100) * 100) / 100;
   const totalPayable = Math.round((roomTariff + gstAmount) * 100) / 100;
   const bookingStatus = input.action === "check_in" ? "checked_in" : "confirmed";
   const bookingCode = generateWalkInCode();

@@ -1,12 +1,7 @@
-import { ReservationPageShell } from "../reservation-page-shell";
-import { PaymentPageContent } from "../payment-pages";
+import { redirect } from "next/navigation";
 
 export const instant = false;
 
 export default function InvoiceSettingsPage() {
-  return (
-    <ReservationPageShell activeHref="/dashboard/invoice-settings">
-      <PaymentPageContent page="invoice-settings" />
-    </ReservationPageShell>
-  );
+  redirect("/dashboard/gst-config");
 }
