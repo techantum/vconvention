@@ -250,32 +250,34 @@ export function GuestManagementContent() {
             {"Verified guest profiles, KYC ID records, and stay history at our hotels."}
           </p>
         </div>
-        <Button
-          data-component-id="button-with-icon"
-          type="button"
-          variant="primary"
-          size="md"
-          onClick={() => router.push("/dashboard/add-guest")}
-        >
-          <svg
-            className="w-4 h-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <PermissionGate permission="guest_management.create">
+          <Button
+            data-component-id="button-with-icon"
+            type="button"
+            variant="primary"
+            size="md"
+            onClick={() => router.push("/dashboard/add-guest")}
           >
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <line x1="19" x2="19" y1="8" y2="14" />
-            <line x1="22" x2="16" y1="11" y2="11" />
-          </svg>
-          <span data-design-text-token="label-md" className="font-label text-label-md">
-            {"Add Guest"}
-          </span>
-        </Button>
+            <svg
+              className="w-4 h-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <line x1="19" x2="19" y1="8" y2="14" />
+              <line x1="22" x2="16" y1="11" y2="11" />
+            </svg>
+            <span data-design-text-token="label-md" className="font-label text-label-md">
+              {"Add Guest"}
+            </span>
+          </Button>
+        </PermissionGate>
       </div>
 
       {errorBanner ? (
@@ -413,12 +415,14 @@ export function GuestManagementContent() {
                 >
                   {"Stays & Preference"}
                 </th>
-                <th
-                  scope="col"
-                  className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center"
-                >
-                  {"Action"}
-                </th>
+                <PermissionGate permission="guest_management.update" hotelId={organisationFilter === "all" ? undefined : organisationFilter}>
+                  <th
+                    scope="col"
+                    className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center"
+                  >
+                    {"Action"}
+                  </th>
+                </PermissionGate>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -477,38 +481,40 @@ export function GuestManagementContent() {
                       <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted whitespace-nowrap">
                         {staysLabel}
                       </td>
-                      <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
-                        <div className="inline-flex items-center justify-center gap-gutter-xs">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => {
-                              try {
-                                window.sessionStorage.setItem(EDIT_GUEST_ID_KEY, guest.id);
-                              } catch {
-                                // Ignore storage errors
+                      <PermissionGate permission="guest_management.update" hotelId={guest.hotelId}>
+                        <td className="py-gutter-md px-gutter-lg text-center whitespace-nowrap">
+                          <div className="inline-flex items-center justify-center gap-gutter-xs">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                try {
+                                  window.sessionStorage.setItem(EDIT_GUEST_ID_KEY, guest.id);
+                                } catch {
+                                  // Ignore storage errors
+                                }
+                                router.push("/dashboard/edit-guest");
+                              }}
+                            >
+                              {"Edit"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setToggleTarget(guest)}
+                              className={
+                                isDisabled
+                                  ? "text-on-success-container hover:bg-success-container"
+                                  : "text-on-error-container hover:bg-error-container"
                               }
-                              router.push("/dashboard/edit-guest");
-                            }}
-                          >
-                            {"Edit"}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setToggleTarget(guest)}
-                            className={
-                              isDisabled
-                                ? "text-on-success-container hover:bg-success-container"
-                                : "text-on-error-container hover:bg-error-container"
-                            }
-                          >
-                            {isDisabled ? "Enable" : "Disable"}
-                          </Button>
-                        </div>
-                      </td>
+                            >
+                              {isDisabled ? "Enable" : "Disable"}
+                            </Button>
+                          </div>
+                        </td>
+                      </PermissionGate>
                     </tr>
                   );
                 })

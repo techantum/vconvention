@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { requireSession } from "@/lib/auth/session";
+import { loadAccessContext, toPublicAccess } from "@/server/services/access-service";
 import { getDashboardSnapshot } from "@/server/services/dashboard-service";
 import { DashboardOverviewClient } from "./dashboard-overview-client";
 
@@ -17,9 +18,22 @@ export default function DashboardOverviewPage() {
 async function DashboardOverviewData() {
   const requestHeaders = await headers();
   const session = await requireSession(requestHeaders);
-  const snapshot = await getDashboardSnapshot(session.user.id);
+  const [snapshot, access] = await Promise.all([
+    getDashboardSnapshot(session.user.id),
+    loadAccessContext(session.user.id).catch(() => null),
+  ]);
+  const publicAccess = access && access.accountStatus === "active" ? toPublicAccess(access) : null;
 
-  return <DashboardOverviewClient snapshot={snapshot} />;
+  return (
+    <DashboardOverviewClient
+      snapshot={snapshot}
+      access={
+        publicAccess
+          ? { isSuperAdmin: publicAccess.isSuperAdmin, permissions: publicAccess.permissions }
+          : { isSuperAdmin: false, permissions: [] }
+      }
+    />
+  );
 }
 
 function DashboardOverviewLoading() {

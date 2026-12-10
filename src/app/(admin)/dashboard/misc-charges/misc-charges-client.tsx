@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import type {
@@ -359,20 +360,22 @@ export function MiscChargesClient({
             Post mini-bar, laundry, late checkout, and incidental charges to active guest bills.
           </p>
         </div>
-        <Link
-          href={
-            selectedHotelId !== "all"
-              ? `/dashboard/misc-charges/create?hotelId=${encodeURIComponent(selectedHotelId)}`
-              : "/dashboard/misc-charges/create"
-          }
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
-        >
-          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-          <span>Post Charge</span>
-        </Link>
+        <PermissionGate permission="misc_charges.create">
+          <Link
+            href={
+              selectedHotelId !== "all"
+                ? `/dashboard/misc-charges/create?hotelId=${encodeURIComponent(selectedHotelId)}`
+                : "/dashboard/misc-charges/create"
+            }
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span>Post Charge</span>
+          </Link>
+        </PermissionGate>
       </div>
 
       <section
@@ -529,26 +532,28 @@ export function MiscChargesClient({
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            {charge.folioStatus === "Draft" ? (
-                              <Link
-                                href={`/dashboard/misc-charges/edit/${encodeURIComponent(charge.id)}`}
-                                className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                              >
-                                Edit
-                              </Link>
-                            ) : null}
-                            {charge.folioStatus !== "Voided" ? (
-                              <button
-                                type="button"
-                                disabled={busyId === charge.id}
-                                onClick={() => void voidCharge(charge)}
-                                className="h-8 rounded-control border border-error/40 bg-surface-card px-3 text-xs text-error hover:bg-error-container disabled:opacity-60"
-                              >
-                                Void
-                              </button>
-                            ) : null}
-                          </div>
+                          <PermissionGate permission="misc_charges.update" hotelId={charge.hotelId}>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {charge.folioStatus === "Draft" ? (
+                                <Link
+                                  href={`/dashboard/misc-charges/edit/${encodeURIComponent(charge.id)}`}
+                                  className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                                >
+                                  Edit
+                                </Link>
+                              ) : null}
+                              {charge.folioStatus !== "Voided" ? (
+                                <button
+                                  type="button"
+                                  disabled={busyId === charge.id}
+                                  onClick={() => void voidCharge(charge)}
+                                  className="h-8 rounded-control border border-error/40 bg-surface-card px-3 text-xs text-error hover:bg-error-container disabled:opacity-60"
+                                >
+                                  Void
+                                </button>
+                              ) : null}
+                            </div>
+                          </PermissionGate>
                         </td>
                       </tr>
                     );
@@ -593,22 +598,24 @@ export function MiscChargesClient({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <Link
-                            href={`/dashboard/misc-charges/edit?inspectionItemId=${encodeURIComponent(item.id)}`}
-                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
-                          >
-                            Edit
-                          </Link>
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() => void resolveInspectionItem(inspection, item)}
-                            className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
-                          >
-                            Mark Verified
-                          </button>
-                        </div>
+                        <PermissionGate permission="misc_charges.update" hotelId={inspection.hotelId}>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Link
+                              href={`/dashboard/misc-charges/edit?inspectionItemId=${encodeURIComponent(item.id)}`}
+                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                            >
+                              Edit
+                            </Link>
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() => void resolveInspectionItem(inspection, item)}
+                              className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                            >
+                              Mark Verified
+                            </button>
+                          </div>
+                        </PermissionGate>
                       </td>
                     </tr>
                   );

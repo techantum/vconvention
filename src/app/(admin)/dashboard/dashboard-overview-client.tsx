@@ -10,6 +10,10 @@ import {
   type DashboardPeriod,
   type DashboardSnapshot,
 } from "@/lib/dashboard/dashboard-metrics";
+import {
+  canViewNavResource,
+  type SidebarAccessProfile,
+} from "@/lib/navigation/rbac-navigation";
 
 type DashboardTab = "overview" | "payments-ota" | "inspections";
 
@@ -62,7 +66,40 @@ function StatusBadge({ children, tone }: { children: string; tone: string }) {
   );
 }
 
-export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnapshot }) {
+export function DashboardOverviewClient({
+  snapshot,
+  access = null,
+}: {
+  snapshot: DashboardSnapshot;
+  access?: SidebarAccessProfile | null;
+}) {
+  const canViewHotels = canViewNavResource("hotels", access);
+  const canViewInventory = canViewNavResource("room_inventory", access);
+  const canViewAvailability = canViewNavResource("room_availability", access);
+  const canViewRooms = canViewInventory || canViewAvailability;
+  const canViewReservations =
+    canViewNavResource("all_reservations", access) ||
+    canViewNavResource("reservations_check_in", access);
+  const canViewPayments =
+    canViewNavResource("payment_transactions", access) ||
+    canViewNavResource("payments_gst_invoices", access);
+  const canViewOta =
+    canViewNavResource("channel_connections", access) ||
+    canViewNavResource("ota_sync", access);
+  const canViewInspections =
+    canViewNavResource("room_inspections", access) ||
+    canViewNavResource("room_operations_audits", access);
+
+  const visibleTabs = useMemo(
+    () =>
+      DASHBOARD_TABS.filter((tab) => {
+        if (tab.id === "payments-ota") return canViewPayments || canViewOta;
+        if (tab.id === "inspections") return canViewInspections;
+        return true;
+      }),
+    [canViewPayments, canViewOta, canViewInspections],
+  );
+
   const [fetchedSnapshot, setFetchedSnapshot] = useState<DashboardSnapshot | null>(null);
   const liveSnapshot = fetchedSnapshot ?? snapshot;
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
@@ -247,7 +284,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           role="tablist"
           className="flex flex-wrap gap-2 border-b border-border pb-3"
         >
-          {DASHBOARD_TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             const selected = activeTab === tab.id;
             return (
               <button
@@ -273,51 +310,63 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
             aria-label="Key Performance Indicators"
             className="grid gap-gutter-lg sm:grid-cols-2 xl:grid-cols-3"
           >
-          <KpiCard
-            title="Total Hotels"
-            value={NUMBER.format(metrics.hotelCount)}
-            detail="Accessible active properties"
-            href="/dashboard/hotels-organisations"
-          />
-          <KpiCard
-            title="Total Rooms"
-            value={NUMBER.format(metrics.totalRooms)}
-            detail={`${NUMBER.format(metrics.roomStatuses.available)} available · ${NUMBER.format(metrics.roomStatuses.occupied)} occupied · ${NUMBER.format(metrics.roomStatuses.reserved)} reserved`}
-            href="/dashboard/room-inventory"
-          />
-          <KpiCard
-            title="Available Rooms"
-            value={NUMBER.format(metrics.availableRooms)}
-            detail={`${metrics.totalRooms ? Math.round((metrics.availableRooms / metrics.totalRooms) * 100) : 0}% of active inventory`}
-            href="/dashboard/room-availability"
-          />
-          <KpiCard
-            title="Occupied Rooms"
-            value={NUMBER.format(metrics.occupiedRooms)}
-            detail={`${NUMBER.format(metrics.occupiedRooms)} occupied · ${NUMBER.format(metrics.roomStatuses.reserved)} reserved`}
-            href="/dashboard/room-inventory"
-          />
-          <KpiCard
-            title="Bookings in Range"
-            value={NUMBER.format(metrics.bookingsInPeriod)}
-            detail={`${formatDate(metrics.startDate)} – ${formatDate(metrics.endDate)}`}
-            href="/dashboard/all-reservations"
-          />
-          <KpiCard
-            title="Recorded Advances"
-            value={INR.format(metrics.recordedAdvances)}
-            detail="Advance amounts recorded on bookings"
-            href="/dashboard/payment-transactions"
-          />
+          {canViewHotels ? (
+            <KpiCard
+              title="Total Hotels"
+              value={NUMBER.format(metrics.hotelCount)}
+              detail="Accessible active properties"
+              href="/dashboard/hotels-organisations"
+            />
+          ) : null}
+          {canViewRooms ? (
+            <KpiCard
+              title="Total Rooms"
+              value={NUMBER.format(metrics.totalRooms)}
+              detail={`${NUMBER.format(metrics.roomStatuses.available)} available · ${NUMBER.format(metrics.roomStatuses.occupied)} occupied · ${NUMBER.format(metrics.roomStatuses.reserved)} reserved`}
+              href="/dashboard/room-inventory"
+            />
+          ) : null}
+          {canViewAvailability ? (
+            <KpiCard
+              title="Available Rooms"
+              value={NUMBER.format(metrics.availableRooms)}
+              detail={`${metrics.totalRooms ? Math.round((metrics.availableRooms / metrics.totalRooms) * 100) : 0}% of active inventory`}
+              href="/dashboard/room-availability"
+            />
+          ) : null}
+          {canViewRooms ? (
+            <KpiCard
+              title="Occupied Rooms"
+              value={NUMBER.format(metrics.occupiedRooms)}
+              detail={`${NUMBER.format(metrics.occupiedRooms)} occupied · ${NUMBER.format(metrics.roomStatuses.reserved)} reserved`}
+              href="/dashboard/room-inventory"
+            />
+          ) : null}
+          {canViewReservations ? (
+            <KpiCard
+              title="Bookings in Range"
+              value={NUMBER.format(metrics.bookingsInPeriod)}
+              detail={`${formatDate(metrics.startDate)} – ${formatDate(metrics.endDate)}`}
+              href="/dashboard/all-reservations"
+            />
+          ) : null}
+          {canViewPayments ? (
+            <KpiCard
+              title="Recorded Advances"
+              value={INR.format(metrics.recordedAdvances)}
+              detail="Advance amounts recorded on bookings"
+              href="/dashboard/payment-transactions"
+            />
+          ) : null}
           </section>
         )}
 
-        {activeTab === "overview" && (
+        {activeTab === "overview" && (canViewRooms || canViewReservations) && (
           <section
             aria-label="Occupancy and Booking Analytics"
             className="grid gap-gutter-lg xl:grid-cols-3"
           >
-            {activeTab === "overview" && (
+            {canViewRooms && (
               <article className="rounded-card border border-border bg-surface-card p-gutter-xl xl:col-span-2">
             <div className="mb-gutter-lg flex flex-wrap items-start justify-between gap-gutter-md">
               <div>
@@ -371,7 +420,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
               </article>
             )}
 
-            {activeTab === "overview" && (
+            {canViewReservations && (
               <article className="rounded-card border border-border bg-surface-card p-gutter-xl">
             <h2 className="font-section text-section-heading text-on-surface">Booking Sources</h2>
             <p className="font-supporting text-supporting-sm text-on-surface-muted">
@@ -440,7 +489,7 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           </section>
         )}
 
-        {activeTab === "overview" && (
+        {activeTab === "overview" && canViewRooms && (
           <section
             aria-label="Room Availability Overview"
             className="rounded-card border border-border bg-surface-card p-gutter-xl"
@@ -473,12 +522,8 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
               ))}
           </div>
           <div className="mt-gutter-lg grid gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
-            {(() => {
-              const availableCategories = metrics.categories.filter(
-                (category) => category.available > 0,
-              );
-              return availableCategories.length ? (
-                availableCategories.map((category) => (
+            {metrics.categories.length ? (
+              metrics.categories.map((category) => (
                 <div
                   key={category.name}
                   className="rounded-control border border-border p-gutter-lg"
@@ -537,18 +582,17 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
                     ))}
                   </div>
                 </div>
-                ))
-              ) : (
-                <p className="text-supporting-sm text-on-surface-muted">
-                  No rooms are currently available.
-                </p>
-              );
-            })()}
+              ))
+            ) : (
+              <p className="text-supporting-sm text-on-surface-muted">
+                No active room inventory is available.
+              </p>
+            )}
           </div>
           </section>
         )}
 
-        {activeTab === "overview" && (
+        {activeTab === "overview" && canViewReservations && (
           <section
             aria-label="Recent Reservations"
             className="overflow-hidden rounded-card border border-border bg-surface-card"
@@ -674,31 +718,31 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
           activeTab === "payments-ota" ||
           activeTab === "inspections") && (
           <section aria-label="Operational Insights" className="grid gap-gutter-lg lg:grid-cols-3">
-            {(activeTab === "overview" || activeTab === "payments-ota") && (
-              <>
-                <InsightCard title="Recorded Advances" href="/dashboard/payment-transactions">
-                  <InsightRow label="UPI" value={INR.format(metrics.paymentTotals.upi)} />
-                  <InsightRow label="Card" value={INR.format(metrics.paymentTotals.card)} />
-                  <InsightRow label="Cash" value={INR.format(metrics.paymentTotals.cash)} />
-                </InsightCard>
-                <InsightCard title="OTA Synchronisation" href="/dashboard/channel-connections">
-                  <InsightRow label="Connected channels" value={`${metrics.ota.activeCount} Active`} />
-                  <InsightRow
-                    label="Last synchronisation"
-                    value={
-                      metrics.ota.lastSyncedAt
-                        ? formatTime(metrics.ota.lastSyncedAt)
-                        : "No sync recorded"
-                    }
-                  />
-                  <InsightRow
-                    label="Channels needing attention"
-                    value={NUMBER.format(metrics.ota.alertsCount)}
-                  />
-                </InsightCard>
-              </>
+            {(activeTab === "overview" || activeTab === "payments-ota") && canViewPayments && (
+              <InsightCard title="Recorded Advances" href="/dashboard/payment-transactions">
+                <InsightRow label="UPI" value={INR.format(metrics.paymentTotals.upi)} />
+                <InsightRow label="Card" value={INR.format(metrics.paymentTotals.card)} />
+                <InsightRow label="Cash" value={INR.format(metrics.paymentTotals.cash)} />
+              </InsightCard>
             )}
-            {(activeTab === "overview" || activeTab === "inspections") && (
+            {(activeTab === "overview" || activeTab === "payments-ota") && canViewOta && (
+              <InsightCard title="OTA Synchronisation" href="/dashboard/channel-connections">
+                <InsightRow label="Connected channels" value={`${metrics.ota.activeCount} Active`} />
+                <InsightRow
+                  label="Last synchronisation"
+                  value={
+                    metrics.ota.lastSyncedAt
+                      ? formatTime(metrics.ota.lastSyncedAt)
+                      : "No sync recorded"
+                  }
+                />
+                <InsightRow
+                  label="Channels needing attention"
+                  value={NUMBER.format(metrics.ota.alertsCount)}
+                />
+              </InsightCard>
+            )}
+            {(activeTab === "overview" || activeTab === "inspections") && canViewInspections && (
               <InsightCard title="Room Inspections" href="/dashboard/room-inspections">
                 <InsightRow
                   label="Pending inspections"

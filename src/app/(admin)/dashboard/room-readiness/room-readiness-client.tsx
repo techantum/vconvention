@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import type {
   InspectionHotelOption,
@@ -327,12 +328,18 @@ export function RoomReadinessClient({
                   return (
                     <tr key={row.id} className="transition-colors duration-150 hover:bg-surface">
                       <td className="px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-on-surface tabular-nums">
-                        <Link
-                          href={`/dashboard/schedule-edit-inspection?id=${encodeURIComponent(row.id)}`}
-                          className="hover:text-primary"
+                        <PermissionGate
+                          permission={["room_inspections.update", "room_operations_audits.update"]}
+                          hotelId={row.hotelId}
+                          fallback={<span>Room {row.roomNumber}</span>}
                         >
-                          Room {row.roomNumber}
-                        </Link>
+                          <Link
+                            href={`/dashboard/schedule-edit-inspection?id=${encodeURIComponent(row.id)}`}
+                            className="hover:text-primary"
+                          >
+                            Room {row.roomNumber}
+                          </Link>
+                        </PermissionGate>
                       </td>
                       <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
                         {row.hotelName}

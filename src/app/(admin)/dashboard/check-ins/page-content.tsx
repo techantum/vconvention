@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { todayIsoDate } from "@/lib/rooms/rules";
@@ -521,28 +522,30 @@ export function CheckInsContent() {
             {`Today's scheduled arrivals at ${subtitleHotelName} with room assignment and ID verification.`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => router.push("/dashboard/walk-in-booking")}
-          className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
-        >
-          <svg
-            className="w-4 h-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <PermissionGate permission="walk_in_booking.view">
+          <button
+            type="button"
+            onClick={() => router.push("/dashboard/walk-in-booking")}
+            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
           >
-            <path d="M5 12h14" />
-            <path d="M12 5v14" />
-          </svg>
-          <span data-design-text-token="label-md" className="font-label text-label-md">
-            {"Walk-In Check-In"}
-          </span>
-        </button>
+            <svg
+              className="w-4 h-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14" />
+              <path d="M12 5v14" />
+            </svg>
+            <span data-design-text-token="label-md" className="font-label text-label-md">
+              {"Walk-In Check-In"}
+            </span>
+          </button>
+        </PermissionGate>
       </div>
 
       {errorBanner ? (
@@ -1067,17 +1070,22 @@ export function CheckInsContent() {
               {checkInDateValidation.kind === "past" &&
               (checkInTarget.recordKind === "walk_in" ||
                 checkInTarget.recordKind === "allocation") ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = checkInTarget.id;
-                    setCheckInTarget(null);
-                    router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
-                  }}
-                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+                <PermissionGate
+                  permission={["all_reservations.update", "reservations_check_in.update"]}
+                  hotelId={checkInTarget.hotelId}
                 >
-                  Update Booking Date
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = checkInTarget.id;
+                      setCheckInTarget(null);
+                      router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
+                    }}
+                    className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+                  >
+                    Update Booking Date
+                  </button>
+                </PermissionGate>
               ) : null}
               <button
                 type="button"
@@ -1206,17 +1214,22 @@ export function CheckInsContent() {
               >
                 Close
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const id = detailsTarget.id;
-                  setDetailsTarget(null);
-                  router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
-                }}
-                className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer"
+              <PermissionGate
+                permission={["all_reservations.update", "reservations_check_in.update"]}
+                hotelId={detailsTarget.hotelId}
               >
-                Open Reservation
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = detailsTarget.id;
+                    setDetailsTarget(null);
+                    router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
+                  }}
+                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer"
+                >
+                  Open Reservation
+                </button>
+              </PermissionGate>
             </div>
           </div>
         </div>

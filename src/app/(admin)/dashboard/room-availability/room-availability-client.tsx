@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
@@ -945,21 +946,23 @@ export function RoomAvailabilityClient({
                 />
               </div>
 
-              <Button
-                href="/dashboard/walk-in-booking"
-                prefetch={false}
-                variant="primary"
-                size="md"
-                className="w-full sm:w-auto"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M5 12h14" />
-                  <path d="M12 5v14" />
-                </svg>
-                <span data-design-text-token="label-md" className="font-label text-label-md">
-                  Walk-In Booking
-                </span>
-              </Button>
+              <PermissionGate permission="walk_in_booking.view">
+                <Button
+                  href="/dashboard/walk-in-booking"
+                  prefetch={false}
+                  variant="primary"
+                  size="md"
+                  className="w-full sm:w-auto"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="M12 5v14" />
+                  </svg>
+                  <span data-design-text-token="label-md" className="font-label text-label-md">
+                    Walk-In Booking
+                  </span>
+                </Button>
+              </PermissionGate>
             </div>
           </div>
 
@@ -1276,15 +1279,17 @@ export function RoomAvailabilityClient({
                       <div className="flex items-center gap-1.5 shrink-0">
                         {room.availabilityState === "available" ? (
                           canAllocate ? (
-                            <Button
-                              href={`/dashboard/walk-in-booking?hotelId=${encodeURIComponent(room.hotelId)}&categoryId=${encodeURIComponent(room.categoryId)}&roomId=${encodeURIComponent(room.id)}&checkInDate=${encodeURIComponent(startDate)}&checkOutDate=${encodeURIComponent(endDate)}`}
-                              prefetch={false}
-                              variant="primary"
-                              size="sm"
-                              className="px-3"
-                            >
-                              Quick Book
-                            </Button>
+                            <PermissionGate permission="walk_in_booking.view" hotelId={room.hotelId}>
+                              <Button
+                                href={`/dashboard/walk-in-booking?hotelId=${encodeURIComponent(room.hotelId)}&categoryId=${encodeURIComponent(room.categoryId)}&roomId=${encodeURIComponent(room.id)}&checkInDate=${encodeURIComponent(startDate)}&checkOutDate=${encodeURIComponent(endDate)}`}
+                                prefetch={false}
+                                variant="primary"
+                                size="sm"
+                                className="px-3"
+                              >
+                                Quick Book
+                              </Button>
+                            </PermissionGate>
                           ) : (
                             <Button
                               type="button"
