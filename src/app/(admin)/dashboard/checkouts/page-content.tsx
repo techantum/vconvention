@@ -1066,7 +1066,7 @@ export function CheckoutsContent() {
                     onClick={() => {
                       const id = checkoutTarget.id;
                       setCheckoutTarget(null);
-                      router.push(`/dashboard/add-edit-reservation?id=${encodeURIComponent(id)}`);
+                      router.push(`/dashboard/edit-reservation?id=${encodeURIComponent(id)}`);
                     }}
                     className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
                   >

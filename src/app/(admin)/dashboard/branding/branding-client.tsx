@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { COUNTRY_CODES } from "@/lib/constants/country-codes";
 
 export type BrandingData = {
@@ -714,125 +713,7 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
   }
 
   return (
-    <div className="flex min-h-screen bg-surface text-on-surface antialiased">
-      {/* Common Admin Sidebar */}
-      <AdminSidebar
-        activeHref="/dashboard/branding"
-        companyName={form.companyName || "VCONVENTION"}
-        logoUrl={logoUrl}
-      />
-
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-end gap-3 border-b border-border bg-surface-card px-6">
-          <div className="relative">
-            <button
-              type="button"
-              aria-label="Notifications"
-              aria-expanded={notificationsOpen}
-              onClick={() => {
-                setNotificationsOpen((v) => !v);
-                setProfileOpen(false);
-              }}
-              className="relative inline-flex h-10 w-10 items-center justify-center rounded-control bg-surface-card text-on-surface-muted transition-colors duration-150 hover:bg-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
-              <svg
-                className="h-5 w-5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-              </svg>
-              <span
-                aria-hidden="true"
-                className="absolute top-1.5 right-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-on-primary"
-              >
-                4
-              </span>
-            </button>
-
-            {notificationsOpen ? (
-              <div className="absolute right-0 z-30 mt-2 w-80 overflow-hidden rounded-card border border-border bg-surface-card shadow-sm">
-                <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <span className="text-sm font-medium text-on-surface">Notifications</span>
-                  <span className="text-xs text-primary">4 unread</span>
-                </div>
-                <ul className="divide-y divide-border">
-                  <li>
-                    <Link
-                      href="/dashboard/all-reservations"
-                      prefetch={false}
-                      className="block px-4 py-3 transition-colors duration-150 hover:bg-surface"
-                    >
-                      <p className="text-[13px] font-medium text-on-surface">New Booking #VC-9486</p>
-                      <p className="mt-0.5 text-xs text-on-surface-muted">
-                        Deluxe booked via Booking.com • 4m ago
-                      </p>
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="/dashboard/payment-transactions"
-                      prefetch={false}
-                      className="block px-4 py-3 transition-colors duration-150 hover:bg-surface"
-                    >
-                      <p className="text-[13px] font-medium text-on-surface">UPI Payment Settled</p>
-                      <p className="mt-0.5 text-xs text-on-surface-muted">₹18,400 settled • 22m ago</p>
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="relative">
-            <button
-              type="button"
-              aria-label="User profile menu"
-              aria-expanded={profileOpen}
-              onClick={() => {
-                setProfileOpen((v) => !v);
-                setNotificationsOpen(false);
-              }}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-primary-container text-[13px] font-medium text-primary transition-colors duration-150 hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-            >
-              SA
-            </button>
-
-            {profileOpen ? (
-              <div className="absolute right-0 z-30 mt-2 w-48 rounded-card border border-border bg-surface-card py-1 shadow-sm">
-                <Link
-                  href="/dashboard/user-form"
-                  prefetch={false}
-                  className="flex items-center gap-2 px-4 py-2 text-sm text-on-surface transition-colors duration-150 hover:bg-surface-muted"
-                >
-                  Edit Profile
-                </Link>
-                <Link
-                  href="/dashboard/hotel-settings"
-                  prefetch={false}
-                  className="flex items-center gap-2 px-4 py-2 text-sm text-on-surface transition-colors duration-150 hover:bg-surface-muted"
-                >
-                  Hotel Settings
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-error transition-colors duration-150 hover:bg-error-container/40"
-                >
-                  Logout
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </header>
-
+    <>
         <main className="flex flex-1 flex-col gap-6 p-6">
           {/* Sticky Page Header */}
           <div className="sticky top-16 z-10 -mx-6 -mt-6 flex flex-col gap-2 border-b border-border bg-surface/95 px-6 py-2.5 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between">
@@ -1360,7 +1241,6 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
             </section>
           </form>
         </main>
-      </div>
 
       {toast ? (
         <div
@@ -1370,6 +1250,6 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
           {toast}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

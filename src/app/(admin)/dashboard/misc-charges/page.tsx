@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { Suspense } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
@@ -6,6 +6,10 @@ import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { db } from "@/lib/db/client";
 import { hotels, miscellaneousCharges } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
+import {
+  allowedMiscChargeHotels,
+  requireMiscChargesAccess,
+} from "@/server/services/misc-charges-service";
 import { loadActiveHotels, loadInitialInspections } from "../room-inspections/inspection-data";
 import { MiscChargesClient, type MiscChargeRecord } from "./misc-charges-client";
 
@@ -16,7 +20,11 @@ function initialsFor(name: string | null | undefined) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-async function loadInitialMiscCharges(): Promise<MiscChargeRecord[]> {
+async function loadInitialMiscCharges(allowedHotels: "all" | string[]): Promise<MiscChargeRecord[]> {
+  if (allowedHotels !== "all" && allowedHotels.length === 0) {
+    return [];
+  }
+
   const rows = await db
     .select({
       id: miscellaneousCharges.id,
@@ -40,6 +48,7 @@ async function loadInitialMiscCharges(): Promise<MiscChargeRecord[]> {
     })
     .from(miscellaneousCharges)
     .innerJoin(hotels, eq(miscellaneousCharges.hotelId, hotels.id))
+    .where(allowedHotels !== "all" ? inArray(miscellaneousCharges.hotelId, allowedHotels) : undefined)
     .orderBy(desc(miscellaneousCharges.createdAt));
 
   return rows.map((r) => ({
@@ -50,12 +59,24 @@ async function loadInitialMiscCharges(): Promise<MiscChargeRecord[]> {
 
 async function MiscChargesContent() {
   const session = await requirePageSession();
-  const [branding, initialInspections, initialCharges, initialHotels] = await Promise.all([
+  const access = await requireMiscChargesAccess(session.user.id).catch(() => null);
+  const allowedHotels = access ? allowedMiscChargeHotels(access) : [];
+
+  const [branding, allInspections, initialCharges, allHotels] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
     loadInitialInspections().catch(() => []),
-    loadInitialMiscCharges().catch(() => []),
+    loadInitialMiscCharges(allowedHotels).catch(() => []),
     loadActiveHotels().catch(() => []),
   ]);
+
+  const initialInspections =
+    allowedHotels === "all"
+      ? allInspections
+      : allInspections.filter((i) => allowedHotels.includes(i.hotelId));
+  const initialHotels =
+    allowedHotels === "all"
+      ? allHotels
+      : allHotels.filter((h) => allowedHotels.includes(h.id));
 
   return (
     <DashboardShell

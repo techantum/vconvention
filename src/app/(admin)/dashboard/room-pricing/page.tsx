@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminSidebar } from "@/components/dashboard/admin-sidebar";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Select } from "@/components/ui/select";
@@ -392,109 +391,7 @@ export default function RoomPricingPage() {
       : "/dashboard/add-edit-rate-plan?mode=add";
 
   return (
-    <div className="min-h-screen flex bg-surface overflow-x-clip">
-      <AdminSidebar
-        activeHref="/dashboard/room-pricing"
-        mobileOpen={mobileSidebarOpen}
-        onMobileClose={() => setMobileSidebarOpen(false)}
-      />
-
-      {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Minimal Top Navigation Bar */}
-        <header className="h-16 bg-surface-card border-b border-border px-gutter-lg sm:px-gutter-xl flex items-center justify-between lg:justify-end gap-gutter-md sticky top-0 z-20">
-          <div className="flex items-center gap-gutter-sm lg:hidden">
-            <button
-              id="mobile-menu-btn"
-              type="button"
-              aria-label="Open navigation menu"
-              aria-expanded={mobileSidebarOpen}
-              aria-controls="app-sidebar"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted"
-            >
-              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="4" x2="20" y1="12" y2="12" />
-                <line x1="4" x2="20" y1="6" y2="6" />
-                <line x1="4" x2="20" y1="18" y2="18" />
-              </svg>
-            </button>
-            <span data-design-text-token="section-heading" className="font-section text-section-heading tracking-tight text-on-surface">
-              VCONVENTION
-            </span>
-          </div>
-
-          <div className="flex items-center gap-gutter-md">
-            <div className="relative" id="notification-wrapper" ref={notifRef}>
-              <button
-                id="notification-btn"
-                data-component-id="button-icon"
-                data-component-type="button"
-                data-component-variant="icon"
-                type="button"
-                aria-label="Notifications"
-                aria-expanded={notifOpen}
-                aria-controls="notification-dropdown"
-                onClick={() => {
-                  setProfileOpen(false);
-                  setNotifOpen((p) => !p);
-                }}
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-control bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                  <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-                </svg>
-                <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" aria-hidden="true" className="absolute top-1.5 right-1.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-primary text-on-primary font-supporting text-[10px] font-medium leading-none">
-                  4
-                </span>
-              </button>
-              <div id="notification-dropdown" hidden={!notifOpen} className="absolute right-0 mt-gutter-sm w-[calc(100vw-2rem)] sm:w-80 bg-surface-card border border-border rounded-card shadow-sm z-30 overflow-hidden">
-                <div className="px-gutter-lg py-gutter-md border-b border-border flex items-center justify-between">
-                  <span data-design-text-token="card-title" className="font-body text-card-title text-on-surface">Notifications</span>
-                  <span data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-primary">4 unread</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="relative" id="profile-wrapper" ref={profileRef}>
-              <button
-                id="profile-btn"
-                type="button"
-                aria-label="User profile menu"
-                aria-expanded={profileOpen}
-                aria-controls="profile-dropdown"
-                onClick={() => {
-                  setNotifOpen(false);
-                  setProfileOpen((p) => !p);
-                }}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-container text-primary border border-border"
-              >
-                <span data-design-text-token="label-md" className="font-label text-label-md">SA</span>
-              </button>
-              <div id="profile-dropdown" hidden={!profileOpen} className="absolute right-0 mt-gutter-sm w-48 bg-surface-card border border-border rounded-card shadow-sm py-gutter-xs z-30">
-                <a href="#edit-profile" className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-surface hover:bg-surface-muted">
-                  <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="18" cy="15" r="3" />
-                    <circle cx="9" cy="7" r="4" />
-                    <path d="M10 15H6a4 4 0 0 0-4 4v2" />
-                  </svg>
-                  <span data-design-text-token="body-md" className="font-body text-body-md">Edit Profile</span>
-                </a>
-                <div className="my-gutter-xs border-t border-border" />
-                <a href="#logout" onClick={handleLogout} className="flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm text-on-error-container hover:bg-error-container">
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                    <polyline points="16 17 21 12 16 7" />
-                    <line x1="21" x2="9" y1="12" y2="12" />
-                  </svg>
-                  <span data-design-text-token="body-md" className="font-body text-body-md">Logout</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        </header>
-
+    <>
         {/* Main Content */}
         <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
           {/* Page Header (Preserved exact buttons: Add Seasonal Rule + Save & Sync Rates) */}
@@ -850,7 +747,6 @@ export default function RoomPricingPage() {
             />
           </section>
         </main>
-      </div>
 
       {/* Confirmation Modal */}
       {confirmTarget ? (
@@ -1045,6 +941,6 @@ export default function RoomPricingPage() {
           {toast.message}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
