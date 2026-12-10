@@ -1015,3 +1015,20 @@ export const cashCollections = pgTable(
   },
   (table) => [index("cash_collections_hotel_created_idx").on(table.hotelId, table.createdAt)],
 );
+
+/** Singleton GST & Invoice settings row (id is always "default"). */
+export const gstInvoiceSettings = pgTable("gst_invoice_settings", {
+  id: text("id").primaryKey().default("default"),
+  propertyGstin: text("property_gstin").notNull().default("29AABCT1332L1ZW"),
+  accommodationHsnCode: text("accommodation_hsn_code").notNull().default("996311"),
+  gstTaxPercentage: numeric("gst_tax_percentage", { precision: 5, scale: 2 })
+    .notNull()
+    .default("12.00"),
+  invoicePrefix: text("invoice_prefix").notNull().default("INV-VC-"),
+  nextSequenceNumber: text("next_sequence_number").notNull().default("0892"),
+  resetSequence: text("reset_sequence").notNull().default("Never"),
+  defaultFooter: text("default_footer").notNull().default("Thank you for staying at V Convention."),
+  paymentTerms: text("payment_terms").notNull().default("Due on receipt"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

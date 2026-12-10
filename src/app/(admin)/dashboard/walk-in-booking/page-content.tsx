@@ -357,6 +357,7 @@ export function WalkInBookingContent() {
   const [paymentMode, setPaymentMode] = useState<"" | WalkInPaymentMode>("");
   const [advanceAmount, setAdvanceAmount] = useState("0");
   const [advanceEdited, setAdvanceEdited] = useState(false);
+  const [gstTaxPercentage, setGstTaxPercentage] = useState(12);
 
   const [openDropdown, setOpenDropdown] = useState<DropdownKey | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<WalkInFieldName, string>>>({});
@@ -412,6 +413,16 @@ export function WalkInBookingContent() {
       })
       .catch(() => {
         // Keep default ID proof options if dropdown settings fetch fails
+      });
+    void apiJson<{ settings?: { gstTaxPercentage?: number } }>("/api/gst-settings")
+      .then((res) => {
+        const pct = res.settings?.gstTaxPercentage;
+        if (!cancelled && typeof pct === "number" && Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+          setGstTaxPercentage(pct);
+        }
+      })
+      .catch(() => {
+        // Keep default 12% GST if settings fetch fails
       });
     return () => {
       cancelled = true;
@@ -751,8 +762,8 @@ export function WalkInBookingContent() {
     [nightlyRate, billableNights],
   );
   const gstAmount = useMemo(
-    () => Math.round(roomTariff * 0.12 * 100) / 100,
-    [roomTariff],
+    () => Math.round(roomTariff * (gstTaxPercentage / 100) * 100) / 100,
+    [roomTariff, gstTaxPercentage],
   );
   const totalPayable = useMemo(
     () => Math.round((roomTariff + gstAmount) * 100) / 100,
@@ -1888,7 +1899,7 @@ export function WalkInBookingContent() {
                 data-design-text-token="body-md"
                 className="font-body text-body-md text-on-surface-muted"
               >
-                GST (12%)
+                {`GST (${gstTaxPercentage}%)`}
               </span>
               <span
                 data-design-text-token="body-md"

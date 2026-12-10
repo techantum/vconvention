@@ -258,6 +258,7 @@ function StayExtensionFormInner({
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldErrorKey, string>>>({});
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [gstTaxPercentage, setGstTaxPercentage] = useState(12);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -283,6 +284,24 @@ function StayExtensionFormInner({
       delete next[key];
       return next;
     });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/gst-settings", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { ok?: boolean; data?: { settings?: { gstTaxPercentage?: number } } } | null) => {
+        const pct = body?.data?.settings?.gstTaxPercentage;
+        if (!cancelled && typeof pct === "number" && Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+          setGstTaxPercentage(pct);
+        }
+      })
+      .catch(() => {
+        // Keep default 12% label if settings fetch fails
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -979,7 +998,7 @@ function StayExtensionFormInner({
 
                         <div className="flex flex-col gap-1.5 md:col-span-2">
                           <label className="font-label text-label-md text-on-surface">
-                            Additional Charges (incl. 12% GST)
+                            Additional Charges (incl. GST)
                           </label>
                           <input
                             type="text"
@@ -1383,7 +1402,7 @@ function StayExtensionFormInner({
 
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="ext-charges" className="font-label text-label-md text-on-surface">
-                    Additional Charges (incl. 12% GST)
+                    {`Additional Charges (incl. ${gstTaxPercentage}% GST)`}
                   </label>
                   <input
                     id="ext-charges"
