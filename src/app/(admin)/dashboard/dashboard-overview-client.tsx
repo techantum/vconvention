@@ -453,88 +453,97 @@ export function DashboardOverviewClient({ snapshot }: { snapshot: DashboardSnaps
               Live status and category inventory from Room Inventory
             </p>
           </div>
-          <div className="grid gap-gutter-md sm:grid-cols-2 lg:grid-cols-6">
-            <RoomStatusCard
-              label="Available"
-              value={metrics.roomStatuses.available}
-              color="bg-success"
-            />
-            <RoomStatusCard
-              label="Occupied"
-              value={metrics.roomStatuses.occupied}
-              color="bg-primary"
-            />
-            <RoomStatusCard
-              label="Reserved"
-              value={metrics.roomStatuses.reserved}
-              color="bg-info"
-            />
-            <RoomStatusCard
-              label="Blocked"
-              value={metrics.roomStatuses.blocked}
-              color="bg-on-surface-muted"
-            />
-            <RoomStatusCard
-              label="Cleaning"
-              value={metrics.roomStatuses.cleaning}
-              color="bg-warning"
-            />
-            <RoomStatusCard
-              label="Maintenance"
-              value={metrics.roomStatuses.maintenance}
-              color="bg-error"
-            />
+          <div className="grid gap-gutter-md grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
+            {[
+              { label: "Available", value: metrics.roomStatuses.available, color: "bg-success" },
+              { label: "Occupied", value: metrics.roomStatuses.occupied, color: "bg-primary" },
+              { label: "Reserved", value: metrics.roomStatuses.reserved, color: "bg-info" },
+              { label: "Blocked", value: metrics.roomStatuses.blocked, color: "bg-on-surface-muted" },
+              { label: "Cleaning", value: metrics.roomStatuses.cleaning, color: "bg-warning" },
+              { label: "Maintenance", value: metrics.roomStatuses.maintenance, color: "bg-error" },
+            ]
+              .filter((item) => item.value > 0)
+              .map((item) => (
+                <RoomStatusCard
+                  key={item.label}
+                  label={item.label}
+                  value={item.value}
+                  color={item.color}
+                />
+              ))}
           </div>
           <div className="mt-gutter-lg grid gap-gutter-md sm:grid-cols-2 xl:grid-cols-4">
-            {metrics.categories.length ? (
-              metrics.categories.map((category) => {
-                const otherCount = Math.max(
-                  0,
-                  category.total - category.available - category.occupied - category.reserved,
-                );
-                return (
-                  <div
-                    key={category.name}
-                    className="rounded-control border border-border p-gutter-lg"
-                  >
-                    <div className="flex justify-between gap-gutter-sm">
-                      <span className="font-label text-label-md text-on-surface">
-                        {category.name}
-                      </span>
-                      <span className="text-supporting-sm text-on-surface-muted">
-                        {category.total} total
-                      </span>
-                    </div>
-                    <div className="my-3 flex h-1.5 overflow-hidden rounded-full bg-surface-muted">
-                      <div
-                        className="h-full bg-primary"
-                        style={{
-                          width: `${category.total ? (category.occupied / category.total) * 100 : 0}%`,
-                        }}
-                      />
-                      <div
-                        className="h-full bg-info"
-                        style={{
-                          width: `${category.total ? (category.reserved / category.total) * 100 : 0}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs">
-                      <span className="text-success">Available {category.available}</span>
-                      <span className="text-primary">Occupied {category.occupied}</span>
-                      <span className="text-info">Reserved {category.reserved}</span>
-                      {otherCount > 0 ? (
-                        <span className="text-on-surface-muted">Other {otherCount}</span>
-                      ) : null}
-                    </div>
+            {(() => {
+              const availableCategories = metrics.categories.filter(
+                (category) => category.available > 0,
+              );
+              return availableCategories.length ? (
+                availableCategories.map((category) => (
+                <div
+                  key={category.name}
+                  className="rounded-control border border-border p-gutter-lg"
+                >
+                  <div className="flex justify-between gap-gutter-sm">
+                    <span className="font-label text-label-md text-on-surface">
+                      {category.name}
+                    </span>
+                    <span className="text-supporting-sm text-on-surface-muted">
+                      {category.total} total
+                    </span>
                   </div>
-                );
-              })
-            ) : (
-              <p className="text-supporting-sm text-on-surface-muted">
-                No active room inventory is available.
-              </p>
-            )}
+                  <div className="my-3 flex h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                    <div
+                      className="h-full bg-primary"
+                      style={{
+                        width: `${category.total ? (category.occupied / category.total) * 100 : 0}%`,
+                      }}
+                    />
+                    <div
+                      className="h-full bg-info"
+                      style={{
+                        width: `${category.total ? (category.reserved / category.total) * 100 : 0}%`,
+                      }}
+                    />
+                    <div
+                      className="h-full bg-warning"
+                      style={{
+                        width: `${category.total ? (category.cleaning / category.total) * 100 : 0}%`,
+                      }}
+                    />
+                    <div
+                      className="h-full bg-error"
+                      style={{
+                        width: `${category.total ? (category.maintenance / category.total) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs">
+                    <span className="text-success">Available {category.available}</span>
+                    <span className="text-primary">Occupied {category.occupied}</span>
+                    <span className="text-info">Reserved {category.reserved}</span>
+                    {category.cleaning > 0 ? (
+                      <span className="text-warning">Cleaning {category.cleaning}</span>
+                    ) : null}
+                    {category.maintenance > 0 ? (
+                      <span className="text-error">Maintenance {category.maintenance}</span>
+                    ) : null}
+                    {category.blocked > 0 ? (
+                      <span className="text-on-surface-muted">Blocked {category.blocked}</span>
+                    ) : null}
+                    {Object.entries(category.otherStatuses).map(([statusKey, count]) => (
+                      <span key={statusKey} className="capitalize text-on-surface-muted">
+                        {statusKey.replace(/_/g, " ")} {count}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                ))
+              ) : (
+                <p className="text-supporting-sm text-on-surface-muted">
+                  No rooms are currently available.
+                </p>
+              );
+            })()}
           </div>
           </section>
         )}

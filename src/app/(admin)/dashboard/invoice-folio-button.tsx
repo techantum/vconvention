@@ -249,19 +249,6 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
   pdf.line(page.margin, y, page.width - page.margin, y);
   y += 5;
 
-  pdf.setFillColor(36, 83, 128);
-  pdf.roundedRect(page.margin, y, page.contentWidth, 10, 2, 2, "F");
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(11);
-  pdf.setTextColor(255, 255, 255);
-  pdf.text("TAX INVOICE / GUEST FOLIO", center, y + 4.5, { align: "center" });
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(7);
-  pdf.text("SAMPLE PREVIEW - NOT A TAX INVOICE OR PROOF OF PAYMENT", center, y + 8, {
-    align: "center",
-  });
-  y += 15;
-
   const panelGap = 5;
   const panelWidth = (page.contentWidth - panelGap) / 2;
   const guestPanelHeight = drawDetailsPanel(pdf, page.margin, y, panelWidth, "Guest Details", [

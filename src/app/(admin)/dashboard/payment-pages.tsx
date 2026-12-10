@@ -488,7 +488,11 @@ async function CashCollectionsPage() {
 }
 
 async function InvoicesPage() {
-  const gstSettings = await getGstInvoiceSettings();
+  const session = await requireSession(await headers());
+  const [gstSettings, hotels] = await Promise.all([
+    getGstInvoiceSettings(),
+    listAuthorizedHotels(session.user.id, "active").catch(() => []),
+  ]);
   const baseInvoices: InvoiceFolioData[] = [
     {
       number: "INV-VC-26-0891",
