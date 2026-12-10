@@ -24,10 +24,16 @@ export const gstInvoiceSettingsUpdateSchema = z.object({
     .finite("GST tax percentage must be a valid number.")
     .min(0, "GST tax percentage cannot be negative.")
     .max(100, "GST tax percentage cannot exceed 100%."),
-  invoicePrefix: z.string().trim().min(1, "Invoice prefix is required.").max(32),
-  nextSequenceNumber: z.string().trim().min(1, "Next sequence number is required.").max(32),
-  resetSequence: z.enum(RESET_SEQUENCE_OPTIONS),
-  defaultFooter: z.string().trim().max(500).default(""),
+  invoicePrefix: z.string().trim().min(1, "Invoice prefix is required.").max(32).default("INV-VC-"),
+  nextSequenceNumber: z
+    .string()
+    .trim()
+    .min(1, "Next sequence number is required.")
+    .max(32)
+    .default("0892"),
+  resetSequence: z.enum(RESET_SEQUENCE_OPTIONS).default("Never"),
+  defaultFooter: z.string().trim().max(5000).default(""),
+  termsAndConditions: z.string().trim().max(5000).default(""),
   paymentTerms: z.string().trim().max(200).default(""),
 });
 
@@ -41,6 +47,7 @@ export type GstInvoiceSettingsData = {
   nextSequenceNumber: string;
   resetSequence: (typeof RESET_SEQUENCE_OPTIONS)[number];
   defaultFooter: string;
+  termsAndConditions: string;
   paymentTerms: string;
 };
 
@@ -52,6 +59,8 @@ export const DEFAULT_GST_INVOICE_SETTINGS: GstInvoiceSettingsData = {
   nextSequenceNumber: "0892",
   resetSequence: "Never",
   defaultFooter: "Thank you for staying at V Convention.",
+  termsAndConditions:
+    "Check-out time is 11:00 AM. Late check-out is subject to availability and additional charges.\nAll disputes are subject to local jurisdiction.\nPlease retain this invoice for your records.",
   paymentTerms: "Due on receipt",
 };
 
@@ -80,6 +89,7 @@ function toSettingsData(
     nextSequenceNumber: row.nextSequenceNumber,
     resetSequence: normalizeResetSequence(row.resetSequence),
     defaultFooter: row.defaultFooter,
+    termsAndConditions: row.termsAndConditions,
     paymentTerms: row.paymentTerms,
   };
 }
@@ -121,6 +131,7 @@ export async function saveGstInvoiceSettings(
     nextSequenceNumber: input.nextSequenceNumber,
     resetSequence: input.resetSequence,
     defaultFooter: input.defaultFooter,
+    termsAndConditions: input.termsAndConditions,
     paymentTerms: input.paymentTerms,
   });
 
