@@ -46,13 +46,18 @@ export type InvoiceFolioData = {
   paymentStatus: string;
   termsAndConditions?: string;
   footerText?: string;
+  hotelName?: string;
+  hotelAddress?: string;
+  hotelContact?: string;
+  hotelGstin?: string;
+  sacCode?: string;
 };
 
-const hotelDetails = {
-  name: "V Convention",
-  address: "Address not configured in the hotel profile",
-  contact: "Phone and email not configured in the hotel profile",
-  gstin: "29AABCT1332L1ZW",
+const defaultHotelDetails = {
+  name: "Hotel Property",
+  address: "",
+  contact: "",
+  gstin: "",
   sacCode: "996311",
 };
 
@@ -217,32 +222,49 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
   const center = page.width / 2;
   let y = 16;
 
+  const resolvedHotelName = invoice.hotelName?.trim() || defaultHotelDetails.name;
+  const resolvedHotelAddress = invoice.hotelAddress?.trim() || defaultHotelDetails.address;
+  const resolvedHotelContact = invoice.hotelContact?.trim() || defaultHotelDetails.contact;
+  const resolvedHotelGstin = invoice.hotelGstin?.trim() || defaultHotelDetails.gstin;
+  const resolvedSacCode = invoice.sacCode?.trim() || defaultHotelDetails.sacCode;
+  const monogram = resolvedHotelName.charAt(0).toUpperCase() || "H";
+
   pdf.setDrawColor(36, 83, 128);
   pdf.setLineWidth(0.6);
   pdf.circle(center, y + 3, 5, "S");
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(10);
   pdf.setTextColor(36, 83, 128);
-  pdf.text("V", center, y + 6.5, { align: "center" });
+  pdf.text(monogram, center, y + 6.5, { align: "center" });
 
   y += 14;
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(17);
   pdf.setTextColor(34, 40, 49);
-  pdf.text(hotelDetails.name, center, y, { align: "center" });
+  pdf.text(printableText(resolvedHotelName), center, y, { align: "center" });
   y += 5;
 
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(7.5);
   pdf.setTextColor(99, 110, 123);
-  pdf.text(hotelDetails.address, center, y, { align: "center" });
-  y += 4;
-  pdf.text(hotelDetails.contact, center, y, { align: "center" });
-  y += 4;
-  pdf.text(`GSTIN: ${hotelDetails.gstin}  |  SAC: ${hotelDetails.sacCode}`, center, y, {
-    align: "center",
-  });
-  y += 5;
+  if (resolvedHotelAddress) {
+    pdf.text(printableText(resolvedHotelAddress), center, y, { align: "center" });
+    y += 4;
+  }
+  if (resolvedHotelContact) {
+    pdf.text(printableText(resolvedHotelContact), center, y, { align: "center" });
+    y += 4;
+  }
+  const taxMeta = [
+    resolvedHotelGstin ? `GSTIN: ${resolvedHotelGstin}` : null,
+    resolvedSacCode ? `SAC: ${resolvedSacCode}` : null,
+  ]
+    .filter(Boolean)
+    .join("  |  ");
+  if (taxMeta) {
+    pdf.text(taxMeta, center, y, { align: "center" });
+    y += 5;
+  }
 
   pdf.setDrawColor(36, 83, 128);
   pdf.setLineWidth(0.7);
@@ -383,9 +405,8 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
     parsedTerms.length > 0
       ? parsedTerms
       : [
-          ["1.", "Amounts and guest details are sample preview data."],
-          ["2.", "This preview is not a tax invoice or proof of payment."],
-          ["3.", "Configure hotel address and contact details before issuing."],
+          ["1.", "Please retain this invoice for your records."],
+          ["2.", "All disputes are subject to local jurisdiction."],
         ];
   const termsHeight = drawDetailsPanel(
     pdf,
@@ -410,7 +431,7 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
   pdf.setFontSize(7.5);
   pdf.setTextColor(70, 78, 88);
   pdf.text("Guest Signature", page.margin, y + 4);
-  pdf.text("For V Convention - Authorized Signatory", rightSignatureX, y + 4);
+  pdf.text(`For ${printableText(resolvedHotelName)} - Authorized Signatory`, rightSignatureX, y + 4);
 
   const footerLines = parseRichTextLines(invoice.footerText);
   if (footerLines.length > 0) {
@@ -429,10 +450,58 @@ export function createInvoicePdf(invoice: InvoiceFolioData) {
   return pdf.output("blob");
 }
 
+export function downloadInvoicePdf(invoice: InvoiceFolioData) {
+  try {
+    const pdfBlob = createInvoicePdf(invoice);
+    const pdfUrl = URL.createObjectURL(pdfBlob);
+    const anchor = document.createElement("a");
+    anchor.href = pdfUrl;
+    anchor.download = `${invoice.number.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(pdfUrl), 10_000);
+  } catch (error) {
+    console.error("Unable to download invoice PDF.", error);
+    window.alert("Unable to generate the invoice PDF. Please try again.");
+  }
+}
+
+export function printInvoicePdf(invoice: InvoiceFolioData) {
+  try {
+    const pdfBlob = createInvoicePdf(invoice);
+    const pdfUrl = URL.createObjectURL(pdfBlob);
+    const frame = document.createElement("iframe");
+    frame.style.position = "fixed";
+    frame.style.right = "0";
+    frame.style.bottom = "0";
+    frame.style.width = "0";
+    frame.style.height = "0";
+    frame.style.border = "0";
+    frame.src = pdfUrl;
+    frame.onload = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } catch {
+        window.open(pdfUrl, "_blank");
+      }
+      setTimeout(() => {
+        frame.remove();
+        URL.revokeObjectURL(pdfUrl);
+      }, 60_000);
+    };
+    document.body.appendChild(frame);
+  } catch (error) {
+    console.error("Unable to print invoice PDF.", error);
+    window.alert("Unable to print the invoice PDF. Please try again.");
+  }
+}
+
 function openInvoicePdf(invoice: InvoiceFolioData) {
   const popup = window.open("", "_blank", "popup,width=1200,height=900");
   if (!popup) {
-    window.alert("Allow pop-ups to open the invoice PDF.");
+    downloadInvoicePdf(invoice);
     return;
   }
 
@@ -461,8 +530,11 @@ function openInvoicePdf(invoice: InvoiceFolioData) {
     * { box-sizing: border-box; }
     html, body { width: 100%; height: 100%; margin: 0; }
     body { display: flex; flex-direction: column; background: #343a40; color: #fff; font: 14px Arial, sans-serif; }
-    .toolbar { min-height: 56px; display: flex; align-items: center; padding: 8px 18px; background: #20252b; }
+    .toolbar { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; background: #20252b; }
     .toolbar-title { font-weight: 600; }
+    .toolbar-actions { display: flex; gap: 8px; }
+    .toolbar-btn { border: 1px solid rgba(255,255,255,0.22); background: #2f3640; color: #fff; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; text-decoration: none; }
+    .toolbar-btn:hover { background: #3d4652; }
     .viewer { min-height: 0; flex: 1; }
     .viewer iframe { width: 100%; height: 100%; border: 0; }
     @media print { .toolbar { display: none; } .viewer { height: 100vh; } }
@@ -473,7 +545,23 @@ function openInvoicePdf(invoice: InvoiceFolioData) {
   toolbar.className = "toolbar";
   const heading = popup.document.createElement("span");
   heading.className = "toolbar-title";
-  heading.textContent = `V Convention - Invoice ${invoice.number}`;
+  heading.textContent = `${invoice.hotelName?.trim() || defaultHotelDetails.name} - Invoice ${invoice.number}`;
+
+  const actions = popup.document.createElement("div");
+  actions.className = "toolbar-actions";
+
+  const printBtn = popup.document.createElement("button");
+  printBtn.type = "button";
+  printBtn.className = "toolbar-btn";
+  printBtn.textContent = "Print";
+
+  const downloadLink = popup.document.createElement("a");
+  downloadLink.className = "toolbar-btn";
+  downloadLink.href = pdfUrl;
+  downloadLink.download = `${invoice.number.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`;
+  downloadLink.textContent = "Download PDF";
+
+  actions.append(printBtn, downloadLink);
 
   const viewer = popup.document.createElement("main");
   viewer.className = "viewer";
@@ -482,23 +570,83 @@ function openInvoicePdf(invoice: InvoiceFolioData) {
   frame.src = `${pdfUrl}#view=Fit&zoom=page-fit`;
   viewer.append(frame);
 
+  printBtn.addEventListener("click", () => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+  });
+
   popup.addEventListener("beforeunload", () => URL.revokeObjectURL(pdfUrl), { once: true });
 
-  toolbar.append(heading);
+  toolbar.append(heading, actions);
   popup.document.body.replaceChildren(toolbar, viewer);
 }
 
-export function InvoiceFolioButton({ invoice }: { invoice: InvoiceFolioData }) {
+export function InvoiceFolioButton({
+  invoice,
+  showAllActions = false,
+}: {
+  invoice: InvoiceFolioData;
+  showAllActions?: boolean;
+}) {
+  if (!showAllActions) {
+    return (
+      <div className="inline-flex items-center gap-gutter-xs">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="h-9 font-label text-label-md"
+          aria-label={`View invoice ${invoice.number}`}
+          onClick={() => openInvoicePdf(invoice)}
+        >
+          View
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="h-9 font-label text-label-md"
+          aria-label={`Download invoice ${invoice.number} as PDF`}
+          onClick={() => downloadInvoicePdf(invoice)}
+        >
+          PDF
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      className="h-9 font-label text-label-md"
-      aria-label={`View invoice ${invoice.number}`}
-      onClick={() => openInvoicePdf(invoice)}
-    >
-      View
-    </Button>
+    <div className="inline-flex items-center gap-gutter-xs">
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="h-9 font-label text-label-md"
+        aria-label={`View invoice ${invoice.number}`}
+        onClick={() => openInvoicePdf(invoice)}
+      >
+        View
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="h-9 font-label text-label-md"
+        aria-label={`Print invoice ${invoice.number}`}
+        onClick={() => printInvoicePdf(invoice)}
+      >
+        Print
+      </Button>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="h-9 font-label text-label-md"
+        aria-label={`Download invoice ${invoice.number} as PDF`}
+        onClick={() => downloadInvoicePdf(invoice)}
+      >
+        Download PDF
+      </Button>
+    </div>
   );
 }

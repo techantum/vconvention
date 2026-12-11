@@ -63,36 +63,53 @@ async function requireActiveAccess(userId: string): Promise<AccessContext> {
   return access;
 }
 
-function canViewGuests(access: AccessContext): boolean {
-  const viewPermissions = [
-    "guest_management.view",
-    "all_reservations.view",
-    "walk_in_booking.view",
-    "walk_in_booking.create",
-    "hotels.view",
-  ];
-  return viewPermissions.some(
-    (perm) =>
-      hasGlobalPermission(access, perm) ||
-      hotelIdsForPermission(access, perm).length > 0,
-  );
+const VIEW_GUEST_PERMISSIONS = [
+  "guest_management.view",
+  "all_reservations.view",
+  "walk_in_booking.view",
+  "walk_in_booking.create",
+  "hotels.view",
+] as const;
+
+const MANAGE_GUEST_PERMISSIONS = [
+  "guest_management.create",
+  "guest_management.update",
+  "guest_management.edit",
+  "all_reservations.update",
+  "all_reservations.edit",
+  "all_reservations.create",
+  "walk_in_booking.create",
+] as const;
+
+function resolveGuestHotelScope(
+  access: AccessContext,
+  mode: "view" | "manage",
+): "all" | string[] {
+  const perms = mode === "manage" ? MANAGE_GUEST_PERMISSIONS : VIEW_GUEST_PERMISSIONS;
+  for (const perm of perms) {
+    if (hasGlobalPermission(access, perm)) {
+      return "all";
+    }
+  }
+  const scoped = new Set<string>();
+  for (const perm of perms) {
+    const ids = hotelIdsForPermission(access, perm);
+    if (Array.isArray(ids)) {
+      for (const id of ids) scoped.add(id);
+    }
+  }
+  return [...scoped];
 }
 
-function canManageGuests(access: AccessContext): boolean {
-  const writePermissions = [
-    "guest_management.create",
-    "guest_management.update",
-    "guest_management.edit",
-    "all_reservations.update",
-    "all_reservations.edit",
-    "all_reservations.create",
-    "walk_in_booking.create",
-  ];
-  return writePermissions.some(
-    (perm) =>
-      hasGlobalPermission(access, perm) ||
-      hotelIdsForPermission(access, perm).length > 0,
-  );
+function assertHotelInScope(scope: "all" | string[], hotelId: string | null | undefined) {
+  if (scope === "all") return;
+  if (!hotelId || !scope.includes(hotelId)) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have permission to access guest profiles for this hotel.",
+    );
+  }
 }
 
 function generateGuestCode(): string {
@@ -140,8 +157,9 @@ function toGuestDto(
     }
   >,
 ): GuestDto {
-  const phoneKey = `p:${normalizeIndianPhone(row.phone)}`;
-  const emailKey = `e:${row.email.trim().toLowerCase()}`;
+  const hotelPrefix = row.hotelId ?? "none";
+  const phoneKey = `${hotelPrefix}::p:${normalizeIndianPhone(row.phone)}`;
+  const emailKey = `${hotelPrefix}::e:${row.email.trim().toLowerCase()}`;
   const stats = activityMap.get(phoneKey) ??
     activityMap.get(emailKey) ?? {
       hotelId: null,
@@ -194,11 +212,12 @@ function buildGuestActivityMap(
   for (const booking of bookings) {
     if (booking.bookingStatus === "cancelled") continue;
 
+    const hotelPrefix = booking.hotelId ?? "none";
     const keys: string[] = [];
     const normalizedPhone = normalizeIndianPhone(booking.guestPhone);
-    if (normalizedPhone) keys.push(`p:${normalizedPhone}`);
+    if (normalizedPhone) keys.push(`${hotelPrefix}::p:${normalizedPhone}`);
     const normalizedEmail = booking.guestEmail.trim().toLowerCase();
-    if (normalizedEmail) keys.push(`e:${normalizedEmail}`);
+    if (normalizedEmail) keys.push(`${hotelPrefix}::e:${normalizedEmail}`);
 
     let bookingStayStatus: GuestStayStatus = "past";
     if (booking.bookingStatus === "checked_in") {
@@ -236,20 +255,36 @@ function buildGuestActivityMap(
 
 export async function listGuestsDirectory(userId: string, query: ListGuestsQuery) {
   const access = await requireActiveAccess(userId);
-  if (!canViewGuests(access)) {
+  const hotelScope = resolveGuestHotelScope(access, "view");
+  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
     throw new AppError(403, "FORBIDDEN", "You do not have permission to view guest profiles.");
   }
 
+  if (query.hotelId) {
+    assertHotelInScope(hotelScope, query.hotelId);
+  }
+
+  const repoFilter = query.hotelId
+    ? { hotelId: query.hotelId }
+    : hotelScope === "all"
+      ? undefined
+      : { hotelIds: hotelScope };
+
   const [existingGuestRows, bookings, allHotels] = await Promise.all([
-    listAllGuests(),
-    listGuestBookingActivity(),
-    listHotels({ status: "active" }),
+    listAllGuests(repoFilter),
+    listGuestBookingActivity(repoFilter),
+    hotelScope === "all"
+      ? listHotels({ status: "active" })
+      : listHotels({ status: "active", ids: hotelScope }),
   ]);
 
-  const seenPhones = new Set(
+  const seenHotelPhones = new Set(
     existingGuestRows
-      .map((g) => normalizeIndianPhone(g.phone))
-      .filter((p) => p.length > 0),
+      .map((g) => {
+        const p = normalizeIndianPhone(g.phone);
+        return p ? `${g.hotelId ?? "none"}::${p}` : "";
+      })
+      .filter(Boolean),
   );
   const usedCodes = new Set(existingGuestRows.map((g) => g.guestCode));
 
@@ -265,8 +300,9 @@ export async function listGuestsDirectory(userId: string, query: ListGuestsQuery
   const missingGuestInserts: Parameters<typeof insertGuests>[0] = [];
   for (const booking of bookings) {
     const normPhone = normalizeIndianPhone(booking.guestPhone);
-    if (!normPhone || seenPhones.has(normPhone)) continue;
-    seenPhones.add(normPhone);
+    const key = `${booking.hotelId ?? "none"}::${normPhone}`;
+    if (!normPhone || seenHotelPhones.has(key)) continue;
+    seenHotelPhones.add(key);
     missingGuestInserts.push({
       hotelId: booking.hotelId,
       guestCode: nextUniqueGuestCode(),
@@ -339,41 +375,64 @@ export async function listGuestsDirectory(userId: string, query: ListGuestsQuery
 
 export async function getGuestDetailForEdit(userId: string, guestId: string) {
   const access = await requireActiveAccess(userId);
-  if (!canViewGuests(access)) {
+  const hotelScope = resolveGuestHotelScope(access, "view");
+  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
     throw new AppError(403, "FORBIDDEN", "You do not have permission to view guest profiles.");
   }
 
-  const [row, bookings] = await Promise.all([
-    findGuestById(guestId),
-    listGuestBookingActivity(),
-  ]);
+  const row = await findGuestById(guestId);
   if (!row) {
     throw new AppError(404, "NOT_FOUND", "Guest profile not found.");
   }
+  assertHotelInScope(hotelScope, row.hotelId);
 
+  const bookings = await listGuestBookingActivity(
+    row.hotelId ? { hotelId: row.hotelId } : undefined,
+  );
   const activityMap = buildGuestActivityMap(bookings);
   return { guest: toGuestDto(row, activityMap) };
 }
 
 export async function createGuestProfile(userId: string, input: UpsertGuestInput) {
   const access = await requireActiveAccess(userId);
-  if (!canManageGuests(access)) {
+  const hotelScope = resolveGuestHotelScope(access, "manage");
+  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
     throw new AppError(403, "FORBIDDEN", "You do not have permission to add guest profiles.");
   }
 
-  const conflict = await findGuestConflict(input.phone, input.email);
+  let resolvedHotelId = input.hotelId ?? null;
+  if (!resolvedHotelId) {
+    if (Array.isArray(hotelScope) && hotelScope.length === 1) {
+      resolvedHotelId = hotelScope[0]!;
+    } else {
+      const activeHotels =
+        hotelScope === "all"
+          ? await listHotels({ status: "active" })
+          : await listHotels({ status: "active", ids: hotelScope });
+      resolvedHotelId = activeHotels[0]?.id ?? null;
+    }
+  }
+
+  if (!resolvedHotelId) {
+    throw new AppError(400, "HOTEL_REQUIRED", "Please select a hotel for this guest profile.");
+  }
+  assertHotelInScope(hotelScope, resolvedHotelId);
+
+  const conflict = await findGuestConflict(input.phone, input.email, {
+    hotelId: resolvedHotelId,
+  });
   if (conflict) {
     const fieldLabel = conflict.phone === input.phone ? "mobile number" : "email address";
     throw new AppError(
       409,
       "DUPLICATE_GUEST",
-      `A guest profile with this ${fieldLabel} already exists.`,
+      `A guest profile with this ${fieldLabel} already exists in this hotel.`,
     );
   }
 
   let storedIdNumber: string | null = null;
   if (input.idNumber) {
-    const idError = validateIdNumberForType(input.idProofType, input.idNumber, false);
+    const idError = validateIdNumberForType(input.idProofType, input.idNumber, true);
     if (idError) {
       throw new AppError(400, "VALIDATION_ERROR", idError);
     }
@@ -382,6 +441,7 @@ export async function createGuestProfile(userId: string, input: UpsertGuestInput
 
   const kycVerified = Boolean(storedIdNumber);
   const created = await insertGuest({
+    hotelId: resolvedHotelId,
     guestCode: generateGuestCode(),
     fullName: input.fullName,
     phone: input.phone,
@@ -396,7 +456,7 @@ export async function createGuestProfile(userId: string, input: UpsertGuestInput
 
   await writeAuditLog({
     userId,
-    hotelId: null,
+    hotelId: resolvedHotelId,
     action: "guests.create",
     entityType: "guest",
     entityId: created.id,
@@ -408,7 +468,7 @@ export async function createGuestProfile(userId: string, input: UpsertGuestInput
     },
   });
 
-  const bookings = await listGuestBookingActivity();
+  const bookings = await listGuestBookingActivity({ hotelId: resolvedHotelId });
   const activityMap = buildGuestActivityMap(bookings);
   return { guest: toGuestDto(created, activityMap) };
 }
@@ -419,7 +479,8 @@ export async function updateGuestProfile(
   input: UpsertGuestInput,
 ) {
   const access = await requireActiveAccess(userId);
-  if (!canManageGuests(access)) {
+  const hotelScope = resolveGuestHotelScope(access, "manage");
+  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
     throw new AppError(403, "FORBIDDEN", "You do not have permission to edit guest profiles.");
   }
 
@@ -427,14 +488,23 @@ export async function updateGuestProfile(
   if (!existing) {
     throw new AppError(404, "NOT_FOUND", "Guest profile not found.");
   }
+  assertHotelInScope(hotelScope, existing.hotelId);
 
-  const conflict = await findGuestConflict(input.phone, input.email, guestId);
+  const targetHotelId = input.hotelId ?? existing.hotelId ?? null;
+  if (targetHotelId && targetHotelId !== existing.hotelId) {
+    assertHotelInScope(hotelScope, targetHotelId);
+  }
+
+  const conflict = await findGuestConflict(input.phone, input.email, {
+    hotelId: targetHotelId,
+    excludeId: guestId,
+  });
   if (conflict) {
     const fieldLabel = conflict.phone === input.phone ? "mobile number" : "email address";
     throw new AppError(
       409,
       "DUPLICATE_GUEST",
-      `Another guest profile with this ${fieldLabel} already exists.`,
+      `Another guest profile with this ${fieldLabel} already exists in this hotel.`,
     );
   }
 
@@ -448,7 +518,7 @@ export async function updateGuestProfile(
     if (isUnchangedExisting) {
       storedIdNumber = existing.idNumber;
     } else {
-      const idError = validateIdNumberForType(input.idProofType, input.idNumber, false);
+      const idError = validateIdNumberForType(input.idProofType, input.idNumber, true);
       if (idError) {
         throw new AppError(400, "VALIDATION_ERROR", idError);
       }
@@ -458,6 +528,7 @@ export async function updateGuestProfile(
 
   const kycVerified = Boolean(storedIdNumber);
   const updated = await updateGuestById(guestId, {
+    hotelId: targetHotelId,
     fullName: input.fullName,
     phone: input.phone,
     email: input.email,
@@ -473,7 +544,7 @@ export async function updateGuestProfile(
 
   await writeAuditLog({
     userId,
-    hotelId: null,
+    hotelId: targetHotelId,
     action: "guests.update",
     entityType: "guest",
     entityId: updated.id,
@@ -485,7 +556,9 @@ export async function updateGuestProfile(
     },
   });
 
-  const bookings = await listGuestBookingActivity();
+  const bookings = await listGuestBookingActivity(
+    targetHotelId ? { hotelId: targetHotelId } : undefined,
+  );
   const activityMap = buildGuestActivityMap(bookings);
   return { guest: toGuestDto(updated, activityMap) };
 }
@@ -496,7 +569,8 @@ export async function toggleGuestAccountStatus(
   nextStatus: GuestStatus,
 ) {
   const access = await requireActiveAccess(userId);
-  if (!canManageGuests(access)) {
+  const hotelScope = resolveGuestHotelScope(access, "manage");
+  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
     throw new AppError(403, "FORBIDDEN", "You do not have permission to update guest status.");
   }
 
@@ -504,6 +578,7 @@ export async function toggleGuestAccountStatus(
   if (!existing) {
     throw new AppError(404, "NOT_FOUND", "Guest profile not found.");
   }
+  assertHotelInScope(hotelScope, existing.hotelId);
 
   const updated = await updateGuestById(guestId, { status: nextStatus });
   if (!updated) {
@@ -512,7 +587,7 @@ export async function toggleGuestAccountStatus(
 
   await writeAuditLog({
     userId,
-    hotelId: null,
+    hotelId: existing.hotelId,
     action: nextStatus === "disabled" ? "guests.disable" : "guests.enable",
     entityType: "guest",
     entityId: updated.id,
@@ -523,7 +598,9 @@ export async function toggleGuestAccountStatus(
     },
   });
 
-  const bookings = await listGuestBookingActivity();
+  const bookings = await listGuestBookingActivity(
+    existing.hotelId ? { hotelId: existing.hotelId } : undefined,
+  );
   const activityMap = buildGuestActivityMap(bookings);
   return { guest: toGuestDto(updated, activityMap) };
 }

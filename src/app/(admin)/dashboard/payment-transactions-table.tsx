@@ -1,13 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { PaymentReceiptButton } from "./payment-receipt-button";
-
-const REFUND_STORAGE_KEY = "vconvention-payment-refunded-transactions";
-const REFUND_STORAGE_CHANGE_EVENT = "vconvention-payment-refund-change";
 
 type PaymentTransaction = {
   id: string;
@@ -27,102 +24,6 @@ type HotelOption = {
   name: string;
 };
 
-type RefundStorageSnapshot = {
-  refundedTransactionIds: readonly string[];
-  error: string | null;
-  loaded: boolean;
-};
-
-const SERVER_REFUND_SNAPSHOT: RefundStorageSnapshot = {
-  refundedTransactionIds: [],
-  error: null,
-  loaded: false,
-};
-
-let lastStoredValue: string | null | undefined;
-let cachedRefundSnapshot: RefundStorageSnapshot | null = null;
-let refundStorageUnavailable = false;
-
-function getRefundStorageSnapshot(): RefundStorageSnapshot {
-  if (refundStorageUnavailable && cachedRefundSnapshot) {
-    return cachedRefundSnapshot;
-  }
-
-  try {
-    const storedValue = window.localStorage.getItem(REFUND_STORAGE_KEY);
-    if (storedValue === lastStoredValue && cachedRefundSnapshot) {
-      return cachedRefundSnapshot;
-    }
-
-    lastStoredValue = storedValue;
-    if (storedValue === null) {
-      cachedRefundSnapshot = {
-        refundedTransactionIds: [],
-        error: null,
-        loaded: true,
-      };
-      return cachedRefundSnapshot;
-    }
-
-    const parsed: unknown = JSON.parse(storedValue);
-    if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) {
-      cachedRefundSnapshot = {
-        refundedTransactionIds: [],
-        error: "Saved refund status is invalid. Refund actions are disabled.",
-        loaded: true,
-      };
-      return cachedRefundSnapshot;
-    }
-
-    cachedRefundSnapshot = {
-      refundedTransactionIds: parsed,
-      error: null,
-      loaded: true,
-    };
-    return cachedRefundSnapshot;
-  } catch {
-    refundStorageUnavailable = true;
-    cachedRefundSnapshot = {
-      refundedTransactionIds: [],
-      error:
-        "Saved refund status could not be loaded from this browser. Refund actions are disabled.",
-      loaded: true,
-    };
-    return cachedRefundSnapshot;
-  }
-}
-
-function subscribeToRefundStorage(callback: () => void): () => void {
-  if (typeof window === "undefined") {
-    return () => {};
-  }
-  window.addEventListener("storage", callback);
-  window.addEventListener(REFUND_STORAGE_CHANGE_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(REFUND_STORAGE_CHANGE_EVENT, callback);
-  };
-}
-
-function saveRefundedTransaction(transactionId: string) {
-  const currentSnapshot = getRefundStorageSnapshot();
-  if (currentSnapshot.error) {
-    throw new Error(currentSnapshot.error);
-  }
-
-  const refundedTransactionIds = new Set(currentSnapshot.refundedTransactionIds);
-  refundedTransactionIds.add(transactionId);
-  const storedValue = JSON.stringify([...refundedTransactionIds]);
-  window.localStorage.setItem(REFUND_STORAGE_KEY, storedValue);
-  lastStoredValue = storedValue;
-  cachedRefundSnapshot = {
-    refundedTransactionIds: [...refundedTransactionIds],
-    error: null,
-    loaded: true,
-  };
-  window.dispatchEvent(new Event(REFUND_STORAGE_CHANGE_EVENT));
-}
-
 export function PaymentTransactionsTable({
   transactions: initialTransactions,
   hotels = [],
@@ -130,20 +31,12 @@ export function PaymentTransactionsTable({
   transactions: PaymentTransaction[];
   hotels?: HotelOption[];
 }) {
-  const refundStorage = useSyncExternalStore(
-    subscribeToRefundStorage,
-    getRefundStorageSnapshot,
-    () => SERVER_REFUND_SNAPSHOT,
-  );
   const [search, setSearch] = useState("");
   const [hotelFilter, setHotelFilter] = useState(
     () => pickDefaultVConventionHotelId(hotels) || "all",
   );
   const [methodFilter, setMethodFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [refundTarget, setRefundTarget] = useState<PaymentTransaction | null>(null);
-  const [refundNotice, setRefundNotice] = useState("");
-  const [refundWriteError, setRefundWriteError] = useState("");
 
   const filteredTransactions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -155,11 +48,7 @@ export function PaymentTransactionsTable({
         if (methodFilter === "edc" && !m.includes("edc") && !m.includes("card")) return false;
         if (methodFilter === "cash" && !m.includes("cash")) return false;
       }
-      const effectiveStatus = (
-        t.status === "Refunded" || refundStorage.refundedTransactionIds.includes(t.id)
-          ? "refunded"
-          : t.status
-      ).toLowerCase();
+      const effectiveStatus = t.status.toLowerCase();
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
       if (q) {
         const haystack = `${t.id} ${t.booking} ${t.guest} ${t.room} ${t.reference}`.toLowerCase();
@@ -171,46 +60,9 @@ export function PaymentTransactionsTable({
     hotelFilter,
     initialTransactions,
     methodFilter,
-    refundStorage.refundedTransactionIds,
     search,
     statusFilter,
   ]);
-
-  useEffect(() => {
-    if (!refundTarget) {
-      return;
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setRefundTarget(null);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [refundTarget]);
-
-  function confirmRefund() {
-    if (!refundTarget) {
-      return;
-    }
-
-    try {
-      saveRefundedTransaction(refundTarget.id);
-    } catch {
-      setRefundWriteError(
-        "Refund status could not be saved in this browser. No preview changes were made.",
-      );
-      return;
-    }
-
-    setRefundWriteError("");
-    setRefundNotice(
-      `${refundTarget.id} was marked as refunded and saved in this browser. No payment provider was contacted.`,
-    );
-    setRefundTarget(null);
-  }
 
   return (
     <>
@@ -282,22 +134,6 @@ export function PaymentTransactionsTable({
           </Select>
         </div>
       </div>
-      {refundStorage.error || refundWriteError ? (
-        <p
-          role="alert"
-          className="border-b border-error/30 bg-error-container px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-error-container"
-        >
-          {refundStorage.error ?? refundWriteError}
-        </p>
-      ) : null}
-      {refundNotice ? (
-        <p
-          role="status"
-          className="border-b border-border bg-success-container px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-success-container"
-        >
-          {refundNotice}
-        </p>
-      ) : null}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[980px] border-collapse text-left">
           <thead className="border-b border-border bg-surface">
@@ -325,13 +161,8 @@ export function PaymentTransactionsTable({
                 </td>
               </tr>
             ) : (
-              filteredTransactions.map((initialTransaction) => {
-              const isRefunded =
-                initialTransaction.status === "Refunded" ||
-                refundStorage.refundedTransactionIds.includes(initialTransaction.id);
-              const transaction = isRefunded
-                ? { ...initialTransaction, status: "Refunded" }
-                : initialTransaction;
+              filteredTransactions.map((transaction) => {
+              const isRefunded = transaction.status === "Refunded";
 
               return (
                 <tr key={transaction.id} className="hover:bg-surface">
@@ -366,7 +197,7 @@ export function PaymentTransactionsTable({
                   <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-center">
                     <div className="flex items-center justify-center gap-gutter-sm">
                       <Button
-                        href="/dashboard/record-payment?mode=edit"
+                        href={`/dashboard/record-payment?mode=edit&id=${encodeURIComponent(transaction.id)}`}
                         variant="secondary"
                         size="sm"
                         className="h-9 w-24 px-0 font-label text-label-md"
@@ -387,23 +218,6 @@ export function PaymentTransactionsTable({
                           reference: transaction.reference,
                         }}
                       />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={
-                          isRefunded || !refundStorage.loaded || Boolean(refundStorage.error)
-                        }
-                        className="h-9 w-24 px-0 font-label text-label-md text-error hover:bg-error-container hover:text-error"
-                        aria-label={`${isRefunded ? "Refunded" : "Refund"} ${transaction.id}`}
-                        onClick={() => {
-                          setRefundNotice("");
-                          setRefundWriteError("");
-                          setRefundTarget(transaction);
-                        }}
-                      >
-                        {isRefunded ? "Refunded" : "Refund"}
-                      </Button>
                     </div>
                   </td>
                 </tr>
@@ -412,62 +226,6 @@ export function PaymentTransactionsTable({
           </tbody>
         </table>
       </div>
-
-      {refundTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="refund-confirmation-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setRefundTarget(null);
-            }
-          }}
-        >
-          <section className="w-full max-w-md rounded-card border border-border bg-surface-card p-gutter-xl shadow-xl">
-            <h2
-              id="refund-confirmation-title"
-              className="font-section text-section-heading text-on-surface"
-            >
-              Confirm refund
-            </h2>
-            <p className="mt-gutter-md font-body text-body-md text-on-surface-muted">
-              Refund the full amount of {refundTarget.amount} for transaction {refundTarget.id}?
-            </p>
-            <p className="mt-gutter-sm font-supporting text-supporting-sm text-on-surface-muted">
-              This sample refund will be saved in this browser only. No payment provider will be
-              contacted.
-            </p>
-            {refundStorage.error || refundWriteError ? (
-              <p
-                role="alert"
-                className="mt-gutter-md font-supporting text-supporting-sm text-error"
-              >
-                {refundStorage.error ?? refundWriteError}
-              </p>
-            ) : null}
-            <div className="mt-gutter-xl flex justify-end gap-gutter-md">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                onClick={() => setRefundTarget(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                size="md"
-                onClick={confirmRefund}
-              >
-                Confirm Refund
-              </Button>
-            </div>
-          </section>
-        </div>
-      ) : null}
     </>
   );
 }

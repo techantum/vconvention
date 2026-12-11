@@ -1,12 +1,28 @@
-import { and, desc, eq, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { guests, roomCategories, walkInBookings } from "@/lib/db/domain-schema";
 import type { DbOrTx } from "@/server/repositories/room-repository";
 
 export type GuestInsert = typeof guests.$inferInsert;
 
-export async function listAllGuests(executor: DbOrTx = db) {
-  return executor.select().from(guests).orderBy(desc(guests.createdAt));
+export async function listAllGuests(
+  filter?: { hotelIds?: string[]; hotelId?: string },
+  executor: DbOrTx = db,
+) {
+  if (filter?.hotelIds && filter.hotelIds.length === 0) return [];
+
+  const conditions: SQL[] = [];
+  if (filter?.hotelId) {
+    conditions.push(eq(guests.hotelId, filter.hotelId));
+  } else if (filter?.hotelIds) {
+    conditions.push(inArray(guests.hotelId, filter.hotelIds));
+  }
+
+  return executor
+    .select()
+    .from(guests)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(guests.createdAt));
 }
 
 export async function findGuestById(guestId: string, executor: DbOrTx = db) {
@@ -21,16 +37,24 @@ export async function findGuestById(guestId: string, executor: DbOrTx = db) {
 export async function findGuestConflict(
   phone: string,
   email: string,
-  excludeId?: string,
+  options?: { hotelId?: string | null; excludeId?: string },
   executor: DbOrTx = db,
 ) {
   const matchCondition = email.trim()
     ? or(eq(guests.phone, phone), eq(guests.email, email))
     : eq(guests.phone, phone);
-  const conditions = [matchCondition];
-  if (excludeId) {
-    conditions.push(ne(guests.id, excludeId));
+  const conditions: SQL[] = [matchCondition!];
+
+  if (options?.hotelId) {
+    conditions.push(eq(guests.hotelId, options.hotelId));
+  } else if (options?.hotelId === null) {
+    conditions.push(isNull(guests.hotelId));
   }
+
+  if (options?.excludeId) {
+    conditions.push(ne(guests.id, options.excludeId));
+  }
+
   const [row] = await executor
     .select({
       id: guests.id,
@@ -66,7 +90,19 @@ export async function updateGuestById(
   return updated ?? null;
 }
 
-export async function listGuestBookingActivity(executor: DbOrTx = db) {
+export async function listGuestBookingActivity(
+  filter?: { hotelIds?: string[]; hotelId?: string },
+  executor: DbOrTx = db,
+) {
+  if (filter?.hotelIds && filter.hotelIds.length === 0) return [];
+
+  const conditions: SQL[] = [];
+  if (filter?.hotelId) {
+    conditions.push(eq(walkInBookings.hotelId, filter.hotelId));
+  } else if (filter?.hotelIds) {
+    conditions.push(inArray(walkInBookings.hotelId, filter.hotelIds));
+  }
+
   return executor
     .select({
       hotelId: walkInBookings.hotelId,
@@ -82,5 +118,6 @@ export async function listGuestBookingActivity(executor: DbOrTx = db) {
     })
     .from(walkInBookings)
     .leftJoin(roomCategories, eq(walkInBookings.categoryId, roomCategories.id))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(walkInBookings.createdAt));
 }

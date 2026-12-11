@@ -1443,7 +1443,9 @@ export async function decideOrUpdateStayExtension(
     }
 
     const extraNights = countExtraNights(currentCheckoutDate, nextReqDate);
-    const gstPercentage = await getEffectiveGstTaxPercentage();
+    const originalExcludedGst =
+      Boolean(ext.walkInBookingId) && currentWalkInTariff > 0 && currentWalkInGst <= 0;
+    const gstPercentage = originalExcludedGst ? 0 : await getEffectiveGstTaxPercentage();
     const charges = computeExtensionCharges(nightlyRate, extraNights, gstPercentage);
     const prevTariff = wasConfirmed ? Number(ext.additionalTariff) || 0 : 0;
     const prevGst = wasConfirmed ? Number(ext.additionalGst) || 0 : 0;

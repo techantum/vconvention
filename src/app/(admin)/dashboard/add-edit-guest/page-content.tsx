@@ -10,6 +10,7 @@ type GuestStatus = "active" | "disabled";
 
 type GuestDetailDto = {
   id: string;
+  hotelId?: string | null;
   guestCode: string;
   fullName: string;
   phone: string;
@@ -21,6 +22,25 @@ type GuestDetailDto = {
   kycVerified: boolean;
   kycLabel: string;
   status: GuestStatus;
+};
+
+type HotelOption = {
+  id: string;
+  name: string;
+};
+
+type GuestLookupResponse = {
+  found: boolean;
+  guest: {
+    guestName: string;
+    guestPhone: string;
+    guestEmail: string;
+    idProofType: string;
+    idNumber?: string | null;
+    segment?: string | null;
+    sourceHotelName?: string | null;
+    fromOtherHotel?: boolean;
+  } | null;
 };
 
 type GuestFieldName =
@@ -96,6 +116,7 @@ export function AddEditGuestContent({
     }
   });
   const queryMode = (mode ?? searchParams.get("mode") ?? "").toLowerCase();
+  const queryHotelId = searchParams.get("hotelId") ?? "";
   const queryId =
     guestId ??
     searchParams.get("id") ??
@@ -104,6 +125,10 @@ export function AddEditGuestContent({
 
   const [loading, setLoading] = useState(!isAddMode);
   const [guest, setGuest] = useState<GuestDetailDto | null>(null);
+  const [hotels, setHotels] = useState<HotelOption[]>([]);
+  const [hotelId, setHotelId] = useState(queryHotelId);
+  const [lookupNotice, setLookupNotice] = useState<string | null>(null);
+  const [isLookingUpPhone, setIsLookingUpPhone] = useState(false);
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -113,6 +138,88 @@ export function AddEditGuestContent({
   const [idNumber, setIdNumber] = useState("");
   const [loadedMaskedId, setLoadedMaskedId] = useState("");
   const [loadedIdProofType, setLoadedIdProofType] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void apiJson<{ hotels?: Array<{ id: string; name: string }> }>("/api/hotels?status=active")
+      .then((res) => {
+        if (cancelled || !Array.isArray(res.hotels)) return;
+        const list = res.hotels.map((h) => ({ id: h.id, name: h.name }));
+        setHotels(list);
+        setHotelId((current) => {
+          if (current && list.some((h) => h.id === current)) return current;
+          if (queryHotelId && list.some((h) => h.id === queryHotelId)) return queryHotelId;
+          return list[0]?.id ?? "";
+        });
+      })
+      .catch(() => {
+        // Keep empty hotel list on failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queryHotelId]);
+
+  useEffect(() => {
+    if (!isAddMode) return;
+    const cleaned = phone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
+    if (!/^[6-9]\d{9}$/.test(cleaned)) {
+      return;
+    }
+
+    let cancelled = false;
+    const params = new URLSearchParams({ phone: cleaned });
+    if (hotelId) params.set("hotelId", hotelId);
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setIsLookingUpPhone(true);
+      void apiJson<GuestLookupResponse>(
+        `/api/walk-in-bookings/guest-lookup?${params.toString()}`,
+      )
+        .then((res) => {
+          if (cancelled) return;
+          if (!res.found || !res.guest) {
+            setLookupNotice(null);
+            return;
+          }
+          const match = res.guest;
+          const normalizedProof = (match.idProofType ?? "").trim().toLowerCase();
+          const matchedProofOption = idProofOptions.find(
+            (opt) =>
+              opt.value.trim().toLowerCase() === normalizedProof ||
+              opt.label.trim().toLowerCase() === normalizedProof,
+          );
+          const resolvedProofValue =
+            matchedProofOption?.value ?? (match.idProofType?.trim() || "");
+
+          if (match.guestName) setFullName((prev) => prev.trim() || match.guestName);
+          if (match.guestEmail) setEmail((prev) => prev.trim() || match.guestEmail);
+          if (resolvedProofValue) setIdProofType((prev) => prev || resolvedProofValue);
+          if (match.idNumber) setIdNumber((prev) => prev.trim() || match.idNumber || "");
+
+          const sourceLabel = match.sourceHotelName
+            ? `from ${match.sourceHotelName}`
+            : "from another property";
+          setLookupNotice(
+            match.fromOtherHotel
+              ? `Existing guest found ${sourceLabel}. Details auto-filled — saving will register them under this hotel.`
+              : `Existing guest profile found${match.sourceHotelName ? ` in ${match.sourceHotelName}` : ""}. Details auto-filled.`,
+          );
+        })
+        .catch(() => {
+          if (!cancelled) setLookupNotice(null);
+        })
+        .finally(() => {
+          if (!cancelled) setIsLookingUpPhone(false);
+        });
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [hotelId, isAddMode, phone]);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,6 +314,7 @@ export function AddEditGuestContent({
         );
         const g = data.guest;
         setGuest(g);
+        if (g.hotelId) setHotelId(g.hotelId);
         setFullName(g.fullName);
         setPhone(g.phone);
         setEmail(g.email);
@@ -316,6 +424,7 @@ export function AddEditGuestContent({
     try {
       const cleanedPhone = phone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
       const payload = {
+        hotelId: hotelId || null,
         fullName: fullName.trim(),
         phone: cleanedPhone,
         email: email.trim().toLowerCase(),
@@ -507,6 +616,31 @@ export function AddEditGuestContent({
             ) : null}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+            <div className="flex flex-col gap-1.5 md:col-span-2">
+              <label
+                htmlFor="gst-hotel"
+                data-design-text-token="label-md"
+                className="font-label text-label-md text-on-surface"
+              >
+                {"Hotel / Organisation"} <span className="text-error">*</span>
+              </label>
+              <Select
+                id="gst-hotel"
+                aria-label="Select Hotel or Organisation"
+                disabled={loading || !isAddMode || hotels.length <= 1}
+                value={hotelId}
+                onChange={(e) => setHotelId(e.target.value)}
+                wrapperClassName="relative w-full"
+                className="w-full"
+              >
+                <option value="">Select hotel</option>
+                {hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {hotel.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="gst-name"
@@ -556,11 +690,24 @@ export function AddEditGuestContent({
                 onChange={(e) => {
                   const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 10);
                   setPhone(digitsOnly);
+                  if (digitsOnly.length < 10) {
+                    setLookupNotice(null);
+                    setIsLookingUpPhone(false);
+                  }
                   clearFieldError("phone");
                 }}
                 onBlur={() => handleFieldBlur("phone")}
                 className={inputClass(Boolean(fieldErrors.phone), "tabular-nums")}
               />
+              {isLookingUpPhone ? (
+                <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                  Checking guest records across properties...
+                </p>
+              ) : lookupNotice ? (
+                <p className="font-supporting text-supporting-sm text-primary">
+                  {lookupNotice}
+                </p>
+              ) : null}
               {fieldErrors.phone ? (
                 <p
                   role="alert"

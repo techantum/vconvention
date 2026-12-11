@@ -2,7 +2,37 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
 import { requireSession } from "@/lib/auth/session";
+import {
+  hasGlobalPermission,
+  hotelIdsForPermission,
+  type AccessContext,
+} from "@/lib/permissions/access";
+import { loadAccessContext } from "@/server/services/access-service";
 import { listAuthorizedHotels } from "@/server/services/hotel-service";
+
+function isSuperAdminContext(access: AccessContext | null): boolean {
+  return Boolean(
+    access &&
+      access.accountStatus === "active" &&
+      access.assignments.some((a) => a.isGlobalRole && a.roleKey === "super_admin"),
+  );
+}
+
+function hasAnyAccessPermission(access: AccessContext | null, permissions: readonly string[]): boolean {
+  if (!access || access.accountStatus !== "active") return false;
+  if (isSuperAdminContext(access)) return true;
+  return permissions.some((p) => {
+    if (hasGlobalPermission(access, p)) return true;
+    const scope = hotelIdsForPermission(access, p);
+    return scope === "all" || scope.length > 0;
+  });
+}
+import {
+  getInvoiceForUser,
+  listBillableBookingsForUser,
+  listInvoicesForUser,
+  type InvoiceDto,
+} from "@/server/services/invoice-service";
 import {
   listPersistedCashCollections,
   listPersistedPayments,
@@ -13,9 +43,11 @@ import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { CashCollectionsClient } from "./cash-collections-client";
 import { EdcPaymentsClient } from "./edc-payments-client";
+import { EditInvoiceClient } from "./edit-invoice/edit-invoice-client";
+import { GenerateInvoiceClient } from "./generate-edit-invoice/generate-invoice-client";
 import { GstInvoiceSettingsClient } from "./gst-config/gst-invoice-settings-client";
 import { type InvoiceFolioData } from "./invoice-folio-button";
-import { InvoicesClient } from "./invoices-client";
+import { InvoicesClient, type InvoiceListItem } from "./invoices-client";
 import { RecordPaymentForm } from "./record-payment/record-payment-form";
 import { PaymentTransactionsTable } from "./payment-transactions-table";
 
@@ -24,6 +56,92 @@ const INR = new Intl.NumberFormat("en-IN", {
   currency: "INR",
   maximumFractionDigits: 0,
 });
+
+const INR_EXACT = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 2,
+});
+
+function invoiceDtoToFolioData(inv: InvoiceDto): InvoiceFolioData {
+  const contactParts = [inv.hotelPhone, inv.hotelEmail].filter(Boolean);
+  const guestContactParts = [inv.guestPhone, inv.guestEmail].filter(Boolean);
+  const charges =
+    inv.lineItems.length > 0
+      ? inv.lineItems.map((item) => ({
+          date: inv.invoiceDate,
+          description: item.description,
+          sacCode: inv.sacCode || "996311",
+          quantity: String(item.quantity),
+          rate: INR_EXACT.format(item.unitRate),
+          amount: INR_EXACT.format(item.amount),
+        }))
+      : [
+          {
+            date: inv.invoiceDate,
+            description: inv.roomSummary || "Room Accommodation",
+            sacCode: inv.sacCode || "996311",
+            quantity: `${inv.nights} Night(s)`,
+            rate: INR_EXACT.format(inv.roomCharges / Math.max(1, inv.nights)),
+            amount: INR_EXACT.format(inv.roomCharges),
+          },
+        ];
+
+  return {
+    number: inv.invoiceNumber,
+    invoiceDate: inv.invoiceDate,
+    guestName: inv.guestName,
+    companyName: inv.guestGstin ? inv.guestName : "—",
+    guestAddress: inv.guestAddress || "—",
+    guestGstin: inv.guestGstin || "—",
+    guestPhoneEmail: guestContactParts.join(" / ") || "—",
+    nationalityId: inv.guestIdProof || "—",
+    bookingReference: inv.bookingCode,
+    roomType: inv.roomSummary || "Room Stay",
+    guestCount: "—",
+    checkIn: inv.checkInDate || "—",
+    checkOut: inv.checkOutDate || "—",
+    totalNights: `${inv.nights} Night${inv.nights === 1 ? "" : "s"}`,
+    charges,
+    subtotal: INR_EXACT.format(inv.roomCharges + inv.extensionCharges + inv.miscCharges),
+    corporateDiscount: INR_EXACT.format(inv.discountAmount),
+    netTaxableValue: INR_EXACT.format(inv.subtotal),
+    cgst: INR_EXACT.format(inv.cgstAmount),
+    sgst: INR_EXACT.format(inv.sgstAmount),
+    gstOnFood: "₹0",
+    roundOff: "₹0",
+    grandTotal: INR_EXACT.format(inv.totalAmount),
+    advancePaid: INR_EXACT.format(inv.paidAmount),
+    balanceDue: INR_EXACT.format(inv.balanceDue),
+    amountInWords: `INR ${inv.totalAmount.toFixed(2)} Only`,
+    paymentMode: inv.paymentMethod || "—",
+    paymentAmount: INR_EXACT.format(inv.paidAmount),
+    transactionId: inv.bookingCode,
+    paymentReference:
+      inv.paymentCollectionType === "ota_prepaid"
+        ? "OTA Prepaid (External)"
+        : inv.paymentCollectionType === "pay_at_hotel"
+          ? "Pay at Hotel"
+          : "Hotel Collected",
+    paymentStatus: inv.balanceDue <= 0.01 ? "Settled" : "Balance Due",
+    termsAndConditions: inv.termsAndConditions,
+    footerText: inv.footerText,
+    hotelName: inv.hotelName,
+    hotelAddress: inv.hotelAddress,
+    hotelContact: contactParts.join(" | "),
+    hotelGstin: inv.hotelGstin,
+    sacCode: inv.sacCode,
+  };
+}
+
+function ForbiddenBanner({ message }: { message: string }) {
+  return (
+    <section className="rounded-card border border-error/30 bg-error-container/40 p-gutter-xl text-center">
+      <h2 className="font-section text-section-heading text-error">Access Restricted</h2>
+      <p className="mt-gutter-xs font-body text-body-md text-on-surface-muted">{message}</p>
+    </section>
+  );
+}
 
 function formatInrDate(value: string) {
   if (!value) return "—";
@@ -494,108 +612,33 @@ async function CashCollectionsPage() {
 
 async function InvoicesPage() {
   const session = await requireSession(await headers());
-  const [gstSettings, hotels] = await Promise.all([
-    getGstInvoiceSettings(),
-    listAuthorizedHotels(session.user.id, "active").catch(() => []),
-  ]);
-  const baseInvoices: InvoiceFolioData[] = [
-    {
-      number: "INV-VC-26-0891",
-      invoiceDate: "02 Dec 2026",
-      guestName: "Srinivas Rao",
-      companyName: "—",
-      guestAddress: "Not provided",
-      guestGstin: "—",
-      guestPhoneEmail: "Not provided",
-      nationalityId: "Not provided",
-      bookingReference: "VC-2026-4112",
-      roomType: "Suite",
-      guestCount: "Not provided",
-      checkIn: "Not provided",
-      checkOut: "Not provided",
-      totalNights: "2 Nights",
-      charges: [
-        {
-          date: "02 Dec 2026",
-          description: "Suite room accommodation",
-          sacCode: "996311",
-          quantity: "2 Nights",
-          rate: "₹8,500",
-          amount: "₹17,000",
-        },
-      ],
-      subtotal: "₹17,000",
-      corporateDiscount: "₹0",
-      netTaxableValue: "₹17,000",
-      cgst: "₹1,530",
-      sgst: "₹1,530",
-      gstOnFood: "₹0",
-      roundOff: "₹0",
-      grandTotal: "₹20,060",
-      advancePaid: "₹17,000",
-      balanceDue: "₹3,060",
-      amountInWords: "Rupees Twenty Thousand Sixty Only",
-      paymentMode: "UPI (Razorpay)",
-      paymentAmount: "₹17,000",
-      transactionId: "TXN-884120",
-      paymentReference: "UPI-RZP-884120",
-      paymentStatus: "Captured",
-    },
-    {
-      number: "INV-VC-26-0890",
-      invoiceDate: "01 Dec 2026",
-      guestName: "Arjun Mehta",
-      companyName: "TechCorp",
-      guestAddress: "Not provided",
-      guestGstin: "29AABCT1332L1ZW",
-      guestPhoneEmail: "Not provided",
-      nationalityId: "Not provided",
-      bookingReference: "VC-2026-4104",
-      roomType: "Standard",
-      guestCount: "Not provided",
-      checkIn: "Not provided",
-      checkOut: "Not provided",
-      totalNights: "Not provided",
-      charges: [
-        {
-          date: "01 Dec 2026",
-          description: "Standard room accommodation",
-          sacCode: "996311",
-          quantity: "1 Service",
-          rate: "₹9,600",
-          amount: "₹9,600",
-        },
-      ],
-      subtotal: "₹9,600",
-      corporateDiscount: "₹0",
-      netTaxableValue: "₹9,600",
-      cgst: "₹576",
-      sgst: "₹576",
-      gstOnFood: "₹0",
-      roundOff: "₹0",
-      grandTotal: "₹10,752",
-      advancePaid: "₹9,600",
-      balanceDue: "₹1,152",
-      amountInWords: "Rupees Ten Thousand Seven Hundred Fifty-Two Only",
-      paymentMode: "EDC Card (HDFC)",
-      paymentAmount: "₹9,600",
-      transactionId: "TXN-884115",
-      paymentReference: "EDC-HDFC-884115",
-      paymentStatus: "Settled",
-    },
-  ];
-  const invoices: InvoiceFolioData[] = baseInvoices.map((inv) => ({
-    ...inv,
-    termsAndConditions: gstSettings.termsAndConditions,
-    footerText: gstSettings.defaultFooter,
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, ["invoices.view", "payments_gst_invoices.view"]);
+
+  if (!canView) {
+    return (
+      <PageFrame title="Invoices" description="Manage generated tax invoices and guest folios." showPreviewNotice={false}>
+        <ForbiddenBanner message="You do not have permission to view invoices." />
+      </PageFrame>
+    );
+  }
+
+  const { invoices: rows, hotels } = await listInvoicesForUser(session.user.id);
+  const invoices: InvoiceListItem[] = rows.map((row) => ({
+    ...invoiceDtoToFolioData(row),
+    id: row.id,
+    hotelId: row.hotelId,
+    status: row.status,
+    gstRate: row.gstRate,
   }));
 
   return (
     <PageFrame
       title="Invoices"
-      description="Review V Convention invoice and guest folio details. Current entries are sample previews."
+      description="View, search, print, and download persisted guest and corporate invoices."
+      showPreviewNotice={false}
       action={
-        <PermissionGate permission="invoices.create">
+        <PermissionGate permission={["invoices.create", "payments_gst_invoices.create"]}>
           <Button href="/dashboard/generate-invoice" variant="primary" size="lg" className="h-12">
             <svg
               aria-hidden="true"
@@ -613,126 +656,159 @@ async function InvoicesPage() {
         </PermissionGate>
       }
     >
-      <InvoicesClient
-        invoices={invoices}
-        hotels={hotels.map((h) => ({ id: h.id, name: h.name }))}
-      />
+      <InvoicesClient invoices={invoices} hotels={hotels} />
     </PageFrame>
   );
 }
 
 /*
-function OutstandingPaymentsPage() {
-  const outstandingPayments = [
-    {
-      account: "Vikram Sharma (Room 208)",
-      reference: "Mini Bar & Incidentals",
-      dueDate: "Today (Checkout)",
-      balance: "₹1,250",
-      action: "Collect Now",
-    },
-    {
-      account: "Apollo Events Pvt Ltd",
-      reference: "Corporate Group (6 Deluxe)",
-      dueDate: "05 Dec 2026",
-      balance: "₹57,600",
-      action: "Send Pay Link",
-    },
-  ];
+async function OutstandingPaymentsPage() {
+  const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, [
+    "payments_gst_invoices.view",
+    "payment_transactions.view",
+    "invoices.view",
+    "outstanding_payments.view",
+  ]);
+
+  if (!canView) {
+    return (
+      <PageFrame
+        title="Outstanding Payments"
+        description="Track pending room, extension, and miscellaneous balances."
+        showPreviewNotice={false}
+      >
+        <ForbiddenBanner message="You do not have permission to view outstanding balances." />
+      </PageFrame>
+    );
+  }
+
+  const bookings = await listBillableBookingsForUser(session.user.id);
+  const outstanding = bookings.filter((b) => b.balanceDue > 0.01);
+  const totalOutstanding = outstanding.reduce((sum, b) => sum + b.balanceDue, 0);
+  const otaPayAtHotelDue = outstanding
+    .filter((b) => b.paymentCollectionType === "pay_at_hotel")
+    .reduce((sum, b) => sum + b.balanceDue, 0);
+  const walkInDue = Math.max(0, totalOutstanding - otaPayAtHotelDue);
 
   return (
     <PageFrame
       title="Outstanding Payments"
-      description="Track unpaid guest folios, corporate credit receivables, and send payment links."
+      description="Live pending balances across walk-in and pay-at-hotel OTA reservations."
       showPreviewNotice={false}
+      action={
+        <Button href="/dashboard/record-payment" variant="primary" size="md">
+          Record Payment
+        </Button>
+      }
     >
+      <StatCards
+        items={[
+          {
+            label: "Total Outstanding",
+            value: INR_EXACT.format(totalOutstanding),
+            detail: `${outstanding.length} booking${outstanding.length === 1 ? "" : "s"} with balance due`,
+          },
+          {
+            label: "Walk-In Pending",
+            value: INR_EXACT.format(walkInDue),
+            detail: "Hotel front-desk collections due",
+          },
+          {
+            label: "OTA Pay-at-Hotel Pending",
+            value: INR_EXACT.format(otaPayAtHotelDue),
+            detail: "Hotel-collected OTA balances",
+          },
+        ]}
+      />
       <section className="overflow-hidden rounded-card border border-border bg-surface-card">
-        <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-lg lg:flex-row lg:items-center lg:justify-between">
-          <label className="relative block w-full lg:max-w-80">
-            <span className="sr-only">Search guest or corporate account</span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="pointer-events-none absolute left-gutter-md top-1/2 h-5 w-5 -translate-y-1/2 text-on-surface-muted"
-            >
-              <circle cx="10.8" cy="10.8" r="6.8" />
-              <path d="m16 16 4.2 4.2" />
-            </svg>
-            <input
-              className={`${controlClass} h-12 w-full pl-11`}
-              placeholder="Search guest or corporate account"
-              type="search"
-            />
-          </label>
-          <div className="flex flex-wrap gap-gutter-md">
-            <label>
-              <span className="sr-only">Account type</span>
-              <select className={`${controlClass} h-12 min-w-52`} defaultValue="all">
-                <option value="all">All Account Types</option>
-                <option value="guest">Guest Folios</option>
-                <option value="corporate">Corporate Accounts</option>
-              </select>
-            </label>
-            <label>
-              <span className="sr-only">Due status</span>
-              <select className={`${controlClass} h-12 min-w-48`} defaultValue="all">
-                <option value="all">All Due Statuses</option>
-                <option value="today">Due Today</option>
-                <option value="upcoming">Upcoming</option>
-                <option value="overdue">Overdue</option>
-              </select>
-            </label>
-          </div>
-        </div>
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+          <table className="w-full min-w-[920px] border-collapse text-left">
             <thead className="border-b border-border bg-surface">
               <tr>
-                {["Account / Guest", "Reference", "Due Date", "Balance Due", "Action"].map(
-                  (column) => (
-                    <th
-                      key={column}
-                      scope="col"
-                      className={`whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface-muted ${
-                        column === "Action" ? "text-right" : ""
-                      }`}
-                    >
-                      {column}
-                    </th>
-                  ),
-                )}
+                {[
+                  "Booking & Guest",
+                  "Hotel / Room",
+                  "Collection Type",
+                  "Total Bill",
+                  "Received",
+                  "Balance Due",
+                  "Action",
+                ].map((col) => (
+                  <th
+                    key={col}
+                    scope="col"
+                    className={`whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface-muted ${
+                      col === "Action" ? "text-right" : ""
+                    }`}
+                  >
+                    {col}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {outstandingPayments.map((payment) => (
-                <tr key={payment.account} className="hover:bg-surface">
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
-                    {payment.account}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
-                    {payment.reference}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
-                    {payment.dueDate}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
-                    {payment.balance}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right">
-                    <button
-                      type="button"
-                      className={`h-10 px-gutter-md ${
-                        payment.action === "Collect Now" ? buttonClass : secondaryButtonClass
-                      }`}
-                    >
-                      {payment.action}
-                    </button>
+              {outstanding.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
+                    No outstanding balances. All active bookings are settled.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                outstanding.map((b) => (
+                  <tr key={b.id} className="hover:bg-surface">
+                    <td className="px-gutter-lg py-gutter-md">
+                      <p className="font-label text-label-md text-on-surface">
+                        {b.bookingCode} · {b.guestName}
+                      </p>
+                      <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                        {b.checkInDate} → {b.checkOutDate} ({b.nights}N)
+                      </p>
+                    </td>
+                    <td className="px-gutter-lg py-gutter-md">
+                      <p className="font-body text-body-md text-on-surface">{b.hotelName}</p>
+                      <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                        {b.roomSummary}
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-supporting text-supporting-sm text-on-surface-muted">
+                      {b.paymentCollectionType === "pay_at_hotel"
+                        ? "OTA Pay at Hotel"
+                        : "Hotel Collected"}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                      {INR_EXACT.format(b.totalAmount)}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
+                      {INR_EXACT.format(b.paidAmount)}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-error">
+                      {INR_EXACT.format(b.balanceDue)}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right">
+                      <div className="flex items-center justify-end gap-gutter-xs">
+                        <Button
+                          href="/dashboard/record-payment"
+                          variant="primary"
+                          size="sm"
+                          className="h-9"
+                        >
+                          Collect
+                        </Button>
+                        <Button
+                          href="/dashboard/generate-invoice"
+                          variant="secondary"
+                          size="sm"
+                          className="h-9"
+                        >
+                          Invoice
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -791,7 +867,8 @@ async function PaymentReportsPage() {
   const otaBookings = reservationData.reservations.filter(
     (r) => r.sourceKey === "ota" && r.status !== "cancelled",
   );
-  const otaTotal = otaBookings.reduce((acc, r) => acc + r.totalPayable, 0);
+  const otaPrepaidBookings = otaBookings.filter((r) => r.paymentMode === "ota_prepaid");
+  const otaTotal = otaPrepaidBookings.reduce((acc, r) => acc + r.totalPayable, 0);
 
   return (
     <PageFrame
@@ -991,11 +1068,33 @@ function EditPaymentPage() {
   );
 }
 
-function EditInvoicePage() {
+async function EditInvoicePage({ invoiceId }: { invoiceId?: string }) {
+  const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, [
+    "invoices.view",
+    "invoices.update",
+    "payments_gst_invoices.view",
+    "payments_gst_invoices.update",
+  ]);
+
+  if (!canView) {
+    return (
+      <PageFrame title="Edit Invoice" description="Inspect or edit draft invoices." showPreviewNotice={false}>
+        <ForbiddenBanner message="You do not have permission to access this invoice." />
+      </PageFrame>
+    );
+  }
+
+  let invoice: InvoiceDto | null = null;
+  if (invoiceId) {
+    invoice = await getInvoiceForUser(session.user.id, invoiceId).catch(() => null);
+  }
+
   return (
     <PageFrame
-      title="Edit invoice"
-      description="Prepare GST-compliant tax invoices, add corporate GSTIN, and finalize room folios."
+      title={invoice ? `Invoice ${invoice.invoiceNumber}` : "Edit Invoice"}
+      description="Draft invoices can be edited and issued. Issued invoices are locked against unauthorized edits."
       beforeHeader={
         <Link
           href="/dashboard/invoices"
@@ -1017,102 +1116,109 @@ function EditInvoicePage() {
       }
       showPreviewNotice={false}
     >
-      <section className="w-full max-w-6xl rounded-card border border-border bg-surface-card p-gutter-xl">
-        <div className="mb-gutter-lg flex items-start justify-between gap-gutter-md border-b border-border pb-gutter-lg">
-          <div>
-            <h2 className="font-section text-section-heading text-on-surface">
-              Tax Invoice &amp; Billing Entity
-            </h2>
-            <p className="mt-gutter-xs font-supporting text-supporting-sm text-on-surface-muted">
-              HSN/SAC 996311 • V Convention Hospitality
-            </p>
+      {invoice ? (
+        <EditInvoiceClient
+          invoice={invoice}
+          folioData={invoiceDtoToFolioData(invoice)}
+          isSuperAdmin={isSuperAdminContext(access)}
+        />
+      ) : (
+        <section className="rounded-card border border-border bg-surface-card p-gutter-xl text-center">
+          <p className="font-body text-body-md text-on-surface-muted">
+            Invoice not found or no invoice ID was provided. Select an invoice from the Invoices list.
+          </p>
+          <div className="mt-gutter-md">
+            <Button href="/dashboard/invoices" variant="secondary" size="md">
+              Go to Invoices
+            </Button>
           </div>
-          <span className="inline-flex shrink-0 rounded-full bg-success-container px-gutter-md py-gutter-xs font-supporting text-supporting-sm text-on-success-container">
-            Issued
-          </span>
-        </div>
-
-        <div className="grid gap-gutter-lg border-b border-border pb-gutter-xl md:grid-cols-2">
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Linked Reservation
-            <select className={`${controlClass} h-12 w-full`} defaultValue="VC-9486">
-              <option value="VC-9486">#VC-9486 — Rohan Deshmukh (Room 402 • Suite)</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Invoice Number
-            <input className={`${controlClass} h-12 w-full`} defaultValue="INV-2026-1142" />
-          </label>
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Guest / Corporate GSTIN (Optional)
-            <input className={`${controlClass} h-12 w-full`} defaultValue="36AABCU9603R1ZM" />
-          </label>
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
-            Grand Total Incl. GST (₹)
-            <input className={`${controlClass} h-12 w-full`} type="number" defaultValue="33630" />
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-gutter-md pt-gutter-lg">
-          <Link href="/dashboard/invoices" className={secondaryButtonClass}>
-            Cancel
-          </Link>
-          <button type="button" className={`${buttonClass} gap-gutter-sm`}>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-4 w-4"
-            >
-              <path d="m5 12 4 4L19 6" />
-            </svg>
-            Save &amp; Issue Invoice
-          </button>
-        </div>
-      </section>
+        </section>
+      )}
     </PageFrame>
   );
 }
 
-function GenerateInvoicePage() {
+async function GenerateInvoicePage() {
+  const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canCreate = hasAnyAccessPermission(access, [
+    "invoices.create",
+    "payments_gst_invoices.create",
+  ]);
+
+  if (!canCreate) {
+    return (
+      <PageFrame title="Generate Invoice" description="Prepare an invoice for a guest or corporate booking." showPreviewNotice={false}>
+        <ForbiddenBanner message="You do not have permission to generate invoices." />
+      </PageFrame>
+    );
+  }
+
+  const [bookings, gstSettings] = await Promise.all([
+    listBillableBookingsForUser(session.user.id),
+    getGstInvoiceSettings(),
+  ]);
+
   return (
-    <FormCard
+    <PageFrame
       title="Generate Invoice"
-      description="Prepare a tax invoice for a guest or corporate booking."
-    >
-      <FormSection title="Tax invoice & billing entity">
-        <FormSelect
-          label="Booking"
-          options={["VC-2026-4112 — Srinivas Rao · Suite", "VC-2026-4108 — Kavya Reddy"]}
-        />
-        <FormField label="Invoice number" value="INV-VC-2026-0892" />
-        <FormSelect label="Billing type" options={["Guest", "Corporate"]} />
-        <FormField label="Guest / corporate GSTIN" value="" hint="Optional for guest invoices." />
-        <FormField label="Taxable amount (₹)" value="30000" type="number" />
-        <FormSelect label="GST slab" options={["12%", "5%", "18%"]} />
-        <FormField label="Grand total (₹)" value="33600" type="number" />
-        <FormField label="Invoice notes" value="Thank you for staying with us." />
-      </FormSection>
-      <div className="flex justify-end gap-gutter-md">
-        <Link href="/dashboard/invoices" className={secondaryButtonClass}>
-          Cancel
+      description="Create a persisted invoice with itemized room, stay extension, and miscellaneous charges."
+      beforeHeader={
+        <Link
+          href="/dashboard/invoices"
+          className="inline-flex items-center gap-gutter-xs font-body text-body-md text-on-surface-muted hover:text-on-surface"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            className="h-5 w-5"
+          >
+            <path d="m14 18-6-6 6-6" />
+            <path d="M8 12h13" />
+          </svg>
+          Back to Invoices
         </Link>
-        <button type="button" className={buttonClass}>
-          Save and generate invoice
-        </button>
-      </div>
-    </FormCard>
+      }
+      showPreviewNotice={false}
+    >
+      <GenerateInvoiceClient
+        bookings={bookings}
+        defaultFooter={gstSettings.defaultFooter}
+        termsAndConditions={gstSettings.termsAndConditions}
+      />
+    </PageFrame>
   );
 }
 
 async function GstInvoiceSettingsPage() {
+  const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, [
+    "gst_config.view",
+    "invoice_settings.view",
+    "payments_gst_invoices.view",
+  ]);
+
+  if (!canView) {
+    return (
+      <PageFrame
+        title="GST & Invoice Settings"
+        description="Configure the applicable GST tax percentage and default invoice settings."
+        showPreviewNotice={false}
+      >
+        <ForbiddenBanner message="You do not have permission to view GST & Invoice settings." />
+      </PageFrame>
+    );
+  }
+
   const settings = await getGstInvoiceSettings();
   return (
     <PageFrame
       title="GST & Invoice Settings"
-      description="Configure the applicable GST tax percentage and default invoice settings."
+      description="Configure GSTIN, HSN/SAC, invoice numbering, applicable GST tax percentage, and default invoice settings."
       showPreviewNotice={false}
     >
       <GstInvoiceSettingsClient initialSettings={settings} />
@@ -1130,11 +1236,13 @@ async function GstReportsPage() {
   const active = reservations.filter((r) => r.status !== "cancelled" && r.totalPayable > 0);
   const totalPayable = active.reduce((acc, r) => acc + r.totalPayable, 0);
 
-  // Room GST uses configured gstPct; misc charges already carry their own gstRate (no double GST).
-  const roomChargesSum = active.reduce((acc, r) => acc + r.roomChargesTotal, 0);
-  const roomTaxable =
-    gstPct > 0 ? Math.round(roomChargesSum / (1 + gstPct / 100)) : Math.round(roomChargesSum);
-  const roomTax = roomChargesSum - roomTaxable;
+  // Use actual persisted booking GST (0 when GST was excluded on the booking);
+  // misc charges carry their own item-level gstRate (no double GST).
+  const roomTaxable = active.reduce(
+    (acc, r) => acc + Math.round(r.roomTariff || Math.max(0, r.roomChargesTotal - r.gstAmount)),
+    0,
+  );
+  const roomTax = active.reduce((acc, r) => acc + Math.round(r.gstAmount || 0), 0);
   const miscChargesSum = active.reduce((acc, r) => acc + r.miscChargesTotal, 0);
   const miscTax = active.reduce((acc, r) => acc + r.miscGstTotal, 0);
   const miscTaxable = Math.max(0, miscChargesSum - miscTax);
@@ -1187,9 +1295,11 @@ async function GstReportsPage() {
 export function PaymentPageContent({
   page,
   transactionMode = "record",
+  invoiceId,
 }: {
   page: PaymentPage;
   transactionMode?: "record" | "edit";
+  invoiceId?: string;
 }) {
   switch (page) {
     case "transactions":
@@ -1217,7 +1327,11 @@ export function PaymentPageContent({
         </Suspense>
       );
     // case "outstanding":
-    //   return <OutstandingPaymentsPage />;
+    //   return (
+    //     <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading outstanding payments...</div>}>
+    //       <OutstandingPaymentsPage />
+    //     </Suspense>
+    //   );
     case "reports":
       return (
         <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading payment reports...</div>}>
@@ -1229,9 +1343,17 @@ export function PaymentPageContent({
     case "record-payment":
       return <RecordPaymentPage transactionMode={transactionMode} />;
     case "edit-invoice":
-      return <EditInvoicePage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading invoice...</div>}>
+          <EditInvoicePage invoiceId={invoiceId} />
+        </Suspense>
+      );
     case "generate-invoice":
-      return <GenerateInvoicePage />;
+      return (
+        <Suspense fallback={<div className="p-gutter-xl text-sm text-on-surface-muted">Loading bookings for invoice...</div>}>
+          <GenerateInvoicePage />
+        </Suspense>
+      );
     case "invoice-settings":
     case "gst-config":
       return (

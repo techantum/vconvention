@@ -263,7 +263,13 @@ export function GuestManagementContent() {
             type="button"
             variant="primary"
             size="md"
-            onClick={() => router.push("/dashboard/add-guest")}
+            onClick={() =>
+              router.push(
+                organisationFilter !== "all"
+                  ? `/dashboard/add-guest?hotelId=${encodeURIComponent(organisationFilter)}`
+                  : "/dashboard/add-guest",
+              )
+            }
           >
             <svg
               className="w-4 h-4"

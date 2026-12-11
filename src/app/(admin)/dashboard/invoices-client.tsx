@@ -1,18 +1,37 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
 
 export type InvoiceListItem = InvoiceFolioData & {
+  id: string;
   hotelId?: string;
+  status: "draft" | "issued" | "void";
+  gstRate: number;
 };
 
 type HotelOption = {
   id: string;
   name: string;
+};
+
+const STATUS_BADGE: Record<"draft" | "issued" | "void", { label: string; className: string }> = {
+  draft: {
+    label: "Draft",
+    className: "bg-warning-container text-on-warning-container",
+  },
+  issued: {
+    label: "Issued",
+    className: "bg-success-container text-on-success-container",
+  },
+  void: {
+    label: "Void",
+    className: "bg-error-container text-on-error-container",
+  },
 };
 
 export function InvoicesClient({
@@ -27,25 +46,40 @@ export function InvoicesClient({
     () => pickDefaultVConventionHotelId(hotels) || "all",
   );
   const [gstFilter, setGstFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [billingFilter, setBillingFilter] = useState("all");
 
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase();
     return invoices.filter((inv) => {
       if (hotelFilter !== "all" && inv.hotelId !== hotelFilter) return false;
-      if (billingFilter === "corporate" && (!inv.companyName || inv.companyName === "—")) {
+      if (statusFilter !== "all" && inv.status !== statusFilter) return false;
+      if (gstFilter !== "all") {
+        const targetRate = Number(gstFilter);
+        if (Math.round(inv.gstRate) !== targetRate) return false;
+      }
+      if (
+        billingFilter === "corporate" &&
+        (!inv.guestGstin || inv.guestGstin === "—" || inv.guestGstin === "Not provided")
+      ) {
         return false;
       }
-      if (billingFilter === "guest" && inv.companyName && inv.companyName !== "—") {
+      if (
+        billingFilter === "guest" &&
+        inv.guestGstin &&
+        inv.guestGstin !== "—" &&
+        inv.guestGstin !== "Not provided"
+      ) {
         return false;
       }
       if (q) {
-        const haystack = `${inv.number} ${inv.guestName} ${inv.companyName} ${inv.bookingReference}`.toLowerCase();
+        const haystack =
+          `${inv.number} ${inv.guestName} ${inv.companyName} ${inv.bookingReference} ${inv.guestGstin}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [billingFilter, hotelFilter, invoices, search]);
+  }, [billingFilter, gstFilter, hotelFilter, invoices, search, statusFilter]);
 
   return (
     <section className="overflow-hidden rounded-card border border-border bg-surface-card">
@@ -76,7 +110,7 @@ export function InvoicesClient({
             aria-label="Filter by Organisation"
             value={hotelFilter}
             onChange={(e) => setHotelFilter(e.target.value)}
-            wrapperClassName="relative min-w-48"
+            wrapperClassName="relative min-w-44"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
           >
@@ -88,14 +122,28 @@ export function InvoicesClient({
             ))}
           </Select>
           <Select
+            aria-label="Invoice status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            wrapperClassName="relative min-w-36"
+            className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
+            iconClassName="w-4 h-4 right-3"
+          >
+            <option value="all">All Statuses</option>
+            <option value="issued">Issued</option>
+            <option value="draft">Draft</option>
+            <option value="void">Void</option>
+          </Select>
+          <Select
             aria-label="GST slab"
             value={gstFilter}
             onChange={(e) => setGstFilter(e.target.value)}
-            wrapperClassName="relative min-w-44"
+            wrapperClassName="relative min-w-36"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
           >
             <option value="all">All GST Slabs</option>
+            <option value="0">0% (No GST)</option>
             <option value="5">5%</option>
             <option value="12">12%</option>
             <option value="18">18%</option>
@@ -104,26 +152,27 @@ export function InvoicesClient({
             aria-label="Billing type"
             value={billingFilter}
             onChange={(e) => setBillingFilter(e.target.value)}
-            wrapperClassName="relative min-w-48"
+            wrapperClassName="relative min-w-40"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
           >
             <option value="all">All Billing Types</option>
             <option value="guest">Guest</option>
-            <option value="corporate">Corporate</option>
+            <option value="corporate">Corporate (GSTIN)</option>
           </Select>
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1100px] border-collapse text-left">
+        <table className="w-full min-w-[1160px] border-collapse text-left">
           <thead className="border-b border-border bg-surface">
             <tr>
               {[
                 "Invoice No.",
-                "Guest / Company",
+                "Guest / Booking",
                 "Taxable Value",
                 "GST (CGST + SGST)",
                 "Grand Total",
+                "Status",
                 "Action",
               ].map((column) => (
                 <th
@@ -141,51 +190,86 @@ export function InvoicesClient({
           <tbody className="divide-y divide-border">
             {filteredInvoices.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
-                  No invoices found.
+                <td colSpan={7} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
+                  No invoices found. Click &ldquo;Generate Invoice&rdquo; to create an invoice from a booking.
                 </td>
               </tr>
             ) : (
-              filteredInvoices.map((invoice) => (
-                <tr key={invoice.number} className="hover:bg-surface">
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-primary">
-                    {invoice.number}
-                  </td>
-                  <td className="px-gutter-lg py-gutter-md">
-                    <p className="whitespace-nowrap font-label text-label-md text-on-surface">
-                      {invoice.guestName}
-                    </p>
-                    <p className="whitespace-nowrap font-supporting text-supporting-sm text-on-surface-muted">
-                      {invoice.roomType} · {invoice.totalNights}
-                    </p>
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
-                    {invoice.netTaxableValue}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
-                    {invoice.gstOnFood === "₹0"
-                      ? `${invoice.cgst} CGST + ${invoice.sgst} SGST`
-                      : invoice.gstOnFood}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-label text-label-md text-on-surface">
-                    {invoice.grandTotal}
-                  </td>
-                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right">
-                    <div className="flex items-center justify-end gap-gutter-sm">
-                      <Button
-                        href="/dashboard/edit-invoice"
-                        variant="secondary"
-                        size="sm"
-                        className="h-9 font-label text-label-md"
-                        aria-label={`Edit ${invoice.number}`}
+              filteredInvoices.map((invoice) => {
+                const badge = STATUS_BADGE[invoice.status] ?? STATUS_BADGE.draft;
+                const isEditable = invoice.status === "draft";
+                return (
+                  <tr key={invoice.id} className="hover:bg-surface">
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
+                      <p className="font-label text-label-md text-primary">{invoice.number}</p>
+                      <p className="font-supporting text-supporting-sm text-on-surface-muted">
+                        {invoice.invoiceDate}
+                      </p>
+                    </td>
+                    <td className="px-gutter-lg py-gutter-md">
+                      <p className="whitespace-nowrap font-label text-label-md text-on-surface">
+                        {invoice.guestName}
+                      </p>
+                      <p className="whitespace-nowrap font-supporting text-supporting-sm text-on-surface-muted">
+                        {invoice.bookingReference} · {invoice.roomType} · {invoice.totalNights}
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
+                      {invoice.netTaxableValue}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
+                      {invoice.cgst} CGST + {invoice.sgst} SGST
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
+                      <p className="font-label text-label-md text-on-surface">
+                        {invoice.grandTotal}
+                      </p>
+                      {invoice.balanceDue !== "₹0" && invoice.balanceDue !== "₹0.00" ? (
+                        <p className="font-supporting text-supporting-sm text-error">
+                          Due: {invoice.balanceDue}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
+                      <span
+                        className={`inline-flex rounded-full px-gutter-md py-gutter-xs font-supporting text-supporting-sm ${badge.className}`}
                       >
-                        Edit
-                      </Button>
-                      <InvoiceFolioButton invoice={invoice} />
-                    </div>
-                  </td>
-                </tr>
-              ))
+                        {badge.label}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-gutter-lg py-gutter-md text-right">
+                      <div className="flex items-center justify-end gap-gutter-sm">
+                        <PermissionGate
+                          permission={["invoices.update", "payments_gst_invoices.update"]}
+                        >
+                          {isEditable ? (
+                            <Button
+                              href={`/dashboard/edit-invoice?id=${encodeURIComponent(invoice.id)}`}
+                              variant="secondary"
+                              size="sm"
+                              className="h-9 font-label text-label-md"
+                              aria-label={`Edit ${invoice.number}`}
+                            >
+                              Edit
+                            </Button>
+                          ) : (
+                            <Button
+                              href={`/dashboard/edit-invoice?id=${encodeURIComponent(invoice.id)}`}
+                              variant="secondary"
+                              size="sm"
+                              className="h-9 font-label text-label-md text-on-surface-muted"
+                              aria-label={`Inspect locked invoice ${invoice.number}`}
+                            >
+                              Details
+                            </Button>
+                          )}
+                        </PermissionGate>
+                        <InvoiceFolioButton invoice={invoice} showAllActions />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

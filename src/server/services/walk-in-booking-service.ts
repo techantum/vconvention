@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   guests,
+  hotels,
   roomAllocations,
   roomBlocks,
   rooms,
@@ -24,6 +25,7 @@ import {
   type RoomStatus,
 } from "@/lib/rooms/rules";
 import { AppError } from "@/lib/utils/api";
+import { maskIdNumber, validateIdNumberForType } from "@/lib/validations/guests";
 import type { CreateWalkInBookingInput } from "@/lib/validations/walk-in-bookings";
 import { listHotels } from "@/server/repositories/hotel-repository";
 import { listRatePlans } from "@/server/repositories/room-pricing-repository";
@@ -314,16 +316,36 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
   const nightlyRate =
     Math.round((rateInfo.nightlyRate + extraAdults * rateInfo.extraAdultCharge) * 100) / 100;
   const roomTariff = Math.round(nightlyRate * nights * 100) / 100;
-  const gstPercentage = await getEffectiveGstTaxPercentage();
-  const gstAmount = Math.round(roomTariff * (gstPercentage / 100) * 100) / 100;
+  const gstPercentage = input.applyGst ? await getEffectiveGstTaxPercentage() : 0;
+  const gstAmount = input.applyGst
+    ? Math.round(roomTariff * (gstPercentage / 100) * 100) / 100
+    : 0;
   const totalPayable = Math.round((roomTariff + gstAmount) * 100) / 100;
   const bookingStatus = input.action === "check_in" ? "checked_in" : "confirmed";
   const bookingCode = generateWalkInCode();
 
+  let storedIdNumber: string | null = null;
+  if (input.idNumber) {
+    const knownTypes = new Set(["aadhaar", "passport", "dl"]);
+    if (knownTypes.has(input.idProofType.toLowerCase())) {
+      const idErr = validateIdNumberForType(
+        input.idProofType.toLowerCase(),
+        input.idNumber,
+        true,
+      );
+      if (idErr) {
+        throw new AppError(400, "VALIDATION_ERROR", idErr);
+      }
+      storedIdNumber = maskIdNumber(input.idProofType.toLowerCase(), input.idNumber);
+    } else {
+      storedIdNumber = input.idNumber.trim().toUpperCase();
+    }
+  }
+
   const noteSegments = [
     `Guest Mobile: ${input.guestPhone}`,
     `Email: ${input.guestEmail}`,
-    `ID Proof: ${input.idProofType.toUpperCase()}`,
+    `ID Proof: ${input.idProofType.toUpperCase()}${storedIdNumber ? ` (${storedIdNumber})` : ""}`,
     `Payment Mode: ${input.paymentMode.toUpperCase()}`,
   ];
   if (input.specialRequests) {
@@ -512,9 +534,10 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
       .select({
         id: guests.id,
         email: guests.email,
+        idNumber: guests.idNumber,
       })
       .from(guests)
-      .where(eq(guests.phone, input.guestPhone))
+      .where(and(eq(guests.hotelId, input.hotelId), eq(guests.phone, input.guestPhone)))
       .limit(1);
 
     if (!existingGuest) {
@@ -526,7 +549,8 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
         email: input.guestEmail,
         segment: "regular",
         idProofType: input.idProofType || "aadhaar",
-        kycVerified: false,
+        idNumber: storedIdNumber,
+        kycVerified: Boolean(storedIdNumber),
         preferredCategory: category.name,
         status: "active",
         createdBy: userId,
@@ -538,6 +562,13 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
           preferredCategory: category.name,
           ...(existingGuest.email.trim() === "" && input.guestEmail
             ? { email: input.guestEmail }
+            : {}),
+          ...(storedIdNumber
+            ? {
+                idProofType: input.idProofType || "aadhaar",
+                idNumber: storedIdNumber,
+                kycVerified: true,
+              }
             : {}),
           updatedAt: new Date(),
         })
@@ -610,6 +641,11 @@ export interface GuestLookupMatch {
   guestPhone: string;
   guestEmail: string;
   idProofType: string;
+  idNumber?: string | null;
+  segment?: string | null;
+  sourceHotelId?: string | null;
+  sourceHotelName?: string | null;
+  fromOtherHotel?: boolean;
   source: "guests" | "walk_in_bookings";
 }
 
@@ -618,34 +654,16 @@ export async function lookupGuestByPhone(
   phone: string,
   hotelId?: string,
 ): Promise<GuestLookupMatch | null> {
-  const access = await requireActiveAccess(userId);
-  const hotelScope = resolveHotelScopeForWalkIn(access);
+  await requireActiveAccess(userId);
 
-  if (Array.isArray(hotelScope) && hotelScope.length === 0) {
-    return null;
-  }
-
-  if (hotelId && Array.isArray(hotelScope) && !hotelScope.includes(hotelId)) {
-    return null;
-  }
-
-  const walkInWhere = [eq(walkInBookings.guestPhone, phone)];
-  if (hotelId) {
-    walkInWhere.push(eq(walkInBookings.hotelId, hotelId));
-  } else if (Array.isArray(hotelScope)) {
-    walkInWhere.push(inArray(walkInBookings.hotelId, hotelScope));
-  }
-
-  const guestWhere = [eq(guests.phone, phone)];
-  if (hotelId) {
-    guestWhere.push(eq(guests.hotelId, hotelId));
-  } else if (Array.isArray(hotelScope)) {
-    guestWhere.push(inArray(guests.hotelId, hotelScope));
-  }
-
-  const [[latestBooking], [latestGuest]] = await Promise.all([
+  // Search across ALL hotels so a guest registered at another property can be
+  // automatically pre-filled when entering their mobile number, preferring a
+  // match in the currently selected hotel when one exists.
+  const [matchingBookings, matchingGuests] = await Promise.all([
     db
       .select({
+        hotelId: walkInBookings.hotelId,
+        hotelName: hotels.name,
         guestName: walkInBookings.guestName,
         guestPhone: walkInBookings.guestPhone,
         guestEmail: walkInBookings.guestEmail,
@@ -653,49 +671,105 @@ export async function lookupGuestByPhone(
         createdAt: walkInBookings.createdAt,
       })
       .from(walkInBookings)
-      .where(and(...walkInWhere))
+      .leftJoin(hotels, eq(walkInBookings.hotelId, hotels.id))
+      .where(eq(walkInBookings.guestPhone, phone))
       .orderBy(desc(walkInBookings.createdAt))
-      .limit(1),
+      .limit(10),
     db
       .select({
+        hotelId: guests.hotelId,
+        hotelName: hotels.name,
         fullName: guests.fullName,
         phone: guests.phone,
         email: guests.email,
         idProofType: guests.idProofType,
+        idNumber: guests.idNumber,
+        segment: guests.segment,
         updatedAt: guests.updatedAt,
       })
       .from(guests)
-      .where(and(...guestWhere))
+      .leftJoin(hotels, eq(guests.hotelId, hotels.id))
+      .where(eq(guests.phone, phone))
       .orderBy(desc(guests.updatedAt))
-      .limit(1),
+      .limit(10),
   ]);
 
-  if (!latestBooking && !latestGuest) {
+  if (matchingGuests.length === 0 && matchingBookings.length === 0) {
     return null;
   }
 
-  if (
-    latestGuest &&
-    (!latestBooking || latestGuest.updatedAt >= latestBooking.createdAt)
-  ) {
-    return {
-      guestName: latestGuest.fullName,
-      guestPhone: latestGuest.phone,
-      guestEmail: latestGuest.email,
-      idProofType: latestGuest.idProofType,
-      source: "guests",
-    };
-  }
+  // Sort candidates so records from the current hotel come first, followed by
+  // most recently updated records across all other properties.
+  const sortedGuests = [...matchingGuests].sort((a, b) => {
+    const aSame = hotelId && a.hotelId === hotelId ? 1 : 0;
+    const bSame = hotelId && b.hotelId === hotelId ? 1 : 0;
+    if (aSame !== bSame) return bSame - aSame;
+    return b.updatedAt.getTime() - a.updatedAt.getTime();
+  });
+  const sortedBookings = [...matchingBookings].sort((a, b) => {
+    const aSame = hotelId && a.hotelId === hotelId ? 1 : 0;
+    const bSame = hotelId && b.hotelId === hotelId ? 1 : 0;
+    if (aSame !== bSame) return bSame - aSame;
+    return b.createdAt.getTime() - a.createdAt.getTime();
+  });
 
-  if (latestBooking) {
-    return {
-      guestName: latestBooking.guestName,
-      guestPhone: latestBooking.guestPhone,
-      guestEmail: latestBooking.guestEmail,
-      idProofType: latestBooking.idProofType,
-      source: "walk_in_bookings",
-    };
-  }
+  const primaryGuest = sortedGuests[0] ?? null;
+  const primaryBooking = sortedBookings[0] ?? null;
 
-  return null;
+  const sameHotelGuest = Boolean(hotelId && primaryGuest?.hotelId === hotelId);
+  const sameHotelBooking = Boolean(hotelId && primaryBooking?.hotelId === hotelId);
+  const preferGuestAsPrimary = Boolean(
+    primaryGuest &&
+      (sameHotelGuest ||
+        (!sameHotelBooking &&
+          (!primaryBooking || primaryGuest.updatedAt >= primaryBooking.createdAt))),
+  );
+
+  const guestName =
+    (preferGuestAsPrimary ? primaryGuest?.fullName?.trim() : primaryBooking?.guestName?.trim()) ||
+    sortedGuests.find((g) => g.fullName.trim())?.fullName.trim() ||
+    sortedBookings.find((b) => b.guestName.trim())?.guestName.trim() ||
+    "";
+
+  const guestEmail =
+    (preferGuestAsPrimary ? primaryGuest?.email?.trim() : primaryBooking?.guestEmail?.trim()) ||
+    sortedGuests.find((g) => g.email.trim())?.email.trim() ||
+    sortedBookings.find((b) => b.guestEmail.trim())?.guestEmail.trim() ||
+    "";
+
+  const idProofType =
+    (preferGuestAsPrimary
+      ? primaryGuest?.idProofType?.trim()
+      : primaryBooking?.idProofType?.trim()) ||
+    sortedGuests.find((g) => g.idProofType.trim())?.idProofType.trim() ||
+    sortedBookings.find((b) => b.idProofType.trim())?.idProofType.trim() ||
+    "";
+
+  const idNumber =
+    sortedGuests.find((g) => g.idNumber?.trim())?.idNumber?.trim() ?? null;
+
+  const segment =
+    sortedGuests.find((g) => g.segment?.trim())?.segment?.trim() ?? null;
+
+  const primarySourceHotelId = preferGuestAsPrimary
+    ? (primaryGuest?.hotelId ?? null)
+    : (primaryBooking?.hotelId ?? null);
+  const primarySourceHotelName = preferGuestAsPrimary
+    ? (primaryGuest?.hotelName ?? null)
+    : (primaryBooking?.hotelName ?? null);
+
+  return {
+    guestName,
+    guestPhone: primaryGuest?.phone ?? primaryBooking?.guestPhone ?? phone,
+    guestEmail,
+    idProofType,
+    idNumber,
+    segment,
+    sourceHotelId: primarySourceHotelId,
+    sourceHotelName: primarySourceHotelName,
+    fromOtherHotel: Boolean(
+      hotelId && primarySourceHotelId && primarySourceHotelId !== hotelId,
+    ),
+    source: preferGuestAsPrimary ? "guests" : "walk_in_bookings",
+  };
 }

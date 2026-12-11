@@ -8,6 +8,7 @@ export async function GET(request: Request) {
     const session = await requireSession(request.headers);
     const url = new URL(request.url);
     const query = listGuestsQuerySchema.parse({
+      hotelId: url.searchParams.get("hotelId") || undefined,
       segment: url.searchParams.get("segment") || undefined,
       stayStatus: url.searchParams.get("stayStatus") || undefined,
       kycStatus: url.searchParams.get("kycStatus") || undefined,
