@@ -1,6 +1,7 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
+  miscellaneousCharges,
   roomAllocations,
   roomBlocks,
   rooms,
@@ -65,6 +66,9 @@ export type ReservationDto = {
   sourceLabel: string;
   checkInDate: string;
   checkOutDate: string;
+  roomChargesTotal: number;
+  miscChargesTotal: number;
+  miscGstTotal: number;
   totalPayable: number;
   advanceAmount: number;
   dueAmount: number;
@@ -172,11 +176,63 @@ function formatPaymentInfo(
   };
 }
 
-function toReservationDto(row: JoinedReservationRow): ReservationDto {
+type MiscChargeSummaryRow = {
+  hotelId: string;
+  roomId: string | null;
+  bookingRef: string | null;
+  amount: number;
+  quantity: number;
+  unitRate: number;
+  gstRate: number;
+  folioStatus: string;
+};
+
+function isActiveBillingMiscStatus(folioStatus: string): boolean {
+  const s = folioStatus.trim().toLowerCase();
+  return s !== "voided" && s !== "draft";
+}
+
+function isUnsettledBillingMiscStatus(folioStatus: string): boolean {
+  const s = folioStatus.trim().toLowerCase();
+  return s !== "voided" && s !== "draft" && s !== "settled" && s !== "paid";
+}
+
+function computeMiscChargeGst(item: MiscChargeSummaryRow): number {
+  const amount = Number(item.amount) || 0;
+  const gstRate = Number(item.gstRate) || 0;
+  if (amount <= 0 || gstRate <= 0) return 0;
+  const taxable = Math.round(amount / (1 + gstRate / 100));
+  return Math.max(0, amount - taxable);
+}
+
+function toReservationDto(
+  row: JoinedReservationRow,
+  hotelMiscCharges: MiscChargeSummaryRow[] = [],
+): ReservationDto {
   const { sourceKey, sourceLabel } = mapAllocationSourceToKeys(row.source, row.channelName);
-  const totalPayable = Number(row.totalPayable) || 0;
+  const roomChargesTotal = Number(row.totalPayable) || 0;
+  const matchedMisc = hotelMiscCharges.filter((ch) => {
+    if (ch.hotelId !== row.hotelId || !isActiveBillingMiscStatus(ch.folioStatus)) return false;
+    if (
+      ch.bookingRef &&
+      ch.bookingRef.trim().toLowerCase() === row.bookingCode.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return !ch.bookingRef && row.status === "checked_in" && ch.roomId === row.roomId;
+  });
+
+  // Misc charge `amount` is already GST-inclusive; never re-apply GST on top of it.
+  const miscChargesTotal = matchedMisc.reduce((sum, ch) => sum + (Number(ch.amount) || 0), 0);
+  const miscGstTotal = matchedMisc.reduce((sum, ch) => sum + computeMiscChargeGst(ch), 0);
+  const unsettledMiscTotal = matchedMisc
+    .filter((ch) => isUnsettledBillingMiscStatus(ch.folioStatus))
+    .reduce((sum, ch) => sum + (Number(ch.amount) || 0), 0);
+
+  const totalPayable = Number((roomChargesTotal + miscChargesTotal).toFixed(2));
   const advanceAmount = Number(row.advanceAmount) || 0;
-  const payment = formatPaymentInfo(row.paymentMode, advanceAmount, totalPayable);
+  const effectivePayableForBalance = Number((roomChargesTotal + unsettledMiscTotal).toFixed(2));
+  const payment = formatPaymentInfo(row.paymentMode, advanceAmount, effectivePayableForBalance);
   const isActiveBooking = row.status !== "cancelled" && row.status !== "checked_out";
   const hasPendingPayment = isActiveBooking && payment.isPendingPayment;
 
@@ -225,9 +281,12 @@ function toReservationDto(row: JoinedReservationRow): ReservationDto {
     sourceLabel,
     checkInDate: row.checkInDate,
     checkOutDate: row.checkOutDate,
+    roomChargesTotal,
+    miscChargesTotal,
+    miscGstTotal,
     totalPayable,
     advanceAmount,
-    dueAmount: payment.dueAmount,
+    dueAmount: isActiveBooking ? payment.dueAmount : 0,
     adults: Number(row.adults) || 1,
     children: Number(row.children) || 0,
     idProofType: row.idProofType ?? "",
@@ -262,11 +321,32 @@ export async function listReservationsWorkspace(userId: string, query: ListReser
       : "all";
 
   const scopedHotelIds = selectedHotelId === "all" ? hotelIds : [selectedHotelId];
-  const [allHotelRows, channelConnections] = await Promise.all([
+  const [allHotelRows, channelConnections, hotelMiscCharges] = await Promise.all([
     listReservationsForHotels(scopedHotelIds),
     listChannelConnectionsByHotelIds(scopedHotelIds),
+    scopedHotelIds.length > 0
+      ? db
+          .select({
+            hotelId: miscellaneousCharges.hotelId,
+            roomId: miscellaneousCharges.roomId,
+            bookingRef: miscellaneousCharges.bookingRef,
+            amount: miscellaneousCharges.amount,
+            quantity: miscellaneousCharges.quantity,
+            unitRate: miscellaneousCharges.unitRate,
+            gstRate: miscellaneousCharges.gstRate,
+            folioStatus: miscellaneousCharges.folioStatus,
+          })
+          .from(miscellaneousCharges)
+          .where(
+            and(
+              inArray(miscellaneousCharges.hotelId, scopedHotelIds),
+              ne(miscellaneousCharges.folioStatus, "Voided"),
+              ne(miscellaneousCharges.folioStatus, "Draft"),
+            ),
+          )
+      : Promise.resolve([]),
   ]);
-  const allDtos = allHotelRows.map(toReservationDto);
+  const allDtos = allHotelRows.map((row) => toReservationDto(row, hotelMiscCharges));
 
   const sourceMap = new Map<string, string>();
   for (const item of allDtos) {

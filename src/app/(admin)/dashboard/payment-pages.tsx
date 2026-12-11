@@ -1129,32 +1129,52 @@ async function GstReportsPage() {
   const halfPct = Math.round((gstPct / 2) * 100) / 100;
   const active = reservations.filter((r) => r.status !== "cancelled" && r.totalPayable > 0);
   const totalPayable = active.reduce((acc, r) => acc + r.totalPayable, 0);
-  const estimatedTaxable =
-    gstPct > 0 ? Math.round(totalPayable / (1 + gstPct / 100)) : Math.round(totalPayable);
-  const estimatedTotalTax = totalPayable - estimatedTaxable;
+
+  // Room GST uses configured gstPct; misc charges already carry their own gstRate (no double GST).
+  const roomChargesSum = active.reduce((acc, r) => acc + r.roomChargesTotal, 0);
+  const roomTaxable =
+    gstPct > 0 ? Math.round(roomChargesSum / (1 + gstPct / 100)) : Math.round(roomChargesSum);
+  const roomTax = roomChargesSum - roomTaxable;
+  const miscChargesSum = active.reduce((acc, r) => acc + r.miscChargesTotal, 0);
+  const miscTax = active.reduce((acc, r) => acc + r.miscGstTotal, 0);
+  const miscTaxable = Math.max(0, miscChargesSum - miscTax);
+
+  const estimatedTaxable = Math.round(roomTaxable + miscTaxable);
+  const estimatedTotalTax = Math.round(roomTax + miscTax);
   const halfTax = Math.round(estimatedTotalTax / 2);
 
   return (
     <PageFrame
       title="GST Reports"
-      description={`Live taxable booking totals and estimated GST breakdown (${gstPct}%) across active reservations.`}
+      description={`Live taxable booking totals and GST breakdown (Room ${gstPct}% + item-level Misc GST) across active reservations.`}
       showPreviewNotice={false}
     >
       <StatCards
         items={[
           { label: "Taxable value", value: INR.format(estimatedTaxable), detail: `${active.length} active bookings` },
-          { label: "CGST", value: INR.format(halfTax), detail: `Estimated ${halfPct}%` },
-          { label: "SGST", value: INR.format(estimatedTotalTax - halfTax), detail: `Estimated ${halfPct}%` },
-          { label: "Total payable", value: INR.format(totalPayable), detail: "Inclusive of tax" },
+          { label: "CGST", value: INR.format(halfTax), detail: `Room ${halfPct}% + Misc CGST` },
+          { label: "SGST", value: INR.format(estimatedTotalTax - halfTax), detail: `Room ${halfPct}% + Misc SGST` },
+          { label: "Total payable", value: INR.format(totalPayable), detail: "Inclusive of tax (no double GST)" },
         ]}
       />
       <DataTable
         title="Active booking tax summary"
-        columns={["Booking Code", "Guest", "Hotel", "Total Payable", "Advance Paid", "Status"]}
+        columns={[
+          "Booking Code",
+          "Guest",
+          "Hotel",
+          "Room (incl. GST)",
+          "Misc (incl. GST)",
+          "Total Payable",
+          "Advance Paid",
+          "Status",
+        ]}
         rows={active.slice(0, 25).map((r) => [
           r.bookingCode,
           r.guestName,
           r.hotelName,
+          INR.format(r.roomChargesTotal),
+          INR.format(r.miscChargesTotal),
           INR.format(r.totalPayable),
           INR.format(r.advanceAmount),
           r.statusLabel,

@@ -86,6 +86,7 @@ export type CheckoutMiscChargeRow = {
   bookingRef: string | null;
   chargeCategory: string;
   description: string;
+  gstRate: number;
   amount: number;
   folioStatus: string;
   createdAt: Date;
@@ -229,6 +230,7 @@ export async function listCheckoutSourceRecords(
         bookingRef: miscellaneousCharges.bookingRef,
         chargeCategory: miscellaneousCharges.chargeCategory,
         description: miscellaneousCharges.description,
+        gstRate: miscellaneousCharges.gstRate,
         amount: miscellaneousCharges.amount,
         folioStatus: miscellaneousCharges.folioStatus,
         createdAt: miscellaneousCharges.createdAt,

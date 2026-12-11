@@ -25,6 +25,7 @@ type CheckoutChargeItemDto = {
   chargeCode: string;
   chargeCategory: string;
   description: string;
+  gstRate?: number;
   amount: number;
   folioStatus: string;
 };
@@ -857,7 +858,9 @@ export function CheckoutsContent() {
                   checkoutTarget.miscCharges.map((ch) => (
                     <div key={ch.id} className="flex items-center justify-between text-supporting-sm">
                       <span className="text-on-surface-muted">
-                        {`${ch.chargeCategory}: ${ch.description} (${ch.folioStatus})`}
+                        {`${ch.chargeCategory}: ${ch.description} (${
+                          ch.gstRate && ch.gstRate > 0 ? `incl. ${ch.gstRate}% GST • ` : ""
+                        }${ch.folioStatus})`}
                       </span>
                       <span className="font-label text-on-surface tabular-nums">
                         {formatInr(ch.amount)}
@@ -931,14 +934,19 @@ export function CheckoutsContent() {
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                <div className="flex flex-col gap-1.5">
-                  <label
-                    htmlFor="checkout-inspection-action"
-                    className="font-label text-label-md text-on-surface"
-                  >
-                    Checkout Inspection ({checkoutTarget.inspectionLabel})
-                  </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 items-end gap-gutter-md">
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="checkout-inspection-action"
+                      className="font-label text-label-md text-on-surface whitespace-nowrap"
+                    >
+                      Checkout Inspection
+                    </label>
+                    <span className="truncate rounded-full bg-surface-muted px-2 py-0.5 font-supporting text-[11px] text-on-surface-muted">
+                      {checkoutTarget.inspectionLabel}
+                    </span>
+                  </div>
                   <Select
                     id="checkout-inspection-action"
                     aria-label="Checkout Inspection Action"
@@ -952,15 +960,15 @@ export function CheckoutsContent() {
                     className="w-full pl-3 pr-9"
                     iconClassName="w-4 h-4 right-3"
                   >
-                    <option value="mark_passed">Mark Checkout Inspection Cleared</option>
-                    <option value="schedule_audit">Schedule / Queue Checkout Audit</option>
+                    <option value="mark_passed">Mark Inspection Cleared</option>
+                    <option value="schedule_audit">Queue Checkout Audit</option>
                     <option value="keep">Keep Current Status</option>
                   </Select>
                 </div>
-                <div className="flex flex-col gap-1.5">
+                <div className="flex min-w-0 flex-col gap-1.5">
                   <label
                     htmlFor="checkout-next-room-status"
-                    className="font-label text-label-md text-on-surface"
+                    className="font-label text-label-md text-on-surface whitespace-nowrap"
                   >
                     Room Status After Checkout
                   </label>
@@ -975,7 +983,7 @@ export function CheckoutsContent() {
                     className="w-full pl-3 pr-9"
                     iconClassName="w-4 h-4 right-3"
                   >
-                    <option value="cleaning">Cleaning / Inspection Queue</option>
+                    <option value="cleaning">Cleaning / Inspection</option>
                     <option value="maintenance">Maintenance Required</option>
                   </Select>
                 </div>
