@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
 import { loginSchema } from "@/lib/validations/auth";
 
 const fieldClassName =
-  "h-10 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface outline-none transition-colors duration-150 placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20";
+  "h-11 w-full rounded-control border border-white/15 bg-black/25 px-3.5 text-sm !text-white outline-none transition-all duration-150 placeholder:!text-white/45 backdrop-blur-md focus:border-white/40 focus:bg-black/35 focus:ring-2 focus:ring-primary/40";
 
 export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,6 +33,7 @@ export function LoginForm() {
     const result = await authClient.signIn.email({
       email: parsed.data.email,
       password: parsed.data.password,
+      rememberMe,
     });
     setPending(false);
 
@@ -44,8 +47,11 @@ export function LoginForm() {
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
-      <label className="grid gap-1.5 text-[13px] leading-[18px] font-medium text-on-surface" htmlFor="email">
-        Email
+      <label
+        className="grid gap-1.5 text-[13px] leading-[18px] font-medium !text-white/90"
+        htmlFor="email"
+      >
+        Email address
         <input
           id="email"
           name="email"
@@ -57,7 +63,11 @@ export function LoginForm() {
           className={fieldClassName}
         />
       </label>
-      <label className="grid gap-1.5 text-[13px] leading-[18px] font-medium text-on-surface" htmlFor="password">
+
+      <label
+        className="grid gap-1.5 text-[13px] leading-[18px] font-medium !text-white/90"
+        htmlFor="password"
+      >
         Password
         <span className="relative block">
           <input
@@ -66,30 +76,74 @@ export function LoginForm() {
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             required
-            className={`${fieldClassName} pr-16`}
+            placeholder="Enter your password"
+            className={`${fieldClassName} pr-11`}
           />
           <button
             type="button"
-            className="absolute top-1/2 right-3 -translate-y-1/2 text-xs font-medium text-on-surface-muted hover:text-on-surface"
+            className="absolute top-1/2 right-2.5 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-control !text-white/70 transition-colors hover:bg-white/10 hover:!text-white cursor-pointer"
             onClick={() => setShowPassword((current) => !current)}
+            aria-label={showPassword ? "Hide password" : "Show password"}
             aria-pressed={showPassword}
           >
-            {showPassword ? "Hide" : "Show"}
+            {showPassword ? (
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                <line x1="1" y1="1" x2="23" y2="23" />
+              </svg>
+            ) : (
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            )}
           </button>
         </span>
       </label>
+
+      <div className="flex items-center justify-between pt-0.5 text-xs">
+        <label className="inline-flex cursor-pointer items-center gap-2 !text-white/80 select-none">
+          <input
+            type="checkbox"
+            checked={rememberMe}
+            onChange={(e) => setRememberMe(e.target.checked)}
+            className="h-4 w-4 rounded border-white/25 bg-white/10 accent-[var(--color-primary-button)] cursor-pointer"
+          />
+          <span>Keep me signed in</span>
+        </label>
+      </div>
+
       {error ? (
-        <p role="alert" className="rounded-control bg-error-container px-3 py-2 text-sm text-on-error-container">
+        <p
+          role="alert"
+          className="rounded-control border border-red-400/30 bg-red-500/15 px-3 py-2 text-sm text-red-200 backdrop-blur-md"
+        >
           {error}
         </p>
       ) : null}
-      <button
-        type="submit"
-        disabled={pending}
-        className="mt-1 h-10 rounded-control bg-primary text-sm font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {pending ? "Signing in..." : "Sign in"}
-      </button>
+
+      <Button type="submit" variant="primary" size="lg" disabled={pending} className="mt-1 w-full">
+        {pending ? "Signing in..." : "Login"}
+      </Button>
     </form>
   );
 }

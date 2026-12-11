@@ -4,6 +4,7 @@ import {
   hotels,
   miscellaneousCharges,
   otaReservations,
+  paymentTransactions,
   roomAllocations,
   roomCategories,
   roomInspectionsVerifications,
@@ -43,6 +44,7 @@ export type CheckoutChargeItemDto = {
   chargeCode: string;
   chargeCategory: string;
   description: string;
+  gstRate: number;
   amount: number;
   folioStatus: string;
 };
@@ -354,9 +356,20 @@ function resolveStayMiscCharges(
       chargeCode: ch.chargeCode,
       chargeCategory: ch.chargeCategory,
       description: ch.description,
+      gstRate: Number(ch.gstRate) || 0,
       amount: Number(ch.amount) || 0,
       folioStatus: ch.folioStatus,
     }));
+}
+
+function isUnsettledMiscCharge(folioStatus: string): boolean {
+  const normalized = folioStatus.trim().toLowerCase();
+  return (
+    normalized !== "voided" &&
+    normalized !== "draft" &&
+    normalized !== "settled" &&
+    normalized !== "paid"
+  );
 }
 
 function buildPendingFolioLabel(
@@ -367,7 +380,7 @@ function buildPendingFolioLabel(
   if (pendingBalance <= 0.01) {
     return "₹0 (Settled)";
   }
-  const unpaidMisc = miscCharges.filter((c) => c.folioStatus !== "Posted to Folio");
+  const unpaidMisc = miscCharges.filter((c) => isUnsettledMiscCharge(c.folioStatus));
   if (roomBalanceDue > 0.01 && unpaidMisc.length > 0) {
     return `${formatInrAmount(pendingBalance)} (Room + ${unpaidMisc[0]!.chargeCategory})`;
   }
@@ -432,7 +445,7 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
       stayStatus === "checked-out"
         ? 0
         : miscItems
-            .filter((item) => item.folioStatus !== "Posted to Folio")
+            .filter((item) => isUnsettledMiscCharge(item.folioStatus))
             .reduce((sum, item) => sum + item.amount, 0);
 
     const roomBalanceDue =
@@ -440,7 +453,7 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
     const pendingBalance =
       stayStatus === "checked-out"
         ? 0
-        : Math.max(0, Number((roomBalanceDue + unpaidMiscTotal).toFixed(2)));
+        : Math.max(0, Number((roomChargesTotal + unpaidMiscTotal - rawAdvance).toFixed(2)));
     const folioKey: CheckoutFolioKey = pendingBalance > 0.01 ? "pending" : "settled";
 
     const audit = auditByEntityId.get(row.walkInId);
@@ -546,14 +559,14 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
       stayStatus === "checked-out"
         ? 0
         : miscItems
-            .filter((item) => item.folioStatus !== "Posted to Folio")
+            .filter((item) => isUnsettledMiscCharge(item.folioStatus))
             .reduce((sum, item) => sum + item.amount, 0);
     const roomBalanceDue =
       stayStatus === "checked-out" ? 0 : Math.max(0, Number((roomChargesTotal - advancePaid).toFixed(2)));
     const pendingBalance =
       stayStatus === "checked-out"
         ? 0
-        : Math.max(0, Number((roomBalanceDue + unpaidMiscTotal).toFixed(2)));
+        : Math.max(0, Number((roomChargesTotal + unpaidMiscTotal - advancePaid).toFixed(2)));
     const folioKey: CheckoutFolioKey = pendingBalance > 0.01 ? "pending" : "settled";
 
     const inspection = resolveInspectionInfo(
@@ -789,7 +802,9 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
         and(
           eq(miscellaneousCharges.hotelId, hotelId),
           ne(miscellaneousCharges.folioStatus, "Voided"),
-          ne(miscellaneousCharges.folioStatus, "Posted to Folio"),
+          ne(miscellaneousCharges.folioStatus, "Draft"),
+          ne(miscellaneousCharges.folioStatus, "Settled"),
+          ne(miscellaneousCharges.folioStatus, "Paid"),
           or(
             eq(miscellaneousCharges.bookingRef, bookingCode),
             eq(miscellaneousCharges.roomId, roomId),
@@ -798,6 +813,7 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
       );
 
     const matchingUnpaidMisc = roomChargesRows.filter((ch) => {
+      if (!isUnsettledMiscCharge(ch.folioStatus)) return false;
       if (ch.bookingRef && ch.bookingRef.trim().toLowerCase() === bookingCode.trim().toLowerCase()) {
         return true;
       }
@@ -806,7 +822,10 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
 
     const unpaidMiscTotal = matchingUnpaidMisc.reduce((sum, ch) => sum + (Number(ch.amount) || 0), 0);
     const roomBalanceDue = Math.max(0, Number((roomChargesTotal - currentAdvance).toFixed(2)));
-    const totalBalanceDue = Math.max(0, Number((roomBalanceDue + unpaidMiscTotal).toFixed(2)));
+    const totalBalanceDue = Math.max(
+      0,
+      Number((roomChargesTotal + unpaidMiscTotal - currentAdvance).toFixed(2)),
+    );
 
     if (totalBalanceDue > 0.01) {
       if (!input.collectBalance || input.collectedAmount + 0.01 < totalBalanceDue) {
@@ -862,16 +881,48 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
         .where(eq(roomAllocations.id, allocationId));
     }
 
-    if (matchingUnpaidMisc.length > 0 && input.collectBalance) {
+    if (matchingUnpaidMisc.length > 0 && (input.collectBalance || totalBalanceDue <= 0.01)) {
       for (const ch of matchingUnpaidMisc) {
         await tx
           .update(miscellaneousCharges)
           .set({
-            folioStatus: "Posted to Folio",
+            folioStatus: "Settled",
             updatedAt: checkoutTimestamp,
           })
           .where(eq(miscellaneousCharges.id, ch.id));
       }
+    }
+
+    if (input.collectBalance && input.collectedAmount > 0.01) {
+      const normalizedMethod =
+        input.paymentMode === "upi"
+          ? "upi"
+          : input.paymentMode === "edc"
+            ? "card"
+            : "cash";
+      await tx.insert(paymentTransactions).values({
+        hotelId,
+        walkInId: input.recordKind === "walk_in" ? input.recordId : null,
+        allocationId: allocationId ?? null,
+        bookingCode,
+        guestName,
+        paymentType: normalizedMethod === "cash" ? "payment" : "edc",
+        method: normalizedMethod,
+        flow: normalizedMethod === "cash" ? "counter" : "terminal",
+        provider: normalizedMethod === "cash" ? "cash-desk" : "checkout-desk",
+        amount: input.collectedAmount.toFixed(2),
+        currency: "INR",
+        status: "succeeded",
+        idempotencyKey: `checkout-${bookingCode}-${checkoutTimestamp.getTime()}`,
+        receivedBy: userId,
+        notes:
+          unpaidMiscTotal > 0
+            ? `Checkout settlement (Room + Misc incl. GST)`
+            : `Checkout balance settlement`,
+        createdBy: userId,
+        createdAt: checkoutTimestamp,
+        updatedAt: checkoutTimestamp,
+      });
     }
 
     let inspectionLabel = "Pending Audit";

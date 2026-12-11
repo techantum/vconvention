@@ -218,7 +218,7 @@ export function DashboardOverviewClient({
           <div>
             <h1 className="font-title text-page-title text-on-surface">Dashboard</h1>
             <p className="mt-1 font-body text-body-md text-on-surface-muted">
-              Live hotel operations and bookings from your connected modules.
+              Welcome back! Here&apos;s an overview of your hotel operations.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-md">
