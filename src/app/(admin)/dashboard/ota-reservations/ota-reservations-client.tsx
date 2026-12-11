@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   formatInr,
   formatIstDate,
@@ -131,9 +133,6 @@ export function OtaReservationsClient({
   const [channelFilter, setChannelFilter] = useState("all");
   const [syncStateFilter, setSyncStateFilter] = useState("all");
 
-  // Detail modal
-  const [viewing, setViewing] = useState<OtaReservation | null>(null);
-
   // Assign room modal
   const [assigning, setAssigning] = useState<OtaReservation | null>(null);
   const [allAssignRooms, setAllAssignRooms] = useState<RoomOption[]>([]);
@@ -189,7 +188,14 @@ export function OtaReservationsClient({
       if (!active) return;
 
       if (hotelRes.ok && hotelJson.ok && Array.isArray(hotelJson.data?.hotels)) {
-        setHotels(hotelJson.data.hotels as HotelOption[]);
+        const fetchedHotels = hotelJson.data.hotels as HotelOption[];
+        setHotels(fetchedHotels);
+        if (fetchedHotels.length > 0) {
+          const defaultId = pickDefaultVConventionHotelId(fetchedHotels);
+          if (defaultId) {
+            setSelectedHotelId((prev) => (prev === "all" ? defaultId : prev));
+          }
+        }
       }
       if (resRes.ok && resJson.ok) {
         setReservations(resJson.data.reservations ?? []);
@@ -454,7 +460,7 @@ export function OtaReservationsClient({
               <option value="all">All Hotels</option>
               {hotels.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name} ({h.code})
+                  {displayHotelName(h.name)}
                 </option>
               ))}
             </Select>
@@ -633,7 +639,7 @@ export function OtaReservationsClient({
                     <th className="whitespace-nowrap px-4 py-3">Gross / Net Payout</th>
                     <th className="whitespace-nowrap px-4 py-3">Payment Type</th>
                     <th className="whitespace-nowrap px-4 py-3">Sync Status</th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right">Action</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -691,23 +697,23 @@ export function OtaReservationsClient({
                         <td className="whitespace-nowrap px-4 py-3 text-right">
                           <div className="inline-flex items-center gap-2">
                             {r.syncState === "pending_mapping" ? (
-                              <button
-                                type="button"
-                                onClick={() => void openAssignModal(r)}
-                                className="h-8 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90"
+                              <Link
+                                href="/dashboard/ota-reservations/assign"
+                                onClick={() => setRouteState("ota-reservation-assign", { id: r.id })}
+                                className="inline-flex h-8 items-center rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90"
                               >
                                 Assign Room
-                              </button>
+                              </Link>
                             ) : r.syncState === "error" ? (
                               <>
                                 {!r.allocationId ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => void openAssignModal(r)}
-                                    className="h-8 rounded-control border border-border px-2.5 text-xs font-medium text-on-surface hover:bg-surface-muted"
+                                  <Link
+                                    href="/dashboard/ota-reservations/assign"
+                                    onClick={() => setRouteState("ota-reservation-assign", { id: r.id })}
+                                    className="inline-flex h-8 items-center rounded-control border border-border px-2.5 text-xs font-medium text-on-surface hover:bg-surface-muted"
                                   >
                                     Assign
-                                  </button>
+                                  </Link>
                                 ) : null}
                                 <button
                                   type="button"
@@ -720,13 +726,13 @@ export function OtaReservationsClient({
                               </>
                             ) : null}
 
-                            <button
-                              type="button"
-                              onClick={() => setViewing(r)}
-                              className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
+                            <Link
+                              href="/dashboard/ota-reservations/details"
+                              onClick={() => setRouteState("ota-reservation-details", { id: r.id })}
+                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
                             >
                               View
-                            </button>
+                            </Link>
                           </div>
                         </td>
                       </tr>
@@ -750,248 +756,6 @@ export function OtaReservationsClient({
         </div>
       </div>
 
-      {/* View Details Modal */}
-      {viewing ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-card border border-border bg-surface-card p-6 shadow-lg">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-on-surface">{viewing.guestName}</h2>
-                <p className="font-mono text-xs text-on-surface-muted">
-                  OTA Ref: {viewing.externalBookingId} • Revision: {viewing.externalRevisionId}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                className="text-sm text-on-surface-muted hover:text-on-surface"
-              >
-                ✕
-              </button>
-            </div>
-
-            {viewing.conflictMessage ? (
-              <div className="mt-4 rounded-control border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
-                {viewing.conflictMessage}
-              </div>
-            ) : null}
-
-            <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4 text-sm">
-              <div>
-                <dt className="text-xs text-on-surface-muted">OTA Booking ID</dt>
-                <dd className="font-mono text-xs font-medium text-on-surface">
-                  {viewing.externalBookingId}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Hotel Booking ID</dt>
-                <dd className="font-mono text-xs font-medium text-primary">
-                  {viewing.hotelBookingId ?? viewing.reservationCode ?? "Pending"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Channel</dt>
-                <dd className="font-medium text-on-surface">{viewing.channelName}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Hotel &amp; Category</dt>
-                <dd className="font-medium text-on-surface">
-                  {viewing.hotelName} • {viewing.roomCategoryName ?? "Unmapped"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Assigned Room</dt>
-                <dd className="font-medium text-on-surface">
-                  {viewing.roomNumber ? `Room ${viewing.roomNumber}` : "Not assigned"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Stay Dates (IST)</dt>
-                <dd className="font-medium text-on-surface">
-                  {formatIstDate(viewing.checkInDate)} → {formatIstDate(viewing.checkOutDate)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Guests</dt>
-                <dd className="font-medium text-on-surface">
-                  {viewing.adults} Adult{viewing.adults === 1 ? "" : "s"}
-                  {viewing.children > 0 ? `, ${viewing.children} Child` : ""}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Gross / Commission / Net (INR)</dt>
-                <dd className="font-medium text-on-surface">
-                  {formatInr(viewing.grossAmount)} / {formatInr(viewing.commissionAmount)} /{" "}
-                  {formatInr(viewing.netAmount)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-on-surface-muted">Channex Ack (IST)</dt>
-                <dd className="font-medium text-on-surface">
-                  {viewing.acknowledgedAt
-                    ? formatIstDateTime(viewing.acknowledgedAt)
-                    : "Pending acknowledgement"}
-                </dd>
-              </div>
-              {viewing.guestEmail ? (
-                <div>
-                  <dt className="text-xs text-on-surface-muted">Guest Email</dt>
-                  <dd className="truncate text-on-surface">{viewing.guestEmail}</dd>
-                </div>
-              ) : null}
-              {viewing.guestPhone ? (
-                <div>
-                  <dt className="text-xs text-on-surface-muted">Guest Phone</dt>
-                  <dd className="text-on-surface">{viewing.guestPhone}</dd>
-                </div>
-              ) : null}
-            </dl>
-
-            <div className="mt-6 flex justify-end gap-2">
-              {viewing.bookingStatus !== "cancelled" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = viewing;
-                    setViewing(null);
-                    void openAssignModal(target);
-                  }}
-                  className="h-9 rounded-control border border-border px-4 text-xs font-medium text-on-surface hover:bg-surface-muted"
-                >
-                  {viewing.roomNumber ? "Reassign Room" : "Assign Room"}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                className="h-9 rounded-control bg-primary px-4 text-xs font-medium text-on-primary hover:opacity-90"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Assign Room Modal */}
-      {assigning ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-card border border-border bg-surface-card p-6 shadow-lg">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-on-surface">Assign Physical Room</h2>
-              <button
-                type="button"
-                onClick={() => setAssigning(null)}
-                className="text-sm text-on-surface-muted hover:text-on-surface"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-on-surface-muted">
-              {assigning.guestName} • {assigning.externalBookingId} (
-              {formatIstDateRange(assigning.checkInDate, assigning.checkOutDate)})
-            </p>
-
-            <div className="mt-3 flex items-center justify-between rounded-control border border-border bg-surface px-3 py-2 text-xs">
-              <span className="text-on-surface-muted">Customer&apos;s Chosen Room Type</span>
-              <span className="font-semibold text-on-surface">
-                {assigning.roomCategoryName ?? "Unmapped OTA Room Type"}
-              </span>
-            </div>
-
-            <form onSubmit={handleAssignSubmit} className="mt-4 space-y-4">
-              {assignError ? (
-                <div
-                  role="alert"
-                  className="rounded-control border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
-                >
-                  {assignError}
-                </div>
-              ) : null}
-              <div>
-                <label className="block text-xs font-medium text-on-surface-muted">
-                  {assigning.roomCategoryName && !showAllCategories
-                    ? `Select ${assigning.roomCategoryName} Room`
-                    : "Select Room"}
-                </label>
-                {loadingRooms ? (
-                  <p className="mt-2 text-xs text-on-surface-muted">Loading matching rooms...</p>
-                ) : visibleAssignRooms.length === 0 ? (
-                  <p className="mt-2 text-xs text-amber-700">
-                    {assigning.roomCategoryName && !showAllCategories
-                      ? `No free rooms available in "${assigning.roomCategoryName}" for these dates. Enable "Show other room categories" below to upgrade or override.`
-                      : "No free rooms available in this hotel for these stay dates."}
-                  </p>
-                ) : (
-                  <Select
-                    required
-                    value={selectedRoomId}
-                    onChange={(e) => setSelectedRoomId(e.target.value)}
-                    wrapperClassName="relative mt-1 w-full"
-                    className="w-full bg-surface text-sm"
-                  >
-                    {visibleAssignRooms.map((room) => (
-                      <option key={room.id} value={room.id}>
-                        Room {room.roomNumber} (Floor {room.floor}
-                        {room.categoryName ? ` • ${room.categoryName}` : ""})
-                      </option>
-                    ))}
-                  </Select>
-                )}
-
-                {assigning.roomCategoryId ? (
-                  <label className="mt-2.5 flex items-center gap-2 text-xs text-on-surface-muted cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showAllCategories}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setShowAllCategories(checked);
-                        const nextList = checked
-                          ? allAssignRooms
-                          : allAssignRooms.filter((r) => r.categoryId === assigning.roomCategoryId);
-                        setSelectedRoomId(nextList[0]?.id ?? "");
-                      }}
-                      className="h-3.5 w-3.5 rounded border-border"
-                    />
-                    Show other room categories (upgrade / override)
-                  </label>
-                ) : null}
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-on-surface-muted">
-                  Assignment Notes (optional)
-                </label>
-                <input
-                  type="text"
-                  value={assignNotes}
-                  onChange={(e) => setAssignNotes(e.target.value)}
-                  placeholder="e.g. Front-desk manual allocation"
-                  className="mt-1 h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-on-surface"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAssigning(null)}
-                  className="h-9 rounded-control border border-border px-4 text-xs font-medium text-on-surface hover:bg-surface-muted"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingAssign || !selectedRoomId}
-                  className="h-9 rounded-control bg-primary px-4 text-xs font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
-                >
-                  {submittingAssign ? "Assigning..." : "Confirm Room Assignment"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
     </DashboardShell>
   );
 }

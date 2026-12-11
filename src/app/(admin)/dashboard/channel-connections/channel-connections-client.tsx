@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@/components/ui/select";
-import { findCatalogChannel, OTA_CHANNEL_CATALOG } from "@/lib/ota/types";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { findCatalogChannel } from "@/lib/ota/types";
 import { formatIstDateTime } from "@/lib/utils/indian-format";
 import type {
   ChannelConnectionDTO,
@@ -61,6 +63,7 @@ export function ChannelConnectionsClient({
   initialHotelId: string;
   initialOverview: ChannelConnectionsOverview;
 }) {
+  const router = useRouter();
   const [selectedHotelId, setSelectedHotelId] = useState(initialHotelId);
   const [overview, setOverview] = useState<ChannelConnectionsOverview>(initialOverview);
   const [loadingHotel, setLoadingHotel] = useState(false);
@@ -75,32 +78,6 @@ export function ChannelConnectionsClient({
     return saved === null ? true : saved === "true";
   });
   const autoSyncBusyRef = useRef(false);
-
-  // Connect / Configure Modal State
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingConnection, setEditingConnection] = useState<ChannelConnectionDTO | null>(null);
-  const [formHotelId, setFormHotelId] = useState(
-    initialHotelId !== "all" ? initialHotelId : (initialOverview.connections[0]?.hotelId ?? hotels[0]?.id ?? ""),
-  );
-  const [formChannelCode, setFormChannelCode] = useState("BDC");
-  const [formChannelName, setFormChannelName] = useState("Booking.com");
-  const [formExternalPropertyId, setFormExternalPropertyId] = useState("");
-  const [formChannexPropertyId, setFormChannexPropertyId] = useState("");
-  const [formApiKey, setFormApiKey] = useState("");
-  const [formCommission, setFormCommission] = useState("15");
-  const [formIsSyncEnabled, setFormIsSyncEnabled] = useState(true);
-  const [savingForm, setSavingForm] = useState(false);
-
-  // Channex Property Helper state
-  const [channexProps, setChannexProps] = useState<
-    Array<{ id: string; title: string; currency: string; country: string }>
-  >([]);
-  const [loadingChannexProps, setLoadingChannexProps] = useState(false);
-  const [creatingChannexProp, setCreatingChannexProp] = useState(false);
-  const [modalNotice, setModalNotice] = useState<string | null>(null);
-  const [modalError, setModalError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const hotelNameById = new Map(hotels.map((h) => [h.id, h.name]));
 
@@ -175,232 +152,17 @@ export function ChannelConnectionsClient({
   }
 
   function openCreateModal() {
-    const first = OTA_CHANNEL_CATALOG[0];
-    setEditingConnection(null);
-    setFormHotelId(
+    const targetHotelId =
       selectedHotelId !== "all"
         ? selectedHotelId
-        : (overview.connections[0]?.hotelId ?? hotels[0]?.id ?? ""),
-    );
-    setFormChannelCode(first.code);
-    setFormChannelName(first.name);
-    setFormExternalPropertyId("");
-    setFormChannexPropertyId("");
-    setFormApiKey("");
-    setFormCommission(String(first.defaultCommission));
-    setFormIsSyncEnabled(true);
-    setModalNotice(null);
-    setModalError(null);
-    setConfirmDelete(false);
-    setShowAdvanced(false);
-    setModalOpen(true);
+        : (overview.connections[0]?.hotelId ?? hotels[0]?.id ?? "");
+    setRouteState("channel-connections", { hotelId: targetHotelId });
+    router.push("/dashboard/channel-connections/create");
   }
 
   function openEditModal(conn: ChannelConnectionDTO) {
-    setEditingConnection(conn);
-    setFormHotelId(conn.hotelId);
-    setFormChannelCode(conn.channelCode);
-    setFormChannelName(conn.channelName);
-    setFormExternalPropertyId(conn.externalPropertyId);
-    setFormChannexPropertyId(conn.channexPropertyId ?? "");
-    setFormApiKey("");
-    setFormCommission(String(conn.commissionPercent));
-    setFormIsSyncEnabled(conn.isSyncEnabled);
-    setModalNotice(null);
-    setModalError(null);
-    setConfirmDelete(false);
-    setShowAdvanced(true);
-    setModalOpen(true);
-  }
-
-  async function handlePullChannexProperties() {
-    setLoadingChannexProps(true);
-    setModalNotice(null);
-    try {
-      const res = await fetch("/api/ota/channex/properties", { credentials: "same-origin" });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? "Failed to pull Channex properties.");
-      }
-      const list = json.data?.properties ?? [];
-      setChannexProps(list);
-      setModalNotice(
-        list.length > 0
-          ? `Found ${list.length} Channex propert${list.length === 1 ? "y" : "ies"}. Select one below to auto-fill.`
-          : "No properties found in Channex yet. Click \"Auto-Create in Channex\" to create one.",
-      );
-    } catch (error) {
-      setModalNotice(error instanceof Error ? error.message : "Failed to load Channex properties.");
-    } finally {
-      setLoadingChannexProps(false);
-    }
-  }
-
-  async function handleAutoCreateChannexProperty() {
-    const targetHotelId = editingConnection ? editingConnection.hotelId : formHotelId;
-    if (!targetHotelId) return;
-    setCreatingChannexProp(true);
-    setModalNotice(null);
-    try {
-      const res = await fetch("/api/ota/channex/properties", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hotelId: targetHotelId }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? "Failed to create Channex property.");
-      }
-      const propId: string = json.data.propertyId;
-      setFormChannexPropertyId(propId);
-      if (!formExternalPropertyId.trim() || formChannelCode === "CHX") {
-        setFormExternalPropertyId(propId);
-      }
-      setModalNotice(
-        `${json.data.message} Property ID filled: ${propId}`,
-      );
-    } catch (error) {
-      setModalNotice(
-        error instanceof Error ? error.message : "Failed to auto-create Channex property.",
-      );
-    } finally {
-      setCreatingChannexProp(false);
-    }
-  }
-
-  function handleChannelSelectChange(code: string) {
-    setFormChannelCode(code);
-    const catalog = findCatalogChannel(code);
-    if (catalog) {
-      setFormChannelName(catalog.name);
-      setFormCommission(String(catalog.defaultCommission));
-    }
-  }
-
-  async function handleFormSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const targetHotelId = editingConnection ? editingConnection.hotelId : formHotelId;
-    if (!targetHotelId) {
-      setModalError("Please select a hotel property.");
-      return;
-    }
-    const parsedCommission = formCommission.trim() === "" ? NaN : Number(formCommission);
-    if (!Number.isFinite(parsedCommission) || parsedCommission < 0 || parsedCommission > 100) {
-      setModalError("OTA Commission must be a valid percentage between 0% and 100%.");
-      return;
-    }
-
-    setSavingForm(true);
-    setModalError(null);
-    setFeedback(null);
-
-    try {
-      if (editingConnection) {
-        const res = await fetch(`/api/ota/connections/${editingConnection.id}`, {
-          method: "PATCH",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            channelName: formChannelName,
-            externalPropertyId: formExternalPropertyId,
-            channexPropertyId: formChannexPropertyId || null,
-            ...(formApiKey.trim() ? { apiKey: formApiKey.trim() } : {}),
-            commissionPercent: parsedCommission,
-            isSyncEnabled: formIsSyncEnabled,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json?.error?.message ?? "Failed to update channel connection.");
-        }
-        setFeedback({ type: "success", text: `${formChannelName} configuration updated.` });
-      } else if (!showAdvanced && !formExternalPropertyId.trim()) {
-        // Simple 1-click flow: auto-create property, save connection, push rooms/rates, map & sync!
-        const res = await fetch("/api/ota/quick-connect", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            hotelId: targetHotelId,
-            channelCode: formChannelCode,
-            channelName: formChannelName,
-            commissionPercent: parsedCommission,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json?.error?.message ?? "Automatic setup failed.");
-        }
-        const d = json.data;
-        setFeedback({
-          type: "success",
-          text: `${formChannelName} connected & synced! ${d.mappedCount} room type(s) mapped and ${d.availabilityPushed} availability updates pushed.`,
-        });
-      } else {
-        const res = await fetch("/api/ota/connections", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            hotelId: targetHotelId,
-            provider: "channex",
-            channelCode: formChannelCode,
-            channelName: formChannelName,
-            externalPropertyId: formExternalPropertyId,
-            channexPropertyId: formChannexPropertyId || null,
-            apiKey: formApiKey.trim() || null,
-            commissionPercent: parsedCommission,
-            isSyncEnabled: formIsSyncEnabled,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json?.error?.message ?? "Failed to connect channel.");
-        }
-        const modeLabel =
-          json.data?.connectionTest?.mode === "live" ? "Channex Live API" : "Channex Simulation";
-        setFeedback({
-          type: "success",
-          text: `${formChannelName} connected via ${modeLabel}.`,
-        });
-      }
-
-      setModalOpen(false);
-      await refreshOverview(selectedHotelId);
-    } catch (error) {
-      setModalError(
-        error instanceof Error ? error.message : "Could not save channel connection.",
-      );
-    } finally {
-      setSavingForm(false);
-    }
-  }
-
-  async function handleDeleteConnection(conn: ChannelConnectionDTO) {
-    setSavingForm(true);
-    setModalError(null);
-    setFeedback(null);
-    try {
-      const res = await fetch(`/api/ota/connections/${conn.id}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? "Failed to delete channel connection.");
-      }
-      setModalOpen(false);
-      setConfirmDelete(false);
-      setFeedback({ type: "success", text: `${conn.channelName} connection removed.` });
-      await refreshOverview(selectedHotelId);
-    } catch (error) {
-      setModalError(
-        error instanceof Error ? error.message : "Could not delete channel connection.",
-      );
-    } finally {
-      setSavingForm(false);
-    }
+    setRouteState("channel-connections", { id: conn.id, hotelId: conn.hotelId });
+    router.push("/dashboard/channel-connections/edit");
   }
 
   async function handleToggleDisable(conn: ChannelConnectionDTO) {
@@ -561,7 +323,7 @@ export function ChannelConnectionsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+        <div className="flex flex-wrap items-center justify-end self-end xl:self-auto gap-gutter-sm shrink-0">
           <Select
             aria-label="Select Hotel"
             value={selectedHotelId}
@@ -1007,7 +769,13 @@ export function ChannelConnectionsClient({
                         {isBusy ? "Fixing..." : "Auto-Fix & Sync"}
                       </button>
                       <Link
-                        href={`/dashboard/room-rate-mapping?channelConnectionId=${conn.id}`}
+                        href="/dashboard/room-rate-mapping"
+                        onClick={() =>
+                          setRouteState("room-rate-mapping-list", {
+                            channelConnectionId: conn.id,
+                            hotelId: conn.hotelId,
+                          })
+                        }
                         className="inline-flex items-center justify-center h-9 px-3 rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted text-xs font-medium whitespace-nowrap transition-colors duration-state-change"
                       >
                         Mappings
@@ -1050,334 +818,6 @@ export function ChannelConnectionsClient({
           })}
         </section>
       )}
-
-      {/* Connect / Configure Channel Modal */}
-      {modalOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="ota-channel-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
-        >
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-surface-card border border-border rounded-card p-gutter-xl shadow-lg flex flex-col gap-gutter-xl">
-            <div className="flex items-start justify-between border-b border-border pb-gutter-md">
-              <div>
-                <h2
-                  id="ota-channel-modal-title"
-                  className="font-section text-section-heading text-on-surface"
-                >
-                  {editingConnection
-                    ? `Configure ${editingConnection.channelName}`
-                    : "Connect New OTA Channel (Channex)"}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  Configure Channex property credentials, commission rate, and two-way inventory
-                  sync.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-on-surface-muted hover:text-on-surface text-sm px-2 py-1 rounded-control"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleFormSubmit} className="flex flex-col gap-gutter-lg">
-              {modalError ? (
-                <div
-                  role="alert"
-                  className="px-gutter-md py-gutter-sm rounded-control border border-error/30 bg-error-container text-on-error-container text-xs font-medium flex items-center justify-between gap-2"
-                >
-                  <span>{modalError}</span>
-                  <button
-                    type="button"
-                    onClick={() => setModalError(null)}
-                    className="cursor-pointer underline opacity-80 hover:opacity-100"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              ) : null}
-              {!editingConnection && !showAdvanced ? (
-                <div className="p-gutter-md rounded-control bg-primary-container/60 border border-primary/20">
-                  <p className="font-label text-label-md text-on-primary-container">
-                    1-Click Automatic Setup
-                  </p>
-                  <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                    Just choose your hotel and click Connect — VCONVENTION will automatically create
-                    your hotel, room types, rates, and live room availability in Channex.
-                  </p>
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-                {!editingConnection && hotels.length > 1 ? (
-                  <div className="flex flex-col gap-1.5 md:col-span-2">
-                    <label htmlFor="ota-hotel-select" className="font-label text-label-md text-on-surface">
-                      Hotel Property
-                    </label>
-                    <Select
-                      id="ota-hotel-select"
-                      value={formHotelId}
-                      onChange={(e) => setFormHotelId(e.target.value)}
-                      wrapperClassName="relative w-full"
-                      className="w-full"
-                    >
-                      {hotels.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name} ({h.code})
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                ) : null}
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="ota-channel-select" className="font-label text-label-md text-on-surface">
-                    OTA Channel
-                  </label>
-                  <Select
-                    id="ota-channel-select"
-                    value={formChannelCode}
-                    disabled={Boolean(editingConnection)}
-                    onChange={(e) => handleChannelSelectChange(e.target.value)}
-                    wrapperClassName="relative w-full"
-                    className="w-full"
-                  >
-                    {OTA_CHANNEL_CATALOG.map((item) => (
-                      <option key={item.code} value={item.code}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="ota-commission" className="font-label text-label-md text-on-surface">
-                    OTA Commission (%)
-                  </label>
-                  <input
-                    id="ota-commission"
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    required
-                    value={formCommission}
-                    onChange={(e) => setFormCommission(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
-                </div>
-              </div>
-
-              {!editingConnection ? (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdvanced((prev) => !prev)}
-                    className="font-supporting text-supporting-sm text-primary hover:underline"
-                  >
-                    {showAdvanced
-                      ? "Hide Advanced Settings (use 1-click auto setup)"
-                      : "Advanced Settings (enter custom Property ID / API key)"}
-                  </button>
-                </div>
-              ) : null}
-
-              {showAdvanced || editingConnection ? (
-                <div className="flex flex-col gap-gutter-md pt-gutter-md border-t border-border">
-                  <div className="p-gutter-md rounded-control bg-surface border border-border flex flex-col gap-gutter-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                      <div>
-                        <p className="font-label text-label-md text-on-surface">
-                          Channex Property ID Helper
-                        </p>
-                        <p className="font-supporting text-supporting-sm text-on-surface-muted">
-                          Auto-create this hotel in Channex or pick an existing Channex property.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-gutter-xs">
-                        <button
-                          type="button"
-                          disabled={loadingChannexProps}
-                          onClick={handlePullChannexProperties}
-                          className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm disabled:opacity-50"
-                        >
-                          {loadingChannexProps ? "Loading..." : "Pick Existing"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={creatingChannexProp}
-                          onClick={handleAutoCreateChannexProperty}
-                          className="h-8 px-gutter-md rounded-control bg-primary-container text-primary hover:bg-primary hover:text-on-primary font-supporting text-supporting-sm transition-colors disabled:opacity-50"
-                        >
-                          {creatingChannexProp ? "Creating..." : "Auto-Create in Channex"}
-                        </button>
-                      </div>
-                    </div>
-                    {channexProps.length > 0 ? (
-                      <Select
-                        defaultValue=""
-                        onChange={(e) => {
-                          const pid = e.target.value;
-                          if (!pid) return;
-                          setFormChannexPropertyId(pid);
-                          if (!formExternalPropertyId.trim() || formChannelCode === "CHX") {
-                            setFormExternalPropertyId(pid);
-                          }
-                        }}
-                        wrapperClassName="relative w-full"
-                        className="h-9 w-full"
-                      >
-                        <option value="">Select an existing Channex property...</option>
-                        {channexProps.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.title} ({p.id})
-                          </option>
-                        ))}
-                      </Select>
-                    ) : null}
-                    {modalNotice ? (
-                      <p className="font-supporting text-supporting-sm text-primary">{modalNotice}</p>
-                    ) : null}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="ota-ext-prop-id" className="font-label text-label-md text-on-surface">
-                        Channel Hotel ID
-                      </label>
-                      <input
-                        id="ota-ext-prop-id"
-                        type="text"
-                        required={showAdvanced || Boolean(editingConnection)}
-                        value={formExternalPropertyId}
-                        onChange={(e) => setFormExternalPropertyId(e.target.value)}
-                        placeholder={
-                          findCatalogChannel(formChannelCode)?.propertyIdPlaceholder ?? "BDC-90418"
-                        }
-                        className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="ota-channex-prop-id" className="font-label text-label-md text-on-surface">
-                        Channex Property UUID (optional)
-                      </label>
-                      <input
-                        id="ota-channex-prop-id"
-                        type="text"
-                        value={formChannexPropertyId}
-                        onChange={(e) => setFormChannexPropertyId(e.target.value)}
-                        placeholder="Leave blank to use Channel Hotel ID"
-                        className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5 md:col-span-2">
-                      <label htmlFor="ota-api-key" className="font-label text-label-md text-on-surface">
-                        Channex API Key (optional — overrides server .env key)
-                      </label>
-                      <input
-                        id="ota-api-key"
-                        type="password"
-                        value={formApiKey}
-                        onChange={(e) => setFormApiKey(e.target.value)}
-                        placeholder={
-                          editingConnection?.hasApiKey
-                            ? "•••••••• (stored encrypted — enter new key to rotate)"
-                            : "Leave blank to use server CHANNEX_API_KEY"
-                        }
-                        className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md p-gutter-lg rounded-control bg-surface border border-border">
-                <div>
-                  <p className="font-label text-label-md text-on-surface">Two-Way Sync Status</p>
-                  <p className="font-supporting text-supporting-sm text-on-surface-muted">
-                    Disable to pause automatic rate &amp; inventory pushes to this OTA.
-                  </p>
-                </div>
-                <label className="inline-flex items-center gap-gutter-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formIsSyncEnabled}
-                    onChange={(e) => setFormIsSyncEnabled(e.target.checked)}
-                    className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30"
-                  />
-                  <span className="font-label text-label-md text-on-surface">
-                    {formIsSyncEnabled ? "Enabled (Live Sync)" : "Paused"}
-                  </span>
-                </label>
-              </div>
-
-              <footer className="pt-gutter-md border-t border-border flex flex-wrap items-center justify-between gap-gutter-md">
-                {editingConnection ? (
-                  confirmDelete ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={savingForm}
-                        onClick={() => handleDeleteConnection(editingConnection)}
-                        className="cursor-pointer inline-flex items-center justify-center h-10 px-gutter-md rounded-control bg-error text-on-error font-label text-label-md disabled:opacity-50"
-                      >
-                        {savingForm ? "Removing..." : "Confirm Remove"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingForm}
-                        onClick={() => setConfirmDelete(false)}
-                        className="cursor-pointer h-10 px-2 text-xs text-on-surface-muted hover:text-on-surface"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={savingForm}
-                      onClick={() => setConfirmDelete(true)}
-                      className="cursor-pointer inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container hover:opacity-90 font-label text-label-md disabled:opacity-50"
-                    >
-                      Remove Channel
-                    </button>
-                  )
-                ) : (
-                  <span />
-                )}
-                <div className="flex items-center gap-gutter-md">
-                  <button
-                    type="button"
-                    onClick={() => setModalOpen(false)}
-                    className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingForm}
-                    className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
-                  >
-                    {savingForm
-                      ? "Connecting & Syncing..."
-                      : editingConnection
-                        ? "Save Connection"
-                        : showAdvanced
-                          ? "Save Connection"
-                          : "Connect & Sync Automatically"}
-                  </button>
-                </div>
-              </footer>
-            </form>
-          </div>
-        </div>
-      ) : null}
     </main>
   );
 }

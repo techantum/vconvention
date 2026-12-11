@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import type {
   DropdownItemTypeOption,
   HotelFilterOption,
@@ -54,7 +56,6 @@ export function AssetAmenityFormClient({
         ? queryHotelId
         : initialHotels[0]?.id ?? ""),
   );
-  const [hotelDropdownOpen, setHotelDropdownOpen] = useState(false);
   const [dropdownOptions, setDropdownOptions] =
     useState<DropdownItemTypeOption[]>(initialDropdownOptions);
   const filteredDropdownOptions = useMemo(
@@ -72,6 +73,10 @@ export function AssetAmenityFormClient({
   const [replacementCost, setReplacementCost] = useState(
     initialItem?.replacementCost != null ? String(initialItem.replacementCost) : "",
   );
+  const [toastState, setToastState] = useState<{
+    message: string;
+    variant: "success" | "error";
+  } | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialItem?.roomCategories ?? [],
   );
@@ -80,8 +85,6 @@ export function AssetAmenityFormClient({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(loadError ?? null);
-  const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
-
   useEffect(() => {
     let active = true;
     fetch("/api/dropdown-settings?activeOnly=true", {
@@ -218,10 +221,18 @@ export function AssetAmenityFormClient({
         throw new Error(body.error?.message ?? "Failed to save item.");
       }
 
-      router.push("/dashboard/room-assets-amenities");
-      router.refresh();
+      setToastState({
+        message: `${mode === "asset" ? "Asset" : "Amenity"} saved successfully.`,
+        variant: "success",
+      });
+      setTimeout(() => {
+        router.push("/dashboard/room-assets-amenities");
+        router.refresh();
+      }, 450);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save item.");
+      const msg = err instanceof Error ? err.message : "Failed to save item.";
+      setError(msg);
+      setToastState({ message: msg, variant: "error" });
     } finally {
       setSubmitting(false);
     }
@@ -319,108 +330,52 @@ export function AssetAmenityFormClient({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="aa-hotel" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Hotel / Organisation *
+                Hotel / Organisation <span className="text-error">*</span>
               </label>
-              <div className="relative flex w-full items-center">
-                <select
-                  id="aa-hotel"
-                  required
-                  aria-expanded={hotelDropdownOpen}
-                  value={hotelId}
-                  onMouseDown={() => setHotelDropdownOpen((prev) => !prev)}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
-                      setHotelDropdownOpen(true);
-                    } else if (e.key === "Escape" || e.key === "Tab") {
-                      setHotelDropdownOpen(false);
-                    }
-                  }}
-                  onChange={(e) => {
-                    setHotelDropdownOpen(false);
-                    setHotelId(e.target.value);
-                    setSelectedCategories([]);
-                  }}
-                  onBlur={() => setHotelDropdownOpen(false)}
-                  style={{ backgroundImage: "none" }}
-                  className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
-                >
-                  <option value="">Select hotel</option>
-                  {hotels.map((hotel) => (
-                    <option key={hotel.id} value={hotel.id}>
-                      {hotel.name} ({hotel.code})
-                    </option>
-                  ))}
-                </select>
-                <svg
-                  className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-                    hotelDropdownOpen ? "rotate-180" : ""
-                  }`}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
+              <Select
+                id="aa-hotel"
+                wrapperClassName="relative w-full"
+                className="w-full"
+                value={hotelId}
+                onChange={(e) => {
+                  setHotelId(e.target.value);
+                  setSelectedCategories([]);
+                }}
+              >
+                <option value="">Select hotel</option>
+                {hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {hotel.name}
+                  </option>
+                ))}
+              </Select>
             </div>
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="aa-type" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Item Type *
+                Item Type <span className="text-error">*</span>
               </label>
-              <div className="relative flex w-full items-center">
-                <select
-                  id="aa-type"
-                  required
-                  aria-expanded={typeDropdownOpen}
-                  value={itemTypeId}
-                  onMouseDown={() => setTypeDropdownOpen((prev) => !prev)}
-                  onKeyDown={(e) => {
-                    if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
-                      setTypeDropdownOpen(true);
-                    } else if (e.key === "Escape" || e.key === "Tab") {
-                      setTypeDropdownOpen(false);
-                    }
-                  }}
-                  onChange={(e) => {
-                    setTypeDropdownOpen(false);
-                    setItemTypeId(e.target.value);
-                  }}
-                  onBlur={() => setTypeDropdownOpen(false)}
-                  style={{ backgroundImage: "none" }}
-                  className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
-                >
-                  <option value="">Select item type</option>
-                  {filteredDropdownOptions.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <svg
-                  className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-                    typeDropdownOpen ? "rotate-180" : ""
-                  }`}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </div>
+              <Select
+                id="aa-type"
+                wrapperClassName="relative w-full"
+                className="w-full"
+                value={itemTypeId}
+                onChange={(e) => {
+                  setItemTypeId(e.target.value);
+                }}
+              >
+                <option value="">Select item type</option>
+                {filteredDropdownOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
             </div>
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="aa-name" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Item Name *
+                Item Name <span className="text-error">*</span>
               </label>
               <input
                 id="aa-name"
@@ -436,7 +391,7 @@ export function AssetAmenityFormClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="aa-expected-qty" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Expected Quantity *
+                Expected Quantity <span className="text-error">*</span>
               </label>
               <input
                 id="aa-expected-qty"
@@ -457,10 +412,10 @@ export function AssetAmenityFormClient({
               </label>
               <input
                 id="aa-cost"
-                type="number"
-                min={0}
+                type="text"
+                inputMode="numeric"
                 value={replacementCost}
-                onChange={(e) => setReplacementCost(e.target.value)}
+                onChange={(e) => setReplacementCost(e.target.value.replace(/[^0-9]/g, ""))}
                 placeholder="Enter replacement cost"
                 className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
@@ -542,6 +497,13 @@ export function AssetAmenityFormClient({
           </p>
         ) : null}
       </form>
+      {toastState ? (
+        <Toast
+          message={toastState.message}
+          variant={toastState.variant}
+          onDismiss={() => setToastState(null)}
+        />
+      ) : null}
     </main>
   );
 }

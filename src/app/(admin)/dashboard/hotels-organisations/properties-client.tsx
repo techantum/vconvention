@@ -1,16 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Toast, type ToastVariant } from "@/components/ui/toast";
 import type { HotelRecord } from "@/server/repositories/hotel-repository";
 
 export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord[] }) {
   const [hotels, setHotels] = useState<HotelRecord[]>(initialHotels);
+  const orderedHotels = useMemo(
+    () =>
+      [...hotels].sort((a, b) => {
+        const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        return bTime - aTime;
+      }),
+    [hotels],
+  );
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [brokenLogoIds, setBrokenLogoIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -27,10 +37,10 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
     };
   }, []);
 
-  function showToast(message: string) {
-    setToast(message);
+  function showToast(message: string, variant: ToastVariant = "success") {
+    setToast({ message, variant });
     window.setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
+      setToast((current) => (current?.message === message ? null : current));
     }, 2400);
   }
 
@@ -55,9 +65,12 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
 
       const updated = body.data.hotel;
       setHotels((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-      showToast(updated.status === "active" ? "Property enabled" : "Property disabled");
+      showToast(updated.status === "active" ? "Property enabled" : "Property disabled", "success");
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not update property status.");
+      showToast(
+        error instanceof Error ? error.message : "Could not update property status.",
+        "error",
+      );
     } finally {
       setBusyId(null);
     }
@@ -76,7 +89,7 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
         </div>
         <PermissionGate permission="hotels.create">
           <Link
-            href="/dashboard/hotels-organisations/create"
+            href="/dashboard/hotels-organisations/add"
             className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -123,21 +136,21 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
                 </th>
                 <th
                   scope="col"
-                  className="px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                  className="px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
                 >
                   Action
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {hotels.length === 0 ? (
+              {orderedHotels.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-sm text-on-surface-muted">
                     No properties registered yet. Click Add Property to create one.
                   </td>
                 </tr>
               ) : (
-                hotels.map((hotel) => {
+                orderedHotels.map((hotel) => {
                   const isActive = hotel.status === "active";
                   const isExpanded = expandedId === hotel.id;
                   return (
@@ -327,12 +340,11 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
       </section>
 
       {toast ? (
-        <div
-          role="status"
-          className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-control border border-border bg-on-surface px-4 py-3 text-[13px] font-medium text-surface-card shadow-lg"
-        >
-          {toast}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </main>
   );

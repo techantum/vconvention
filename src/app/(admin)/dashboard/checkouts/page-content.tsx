@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { todayIsoDate } from "@/lib/rooms/rules";
 
 type HotelOption = {
@@ -209,7 +211,7 @@ export function CheckoutsContent() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [departures, setDepartures] = useState<CheckoutStayDto[]>([]);
 
-  const [hotelFilter, setHotelFilter] = useState("all");
+  const [hotelFilter, setHotelFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [inspectionFilter, setInspectionFilter] = useState("all");
   const [folioFilter, setFolioFilter] = useState("all");
@@ -234,8 +236,6 @@ export function CheckoutsContent() {
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
 
-  const [detailsTarget, setDetailsTarget] = useState<CheckoutStayDto | null>(null);
-
   const showToast = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
   }, []);
@@ -248,7 +248,7 @@ export function CheckoutsContent() {
 
   const fetchCheckouts = useCallback(async () => {
     const params = new URLSearchParams();
-    if (hotelFilter !== "all") params.set("hotelId", hotelFilter);
+    if (hotelFilter && hotelFilter !== "all") params.set("hotelId", hotelFilter);
     if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
     if (inspectionFilter !== "all") params.set("inspection", inspectionFilter);
     if (folioFilter !== "all") params.set("folioStatus", folioFilter);
@@ -268,6 +268,9 @@ export function CheckoutsContent() {
       setHotels(data.hotels);
       setCategories(data.categories);
       setDepartures(data.departures);
+      if (!hotelFilter && data.hotels.length > 0) {
+        setHotelFilter(pickDefaultVConventionHotelId(data.hotels));
+      }
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
@@ -315,23 +318,30 @@ export function CheckoutsContent() {
     return map;
   }, [hotels]);
 
+  const defaultHotelId = useMemo(
+    () => pickDefaultVConventionHotelId(hotels),
+    [hotels],
+  );
+
   const hotelScopedCategories = useMemo(() => {
-    if (hotelFilter === "all") {
+    const activeHotelId = hotelFilter || defaultHotelId;
+    if (!activeHotelId) {
       return categories;
     }
-    return categories.filter((c) => c.hotelId === hotelFilter);
-  }, [categories, hotelFilter]);
+    return categories.filter((c) => c.hotelId === activeHotelId);
+  }, [categories, hotelFilter, defaultHotelId]);
 
   const subtitleHotelName = useMemo(() => {
-    if (hotelFilter !== "all") {
-      const match = hotels.find((h) => h.id === hotelFilter);
-      if (match) return match.name;
+    const activeHotelId = hotelFilter || defaultHotelId;
+    if (activeHotelId) {
+      const match = hotels.find((h) => h.id === activeHotelId);
+      if (match) return displayHotelName(match.name);
     }
-    return "All Hotels & Organizations";
-  }, [hotels, hotelFilter]);
+    return "VConvention";
+  }, [hotels, hotelFilter, defaultHotelId]);
 
   const hasActiveFilters = Boolean(
-    hotelFilter !== "all" ||
+    (defaultHotelId && hotelFilter !== "" && hotelFilter !== defaultHotelId) ||
       categoryFilter !== "all" ||
       inspectionFilter !== "all" ||
       folioFilter !== "all" ||
@@ -339,7 +349,7 @@ export function CheckoutsContent() {
   );
 
   function handleResetFilters() {
-    setHotelFilter("all");
+    setHotelFilter(defaultHotelId);
     setCategoryFilter("all");
     setInspectionFilter("all");
     setFolioFilter("all");
@@ -575,12 +585,15 @@ export function CheckoutsContent() {
               className="pl-3 pr-9 w-auto whitespace-nowrap"
               iconClassName="w-4 h-4 right-3"
             >
-              <option value="all">{"All Hotels / Organizations"}</option>
-              {hotels.map((hotel) => (
-                <option key={hotel.id} value={hotel.id}>
-                  {hotel.name}
-                </option>
-              ))}
+              {hotels.length === 0 ? (
+                <option value="">{"VConvention"}</option>
+              ) : (
+                hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {displayHotelName(hotel.name)}
+                  </option>
+                ))
+              )}
             </Select>
             <Select
               aria-label="Filter by Room Category"
@@ -758,7 +771,10 @@ export function CheckoutsContent() {
                         {item.actionMode === "view_details" ? (
                           <button
                             type="button"
-                            onClick={() => setDetailsTarget(item)}
+                            onClick={() => {
+                              setRouteState("checkout-details", { id: item.id });
+                              router.push("/dashboard/checkouts/details");
+                            }}
                             className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                           >
                             {"View Details"}
@@ -1104,139 +1120,6 @@ export function CheckoutsContent() {
                   : checkoutTarget.actionMode === "settle_and_checkout"
                     ? "Settle & Complete Checkout"
                     : "Confirm Checkout"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {detailsTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="checkout-details-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
-        >
-          <div className="bg-surface-card border border-border rounded-card shadow-lg w-full max-w-lg overflow-hidden">
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2
-                  id="checkout-details-title"
-                  className="font-section text-section-heading text-on-surface"
-                >
-                  {`${detailsTarget.bookingCode} • Checkout Summary`}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted">
-                  {`${detailsTarget.hotelName} • ${detailsTarget.sourceLabel}`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailsTarget(null)}
-                aria-label="Close checkout details"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-control text-on-surface-muted hover:bg-surface-muted cursor-pointer"
-              >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
-            </div>
-
-            <div className="p-gutter-xl grid grid-cols-1 sm:grid-cols-2 gap-gutter-md text-body-md">
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Guest Name
-                </span>
-                <span className="font-label text-label-md text-on-surface">
-                  {detailsTarget.guestName}
-                </span>
-              </div>
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Stay Status
-                </span>
-                <span className="font-label text-label-md text-on-surface">
-                  {detailsTarget.stayStatusLabel}
-                </span>
-              </div>
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Room &amp; Category
-                </span>
-                <span className="font-body text-body-md text-on-surface">
-                  {`${detailsTarget.roomNumber} • ${detailsTarget.categoryName}`}
-                </span>
-              </div>
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Actual Checkout Date &amp; Time
-                </span>
-                <span className="font-body text-body-md text-on-surface">
-                  {formatDateTimeDisplay(detailsTarget.actualCheckoutAt)}
-                </span>
-              </div>
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Stay Window
-                </span>
-                <span className="font-body text-body-md text-on-surface">
-                  {`${formatDateShort(detailsTarget.checkInDate)} → ${formatDateShort(detailsTarget.checkOutDate)}`}
-                </span>
-              </div>
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Final Payment Total
-                </span>
-                <span className="font-label text-label-md text-on-surface tabular-nums">
-                  {`${formatInr(detailsTarget.finalTotalPayable)} (Settled)`}
-                </span>
-              </div>
-              <div>
-                <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                  Room Inspection
-                </span>
-                <span className="font-body text-body-md text-on-surface">
-                  {detailsTarget.inspectionLabel}
-                </span>
-              </div>
-              {detailsTarget.inspectionRemarks ? (
-                <div>
-                  <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                    Remarks
-                  </span>
-                  <span className="font-body text-body-md text-on-surface">
-                    {detailsTarget.inspectionRemarks}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="px-gutter-xl py-gutter-lg border-t border-border bg-surface flex items-center justify-end gap-gutter-md">
-              <button
-                type="button"
-                onClick={() => setDetailsTarget(null)}
-                className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDetailsTarget(null);
-                  router.push("/dashboard/invoices");
-                }}
-                className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md cursor-pointer"
-              >
-                View Invoices
               </button>
             </div>
           </div>

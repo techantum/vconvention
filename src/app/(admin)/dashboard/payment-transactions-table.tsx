@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { PaymentReceiptButton } from "./payment-receipt-button";
 
 type PaymentTransaction = {
@@ -31,7 +32,9 @@ export function PaymentTransactionsTable({
   hotels?: HotelOption[];
 }) {
   const [search, setSearch] = useState("");
-  const [hotelFilter, setHotelFilter] = useState("all");
+  const [hotelFilter, setHotelFilter] = useState(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+  );
   const [methodFilter, setMethodFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -97,7 +100,7 @@ export function PaymentTransactionsTable({
             <option value="all">All Organisations</option>
             {hotels.map((hotel) => (
               <option key={hotel.id} value={hotel.id}>
-                {hotel.name}
+                {displayHotelName(hotel.name)}
               </option>
             ))}
           </Select>

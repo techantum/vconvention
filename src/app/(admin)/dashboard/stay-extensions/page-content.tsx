@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 type HotelOption = {
   id: string;
@@ -183,6 +185,9 @@ export function StayExtensionsContent() {
       setHotels(data.hotels);
       setCategories(data.categories);
       setExtensions(data.extensions);
+      if (hotelFilter === "all" && data.hotels.length > 0) {
+        setHotelFilter(pickDefaultVConventionHotelId(data.hotels));
+      }
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
@@ -203,6 +208,9 @@ export function StayExtensionsContent() {
         setHotels(data.hotels);
         setCategories(data.categories);
         setExtensions(data.extensions);
+        if (hotelFilter === "all" && data.hotels.length > 0) {
+          setHotelFilter(pickDefaultVConventionHotelId(data.hotels));
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -226,25 +234,34 @@ export function StayExtensionsContent() {
     return map;
   }, [hotels]);
 
+  const defaultHotelId = useMemo(
+    () => pickDefaultVConventionHotelId(hotels),
+    [hotels],
+  );
+
   const hotelScopedCategories = useMemo(() => {
-    if (hotelFilter === "all") return categories;
-    return categories.filter((c) => c.hotelId === hotelFilter);
-  }, [categories, hotelFilter]);
+    const activeHotelId = hotelFilter === "all" ? defaultHotelId : hotelFilter;
+    if (!activeHotelId) return categories;
+    return categories.filter((c) => c.hotelId === activeHotelId);
+  }, [categories, hotelFilter, defaultHotelId]);
 
   const subtitleHotelName = useMemo(() => {
-    if (hotelFilter !== "all") {
-      const matched = hotels.find((h) => h.id === hotelFilter);
-      if (matched) return matched.name;
+    const activeHotelId = hotelFilter === "all" ? defaultHotelId : hotelFilter;
+    if (activeHotelId) {
+      const matched = hotels.find((h) => h.id === activeHotelId);
+      if (matched) return displayHotelName(matched.name);
     }
-    return "All Hotels & Organizations";
-  }, [hotels, hotelFilter]);
+    return "VConvention";
+  }, [hotels, hotelFilter, defaultHotelId]);
 
   const hasActiveFilters = Boolean(
-    hotelFilter !== "all" || categoryFilter !== "all" || searchQuery.trim() !== "",
+    (defaultHotelId && hotelFilter !== "all" && hotelFilter !== defaultHotelId) ||
+      categoryFilter !== "all" ||
+      searchQuery.trim() !== "",
   );
 
   function handleResetFilters() {
-    setHotelFilter("all");
+    setHotelFilter(defaultHotelId || "all");
     setCategoryFilter("all");
     setSearchQuery("");
     setPage(1);
@@ -257,10 +274,7 @@ export function StayExtensionsContent() {
     return extensions.slice(start, start + pageSize);
   }, [extensions, safePage, pageSize]);
 
-  const newExtensionHref =
-    hotelFilter !== "all"
-      ? `/dashboard/add-edit-stay-extension?mode=add&hotelId=${encodeURIComponent(hotelFilter)}`
-      : "/dashboard/add-edit-stay-extension?mode=add";
+  const newExtensionHref = "/dashboard/stay-extensions/create";
 
   return (
     <main className="flex-1 p-gutter-xl pb-24 flex flex-col gap-gutter-xl">
@@ -282,7 +296,12 @@ export function StayExtensionsContent() {
         <PermissionGate permission="stay_extensions.create">
           <button
             type="button"
-            onClick={() => router.push(newExtensionHref)}
+            onClick={() => {
+              setRouteState("stay-extensions", {
+                hotelId: hotelFilter !== "all" ? hotelFilter : undefined,
+              });
+              router.push(newExtensionHref);
+            }}
             className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer shrink-0"
           >
             <svg
@@ -376,12 +395,15 @@ export function StayExtensionsContent() {
               className="pl-3 pr-9 w-auto whitespace-nowrap"
               iconClassName="w-4 h-4 right-3"
             >
-              <option value="all">{"All Hotels / Organizations"}</option>
-              {hotels.map((hotel) => (
-                <option key={hotel.id} value={hotel.id}>
-                  {hotel.name}
-                </option>
-              ))}
+              {hotels.length === 0 ? (
+                <option value="all">{"VConvention"}</option>
+              ) : (
+                hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {displayHotelName(hotel.name)}
+                  </option>
+                ))
+              )}
             </Select>
             <Select
               aria-label="Filter by Room Category"
@@ -523,22 +545,20 @@ export function StayExtensionsContent() {
                       <div className="inline-flex items-center justify-center gap-gutter-sm">
                         <button
                           type="button"
-                          onClick={() =>
-                            router.push(
-                              `/dashboard/add-edit-stay-extension?mode=edit&id=${encodeURIComponent(item.id)}`,
-                            )
-                          }
+                          onClick={() => {
+                            setRouteState("stay-extensions", { id: item.id });
+                            router.push("/dashboard/stay-extensions/edit");
+                          }}
                           className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                         >
                           {"Edit"}
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            router.push(
-                              `/dashboard/add-edit-stay-extension?mode=history&id=${encodeURIComponent(item.id)}`,
-                            )
-                          }
+                          onClick={() => {
+                            setRouteState("stay-extensions", { id: item.id });
+                            router.push("/dashboard/stay-extensions/history");
+                          }}
                           className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                         >
                           {"History"}

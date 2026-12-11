@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 
@@ -45,8 +48,9 @@ export function RoomAssetsAmenitiesClient({
 }) {
   const [items, setItems] = useState<RoomAssetAmenityRecord[]>(initialItems);
   const [hotels, setHotels] = useState<HotelFilterOption[]>(initialHotels);
-  const [selectedHotelId, setSelectedHotelId] = useState<string>("all");
-  const [hotelDropdownOpen, setHotelDropdownOpen] = useState(false);
+  const [selectedHotelId, setSelectedHotelId] = useState<string>(
+    () => pickDefaultVConventionHotelId(initialHotels) || "all",
+  );
   const [activeTab, setActiveTab] = useState<"amenities" | "assets">("amenities");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -76,6 +80,12 @@ export function RoomAssetsAmenitiesClient({
       .then((body: { ok?: boolean; data?: { hotels?: HotelFilterOption[] } }) => {
         if (active && body.ok && Array.isArray(body.data?.hotels)) {
           setHotels(body.data.hotels);
+          if (body.data.hotels.length > 0) {
+            const defaultId = pickDefaultVConventionHotelId(body.data.hotels);
+            if (defaultId) {
+              setSelectedHotelId((prev) => (prev === "all" ? defaultId : prev));
+            }
+          }
         }
       })
       .catch(() => undefined);
@@ -190,7 +200,7 @@ export function RoomAssetsAmenitiesClient({
         aria-label="Room Assets and Amenities Registry"
         className="overflow-hidden rounded-card border border-border bg-surface-card"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4 sm:flex-nowrap sm:px-6">
           <div
             role="tablist"
             aria-label="Registry View"
@@ -231,52 +241,25 @@ export function RoomAssetsAmenitiesClient({
           </div>
 
           <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <div className="relative flex w-full items-center sm:w-auto">
-              <select
-                aria-label="Filter by Hotel"
-                aria-expanded={hotelDropdownOpen}
-                value={selectedHotelId}
-                onMouseDown={() => setHotelDropdownOpen((prev) => !prev)}
-                onKeyDown={(e) => {
-                  if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
-                    setHotelDropdownOpen(true);
-                  } else if (e.key === "Escape" || e.key === "Tab") {
-                    setHotelDropdownOpen(false);
-                  }
-                }}
-                onChange={(e) => {
-                  setHotelDropdownOpen(false);
-                  setSelectedHotelId(e.target.value);
-                  setPage(1);
-                }}
-                onBlur={() => setHotelDropdownOpen(false)}
-                style={{ backgroundImage: "none" }}
-                className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-56"
-              >
-                <option value="all">All Hotels</option>
-                {hotels.map((hotel) => (
-                  <option key={hotel.id} value={hotel.id}>
-                    {hotel.name} ({hotel.code})
-                  </option>
-                ))}
-              </select>
-              <svg
-                className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-                  hotelDropdownOpen ? "rotate-180" : ""
-                }`}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </div>
+            <Select
+              wrapperClassName="relative order-2 flex w-full items-center sm:w-40 md:w-48 lg:w-56"
+              aria-label="Filter by Hotel"
+              value={selectedHotelId}
+              onChange={(e) => {
+                setSelectedHotelId(e.target.value);
+                setPage(1);
+              }}
+              className="w-full sm:w-40 md:w-48 lg:w-56"
+            >
+              <option value="all">All Hotels</option>
+              {hotels.map((hotel) => (
+                <option key={hotel.id} value={hotel.id}>
+                  {displayHotelName(hotel.name)}
+                </option>
+              ))}
+            </Select>
 
-            <div className="relative w-full sm:w-auto">
+            <div className="relative order-1 w-full sm:w-40 md:w-48 lg:w-56">
               <svg
                 className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
                 viewBox="0 0 24 24"
@@ -301,7 +284,7 @@ export function RoomAssetsAmenitiesClient({
                 aria-label={
                   activeTab === "amenities" ? "Search amenities" : "Search room assets"
                 }
-                className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-56"
+                className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
             </div>
           </div>
@@ -349,7 +332,7 @@ export function RoomAssetsAmenitiesClient({
                 </th>
                 <th
                   scope="col"
-                  className="w-[10%] px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                  className="w-[10%] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
                 >
                   Action
                 </th>
@@ -369,13 +352,13 @@ export function RoomAssetsAmenitiesClient({
                   <tr key={item.id} className="transition-colors duration-150 hover:bg-surface">
                     <td className="px-4 py-3.5 align-middle text-[13px] font-medium text-on-surface">
                       <div className="flex flex-col gap-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate">{item.name}</span>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate">{item.name}</span>
                           <span
                             className={
                               item.isMandatory === false
-                                ? "shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
-                                : "shrink-0 rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
+                                ? "inline-flex w-[78px] shrink-0 items-center justify-center rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
+                                : "inline-flex w-[78px] shrink-0 items-center justify-center rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
                             }
                           >
                             {item.isMandatory === false ? "Optional" : "Mandatory"}
@@ -484,12 +467,7 @@ export function RoomAssetsAmenitiesClient({
       </section>
 
       {toast ? (
-        <div
-          role="status"
-          className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-control border border-border bg-on-surface px-4 py-3 text-[13px] font-medium text-surface-card shadow-lg"
-        >
-          {toast}
-        </div>
+        <Toast message={toast} variant="success" onDismiss={() => setToast(null)} />
       ) : null}
     </main>
   );

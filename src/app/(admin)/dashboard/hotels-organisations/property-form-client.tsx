@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import {
+  loadHotelGroundFloor,
+  saveHotelGroundFloor,
+} from "../room-inventory/room-inventory-data";
 import type { HotelRecord } from "@/server/repositories/hotel-repository";
 
 function validateEmail(value: string): string | null {
@@ -47,9 +51,14 @@ export function PropertyFormClient({
   const [address, setAddress] = useState(initialHotel?.address ?? "");
   const [logoUrl, setLogoUrl] = useState<string | null>(initialHotel?.logoUrl ?? null);
   const [logoError, setLogoError] = useState(false);
-  const [totalFloors, setTotalFloors] = useState(
-    initialHotel?.totalFloors != null ? String(initialHotel.totalFloors) : "",
+  const [includeGroundFloor, setIncludeGroundFloor] = useState<boolean>(() =>
+    initialHotel ? loadHotelGroundFloor(initialHotel.id, initialHotel.code) : false,
   );
+  const [totalFloors, setTotalFloors] = useState(() => {
+    if (initialHotel?.totalFloors == null) return "";
+    const hasGround = loadHotelGroundFloor(initialHotel.id, initialHotel.code);
+    return String(hasGround ? Math.max(0, initialHotel.totalFloors - 1) : initialHotel.totalFloors);
+  });
   const [gstNumber, setGstNumber] = useState(initialHotel?.gstNumber ?? "");
   const [checkInTime, setCheckInTime] = useState(initialHotel?.checkInTime ?? "");
   const [checkOutTime, setCheckOutTime] = useState(initialHotel?.checkOutTime ?? "");
@@ -154,7 +163,13 @@ export function PropertyFormClient({
       phone: phone.trim() || null,
       address: address.trim() || null,
       logoUrl,
-      totalFloors: totalFloors.trim() ? Number.parseInt(totalFloors.trim(), 10) : null,
+      totalFloors: (() => {
+        const parsed = totalFloors.trim() ? Number.parseInt(totalFloors.trim(), 10) : null;
+        if (parsed != null && Number.isFinite(parsed)) {
+          return includeGroundFloor ? parsed + 1 : parsed;
+        }
+        return includeGroundFloor ? 1 : null;
+      })(),
       gstNumber: gstNumber.trim().toUpperCase() || null,
       checkInTime: checkInTime.trim() || null,
       checkOutTime: checkOutTime.trim() || null,
@@ -175,12 +190,19 @@ export function PropertyFormClient({
       });
       const body = (await response.json()) as {
         ok?: boolean;
+        data?: { hotel?: { id?: string; code?: string } };
         error?: { message?: string };
       };
 
       if (!response.ok || !body.ok) {
         throw new Error(body.error?.message ?? "Failed to save property.");
       }
+
+      saveHotelGroundFloor(
+        body.data?.hotel?.id ?? initialHotel?.id,
+        body.data?.hotel?.code ?? code,
+        includeGroundFloor,
+      );
 
       router.push("/dashboard/hotels-organisations");
       router.refresh();
@@ -207,7 +229,7 @@ export function PropertyFormClient({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-0.5">
             <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              {isEditing ? "Edit Property" : "Create Property"}
+              {isEditing ? "Edit Property" : "Add Property"}
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
               {isEditing
@@ -228,7 +250,7 @@ export function PropertyFormClient({
               disabled={submitting}
               className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
             >
-              {submitting ? "Saving..." : isEditing ? "Update Property" : "Create Property"}
+              {submitting ? "Saving..." : isEditing ? "Update Property" : "Add Property"}
             </button>
           </div>
         </div>
@@ -254,7 +276,7 @@ export function PropertyFormClient({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="property-name" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Property Name *
+                Property Name <span className="text-error">*</span>
               </label>
               <input
                 id="property-name"
@@ -272,7 +294,7 @@ export function PropertyFormClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="property-code" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Property Code *
+                Property Code <span className="text-error">*</span>
               </label>
               <input
                 id="property-code"
@@ -287,7 +309,7 @@ export function PropertyFormClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="property-email" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Email *
+                Email <span className="text-error">*</span>
               </label>
               <input
                 id="property-email"
@@ -366,13 +388,33 @@ export function PropertyFormClient({
                 id="property-floors"
                 name="totalFloors"
                 type="number"
-                min={1}
+                min={includeGroundFloor ? 0 : 1}
                 max={200}
                 value={totalFloors}
                 onChange={(e) => setTotalFloors(e.target.value)}
                 placeholder="Enter number of floors"
                 className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
               />
+              <label
+                htmlFor="property-include-ground-floor"
+                className="mt-1 inline-flex items-center gap-2 text-[13px] text-on-surface cursor-pointer w-fit select-none"
+              >
+                <input
+                  id="property-include-ground-floor"
+                  type="checkbox"
+                  checked={includeGroundFloor}
+                  onChange={(e) => setIncludeGroundFloor(e.target.checked)}
+                  className="h-4 w-4 rounded border-border text-primary focus:ring-primary/20 cursor-pointer"
+                />
+                <span>Including Ground Floor (Optional)</span>
+              </label>
+              {includeGroundFloor && totalFloors.trim() ? (
+                <span className="text-xs text-on-surface-muted">
+                  Total floors counted: {(Number.parseInt(totalFloors.trim(), 10) || 0) + 1} (Ground
+                  Floor + {Number.parseInt(totalFloors.trim(), 10) || 0} upper floor
+                  {(Number.parseInt(totalFloors.trim(), 10) || 0) === 1 ? "" : "s"})
+                </span>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-1.5">

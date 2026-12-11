@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
 
 export type InvoiceListItem = InvoiceFolioData & {
@@ -41,7 +42,9 @@ export function InvoicesClient({
   hotels?: HotelOption[];
 }) {
   const [search, setSearch] = useState("");
-  const [hotelFilter, setHotelFilter] = useState("all");
+  const [hotelFilter, setHotelFilter] = useState(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+  );
   const [gstFilter, setGstFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [billingFilter, setBillingFilter] = useState("all");
@@ -114,7 +117,7 @@ export function InvoicesClient({
             <option value="all">All Organisations</option>
             {hotels.map((hotel) => (
               <option key={hotel.id} value={hotel.id}>
-                {hotel.name}
+                {displayHotelName(hotel.name)}
               </option>
             ))}
           </Select>

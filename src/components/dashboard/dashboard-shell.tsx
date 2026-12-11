@@ -72,7 +72,7 @@ function DashboardShellFrame({
       <link rel="stylesheet" href={googleFontsHref(branding.fontFamily)} />
       <style id="vconvention-branding">{brandingThemeCss(branding)}</style>
 
-      <div className="flex min-h-screen bg-surface text-on-surface overflow-x-clip">
+      <div className="flex w-full min-h-screen bg-surface text-on-surface overflow-x-clip">
         <AdminSidebar
           activeHref={activeHref}
           companyName={branding.companyName}
@@ -82,7 +82,7 @@ function DashboardShellFrame({
           access={access}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex w-full min-w-0 flex-1 flex-col">
           <AdminHeader
             activeHref={activeHref}
             userInitials={userInitials}

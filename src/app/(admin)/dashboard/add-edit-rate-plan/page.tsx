@@ -783,15 +783,14 @@ function RatePlanFormInner({
                   <input
                     ref={weekdayRef}
                     id="rp-weekday"
-                    type="number"
-                    min={1}
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     placeholder="Enter weekday base rate (e.g., 6000)"
                     aria-invalid={Boolean(fieldErrors.weekdayRate)}
                     value={form.weekdayRate}
                     onChange={(e) => {
                       clearFieldError("weekdayRate");
-                      setForm((p) => ({ ...p, weekdayRate: e.target.value }));
+                      setForm((p) => ({ ...p, weekdayRate: sanitizeDecimalInput(e.target.value) }));
                     }}
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.weekdayRate))}`}
                   />
@@ -806,15 +805,14 @@ function RatePlanFormInner({
                   <input
                     ref={weekendRef}
                     id="rp-weekend"
-                    type="number"
-                    min={0}
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     placeholder="Enter weekend rate (e.g., 7200)"
                     aria-invalid={Boolean(fieldErrors.weekendRate)}
                     value={form.weekendRate}
                     onChange={(e) => {
                       clearFieldError("weekendRate");
-                      setForm((p) => ({ ...p, weekendRate: e.target.value }));
+                      setForm((p) => ({ ...p, weekendRate: sanitizeDecimalInput(e.target.value) }));
                     }}
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.weekendRate))}`}
                   />
@@ -829,15 +827,14 @@ function RatePlanFormInner({
                   <input
                     ref={corporateRef}
                     id="rp-corporate"
-                    type="number"
-                    min={0}
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     placeholder="Enter corporate rate (optional)"
                     aria-invalid={Boolean(fieldErrors.corporateRate)}
                     value={form.corporateRate}
                     onChange={(e) => {
                       clearFieldError("corporateRate");
-                      setForm((p) => ({ ...p, corporateRate: e.target.value }));
+                      setForm((p) => ({ ...p, corporateRate: sanitizeDecimalInput(e.target.value) }));
                     }}
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.corporateRate))}`}
                   />
@@ -852,15 +849,17 @@ function RatePlanFormInner({
                   <input
                     ref={extraRef}
                     id="rp-extra"
-                    type="number"
-                    min={0}
-                    step="any"
+                    type="text"
+                    inputMode="decimal"
                     placeholder="Enter extra adult charge (e.g., 1200)"
                     aria-invalid={Boolean(fieldErrors.extraAdultCharge)}
                     value={form.extraAdultCharge}
                     onChange={(e) => {
                       clearFieldError("extraAdultCharge");
-                      setForm((p) => ({ ...p, extraAdultCharge: e.target.value }));
+                      setForm((p) => ({
+                        ...p,
+                        extraAdultCharge: sanitizeDecimalInput(e.target.value),
+                      }));
                     }}
                     className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md tabular-nums focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.extraAdultCharge))}`}
                   />
@@ -987,6 +986,14 @@ function AddEditRatePlanBoundary() {
       initialEditRequested={initialEditRequested}
     />
   );
+}
+
+function sanitizeDecimalInput(value: string) {
+  const raw = value.replace(/[^0-9.]/g, "");
+  const dotIdx = raw.indexOf(".");
+  return dotIdx === -1
+    ? raw
+    : `${raw.slice(0, dotIdx + 1)}${raw.slice(dotIdx + 1).replace(/\./g, "")}`;
 }
 
 export default function AddEditRatePlanPage() {
