@@ -85,6 +85,9 @@ export function resolveActiveNavHref(pathname: string): string {
   if (normalized.startsWith("/dashboard/room-assets-amenities/")) {
     return "/dashboard/room-assets-amenities";
   }
+  if (normalized.startsWith("/dashboard/room-categories/")) {
+    return "/dashboard/room-categories";
+  }
   return normalized;
 }
 
@@ -222,7 +225,8 @@ const CREATE_ONLY_PATHS = new Set<string>([
   "/dashboard/add-guest",
   "/dashboard/add-reservation",
   "/dashboard/add-service-assignment",
-  "/dashboard/hotels-organisations/create",
+  "/dashboard/hotels-organisations/add",
+  "/dashboard/room-categories/create",
   "/dashboard/users/create",
   "/dashboard/misc-charges/create",
   "/dashboard/room-assets-amenities/create",
@@ -239,6 +243,7 @@ const UPDATE_ONLY_PATHS = new Set<string>([
   "/dashboard/edit-service-assignment",
   "/dashboard/edit-invoice",
   "/dashboard/misc-charges/edit",
+  "/dashboard/room-categories/edit",
 ]);
 
 const CREATE_OR_UPDATE_PATHS = new Set<string>([

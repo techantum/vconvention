@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 
 type HotelOptionDto = {
   id: string;
@@ -366,9 +367,24 @@ export default function RoomPricingPage() {
         router.replace("/login");
         return;
       }
-      setHistoryError(err instanceof Error ? err.message : "Failed to load rate history.");
+      const message = err instanceof Error ? err.message : "Failed to load rate history.";
+      setHistoryError(message);
+      showToast(message, true);
     } finally {
       setHistoryLoading(false);
+    }
+  }
+
+  async function handleSyncRates() {
+    try {
+      await loadWorkspace();
+      showToast("Room rates synced successfully.");
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      showToast(err instanceof Error ? err.message : "Failed to sync room rates.", true);
     }
   }
 
@@ -431,7 +447,8 @@ export default function RoomPricingPage() {
                   data-component-type="button"
                   data-component-variant="primary"
                   type="button"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover"
+                  onClick={() => void handleSyncRates()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover cursor-pointer"
                 >
                   <span data-design-text-token="label-md" className="font-label text-label-md">Save &amp; Sync Rates</span>
                 </button>
@@ -930,20 +947,12 @@ export default function RoomPricingPage() {
         </div>
       ) : null}
 
-      {/* Top Toast */}
       {toast ? (
-        <div
-          id="rp-toast"
-          role="status"
-          aria-live="polite"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${
-            toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
-          }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </>
   );

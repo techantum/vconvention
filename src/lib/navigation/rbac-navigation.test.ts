@@ -99,7 +99,7 @@ describe("rbac-navigation", () => {
   it("maps sub-routes to their parent sidebar href", () => {
     expect(resolveActiveNavHref("/dashboard/add-room")).toBe("/dashboard/room-inventory");
     expect(resolveActiveNavHref("/dashboard/edit-room")).toBe("/dashboard/room-inventory");
-    expect(resolveActiveNavHref("/dashboard/hotels-organisations/create")).toBe(
+    expect(resolveActiveNavHref("/dashboard/hotels-organisations/add")).toBe(
       "/dashboard/hotels-organisations",
     );
     expect(resolveActiveNavHref("/dashboard/add-edit-room-category")).toBe(
@@ -113,6 +113,12 @@ describe("rbac-navigation", () => {
     );
     expect(resolveActiveNavHref("/dashboard/edit-invoice")).toBe("/dashboard/invoices");
     expect(resolveActiveNavHref("/dashboard/generate-invoice")).toBe("/dashboard/invoices");
+    expect(resolveActiveNavHref("/dashboard/room-categories/create")).toBe(
+      "/dashboard/room-categories",
+    );
+    expect(resolveActiveNavHref("/dashboard/room-categories/edit")).toBe(
+      "/dashboard/room-categories",
+    );
   });
 
   it("blocks direct access to routes without view permission", () => {

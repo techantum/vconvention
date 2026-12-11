@@ -166,7 +166,7 @@ export function PropertyFormClient({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-0.5">
             <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              {isEditing ? "Edit Property" : "Create Property"}
+              {isEditing ? "Edit Property" : "Add Property"}
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
               {isEditing
@@ -187,7 +187,7 @@ export function PropertyFormClient({
               disabled={submitting}
               className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
             >
-              {submitting ? "Saving..." : isEditing ? "Update Property" : "Create Property"}
+              {submitting ? "Saving..." : isEditing ? "Update Property" : "Add Property"}
             </button>
           </div>
         </div>

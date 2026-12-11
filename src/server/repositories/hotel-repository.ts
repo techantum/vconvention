@@ -16,6 +16,7 @@ export type HotelRecord = {
   checkOutTime: string | null;
   totalRooms?: number;
   status: "active" | "inactive";
+  createdAt?: Date | string;
 };
 
 const hotelSelect = {
@@ -31,6 +32,7 @@ const hotelSelect = {
   checkInTime: hotels.checkInTime,
   checkOutTime: hotels.checkOutTime,
   status: hotels.status,
+  createdAt: hotels.createdAt,
 };
 
 export async function listHotels(filter: { status?: "active" | "inactive"; ids?: string[] }) {
