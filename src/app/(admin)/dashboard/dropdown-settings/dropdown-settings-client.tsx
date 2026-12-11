@@ -32,7 +32,8 @@ type DropdownUsageTarget = {
 const DROPDOWN_USAGE_MAP: Record<string, readonly DropdownUsageTarget[]> = {
   item_type: [
     { label: "Room Assets & Amenities", href: "/dashboard/room-assets-amenities" },
-    { label: "Add / Edit Asset & Amenity", href: "/dashboard/add-edit-asset-and-amenity" },
+    { label: "Add Amenity", href: "/dashboard/room-assets-amenities/create-amenity" },
+    { label: "Add Asset", href: "/dashboard/room-assets-amenities/create-asset" },
   ],
   inspection_type: [
     { label: "Room Inspections", href: "/dashboard/room-inspections" },
@@ -241,7 +242,7 @@ export function DropdownSettingsClient({
     setCategoryModalOpen(true);
   }
 
-  function handleCategorySubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleCategorySubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const errors = validateCategoryForm(categoryForm, categories, editingCategoryId ?? undefined);
     setCategoryErrors(errors);
@@ -252,35 +253,77 @@ export function DropdownSettingsClient({
     const trimmedModule = categoryForm.module.trim();
     const trimmedDesc = categoryForm.description.trim();
 
-    if (editingCategoryId) {
-      setCategories((prev) =>
-        prev.map((c) =>
-          c.id === editingCategoryId
-            ? {
-                ...c,
-                name: trimmedName,
-                key: resolvedKey,
-                module: trimmedModule,
-                description: trimmedDesc,
-              }
-            : c,
-        ),
+    try {
+      if (editingCategoryId) {
+        const res = await fetch(
+          `/api/dropdown-settings/groups/${encodeURIComponent(editingCategoryId)}`,
+          {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: trimmedName,
+              key: resolvedKey,
+              module: trimmedModule,
+              description: trimmedDesc || null,
+            }),
+          },
+        );
+        const body = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: { category?: Omit<DropdownCategory, "options"> };
+          error?: { message?: string };
+        } | null;
+        if (!res.ok || !body?.ok || !body.data?.category) {
+          throw new Error(body?.error?.message ?? "Failed to update category.");
+        }
+        const saved = body.data.category;
+        setCategories((prev) =>
+          prev.map((c) =>
+            c.id === editingCategoryId
+              ? {
+                  ...c,
+                  name: saved.name,
+                  key: saved.key,
+                  module: trimmedModule || saved.module,
+                  description: saved.description,
+                }
+              : c,
+          ),
+        );
+        setCategoryModalOpen(false);
+        showToast(`Category "${saved.name}" updated.`);
+      } else {
+        const res = await fetch("/api/dropdown-settings/groups", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: trimmedName,
+            key: resolvedKey,
+            module: trimmedModule,
+            description: trimmedDesc || null,
+          }),
+        });
+        const body = (await res.json().catch(() => null)) as {
+          ok?: boolean;
+          data?: { category?: DropdownCategory };
+          error?: { message?: string };
+        } | null;
+        if (!res.ok || !body?.ok || !body.data?.category) {
+          throw new Error(body?.error?.message ?? "Failed to create category.");
+        }
+        const saved = body.data.category;
+        setCategories((prev) => [...prev, saved]);
+        setSelectedCategoryId(saved.id);
+        setCategoryModalOpen(false);
+        showToast(`Dropdown category "${saved.name}" created.`);
+      }
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Unable to save dropdown category.",
+        true,
       );
-      setCategoryModalOpen(false);
-      showToast(`Category "${trimmedName}" updated.`);
-    } else {
-      const newCategory: DropdownCategory = {
-        id: `cat-${Date.now()}`,
-        name: trimmedName,
-        key: resolvedKey,
-        module: trimmedModule,
-        description: trimmedDesc,
-        options: [],
-      };
-      setCategories((prev) => [...prev, newCategory]);
-      setSelectedCategoryId(newCategory.id);
-      setCategoryModalOpen(false);
-      showToast(`Dropdown category "${trimmedName}" created.`);
     }
   }
 

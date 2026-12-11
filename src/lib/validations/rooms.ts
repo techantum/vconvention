@@ -44,6 +44,7 @@ export const createRoomSchema = z.object({
     .nullable()
     .transform((v) => (v && v.length > 0 ? v : null)),
   status: z.enum(ROOM_STATUSES).default("available"),
+  housekeepingStatus: z.string().trim().max(60).optional().nullable(),
   amenitiesSummary: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
 });
 
@@ -77,11 +78,13 @@ export const updateRoomSchema = z.object({
     .nullable()
     .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
   isActive: z.boolean().optional(),
+  housekeepingStatus: z.string().trim().max(60).optional().nullable(),
   amenitiesSummary: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
 });
 
 export const changeRoomStatusSchema = z.object({
   status: z.enum(ROOM_STATUSES),
+  housekeepingStatus: z.string().trim().max(60).optional().nullable(),
   reason: z
     .string()
     .trim()

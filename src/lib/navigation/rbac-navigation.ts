@@ -26,6 +26,12 @@ const RESOURCE_ALIAS_PERMISSIONS: Record<string, readonly string[]> = {
   availability_sync: ["availability_sync.view", "ota_sync.view"],
   sync_monitor: ["sync_monitor.view", "ota_sync.view"],
   gst_config: ["gst_config.view", "invoice_settings.view"],
+  room_assets_amenities: ["room_assets_amenities.view", "room_operations_audits.view"],
+  room_inspections: ["room_inspections.view", "room_operations_audits.view"],
+  asset_checklists: ["asset_checklists.view", "room_operations_audits.view"],
+  amenity_checklists: ["amenity_checklists.view", "room_operations_audits.view"],
+  room_readiness: ["room_readiness.view", "room_operations_audits.view"],
+  misc_charges: ["misc_charges.view", "room_operations_audits.view"],
 };
 
 const ROUTE_PARENT_HREF_MAP: Record<string, string> = {
@@ -185,6 +191,12 @@ const RESOURCE_ACTION_ALIAS_BASES: Record<string, readonly string[]> = {
   availability_sync: ["availability_sync", "ota_sync"],
   sync_monitor: ["sync_monitor", "ota_sync"],
   gst_config: ["gst_config", "invoice_settings"],
+  room_assets_amenities: ["room_assets_amenities", "room_operations_audits"],
+  room_inspections: ["room_inspections", "room_operations_audits"],
+  asset_checklists: ["asset_checklists", "room_operations_audits"],
+  amenity_checklists: ["amenity_checklists", "room_operations_audits"],
+  room_readiness: ["room_readiness", "room_operations_audits"],
+  misc_charges: ["misc_charges", "room_operations_audits"],
 };
 
 export function findNavResourceForHref(href: string): string | null {

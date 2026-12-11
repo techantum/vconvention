@@ -3,7 +3,11 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { getBrandingForTheme } from "@/server/services/branding-service";
-import { loadActiveHotels, loadInitialInspections } from "./inspection-data";
+import {
+  loadActiveHotels,
+  loadInitialInspections,
+  resolveAllowedM04HotelIds,
+} from "./inspection-data";
 import { RoomInspectionsClient } from "./room-inspections-client";
 
 function initialsFor(name: string | null | undefined) {
@@ -15,10 +19,14 @@ function initialsFor(name: string | null | undefined) {
 
 async function RoomInspectionsContent() {
   const session = await requirePageSession();
+  const allowedHotelIds = await resolveAllowedM04HotelIds(session.user.id, [
+    "room_inspections.view",
+    "room_operations_audits.view",
+  ]);
   const [branding, initialInspections, initialHotels] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
-    loadInitialInspections().catch(() => []),
-    loadActiveHotels().catch(() => []),
+    loadInitialInspections(allowedHotelIds).catch(() => []),
+    loadActiveHotels(allowedHotelIds).catch(() => []),
   ]);
 
   return (

@@ -65,6 +65,10 @@ export function AssetAmenityFormClient({
     useState<string[]>(initialRoomCategories);
   const [itemTypeId, setItemTypeId] = useState(initialItem?.itemTypeId ?? "");
   const [name, setName] = useState(initialItem?.name ?? "");
+  const [description, setDescription] = useState(initialItem?.description ?? "");
+  const [expectedQuantity, setExpectedQuantity] = useState(
+    String(initialItem?.expectedQuantity ?? 1),
+  );
   const [replacementCost, setReplacementCost] = useState(
     initialItem?.replacementCost != null ? String(initialItem.replacementCost) : "",
   );
@@ -174,6 +178,12 @@ export function AssetAmenityFormClient({
       return;
     }
 
+    const parsedQty = Number.parseInt(expectedQuantity.trim(), 10);
+    if (!Number.isFinite(parsedQty) || parsedQty < 1 || parsedQty > 1000) {
+      setError("Expected quantity must be between 1 and 1000.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const url = initialItem
@@ -190,6 +200,8 @@ export function AssetAmenityFormClient({
           itemTypeId,
           kind: mode === "asset" ? "Asset" : mode === "amenity" ? "Amenity" : undefined,
           name: trimmedName,
+          description: description.trim() || null,
+          expectedQuantity: parsedQty,
           replacementCost: replacementCost.trim()
             ? Number.parseInt(replacementCost.trim(), 10)
             : null,
@@ -423,6 +435,23 @@ export function AssetAmenityFormClient({
             </div>
 
             <div className="flex flex-col gap-1.5">
+              <label htmlFor="aa-expected-qty" className="text-[13px] leading-[18px] font-medium text-on-surface">
+                Expected Quantity *
+              </label>
+              <input
+                id="aa-expected-qty"
+                type="number"
+                required
+                min={1}
+                max={1000}
+                value={expectedQuantity}
+                onChange={(e) => setExpectedQuantity(e.target.value)}
+                placeholder="1"
+                className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
               <label htmlFor="aa-cost" className="text-[13px] leading-[18px] font-medium text-on-surface">
                 Replacement Cost (₹)
               </label>
@@ -463,6 +492,21 @@ export function AssetAmenityFormClient({
                   <span>Optional</span>
                 </label>
               </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 md:col-span-2">
+              <label htmlFor="aa-description" className="text-[13px] leading-[18px] font-medium text-on-surface">
+                Description
+              </label>
+              <textarea
+                id="aa-description"
+                rows={3}
+                maxLength={500}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Enter item description, brand/model notes, or inspection instructions"
+                className="rounded-control border border-border bg-surface-card px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+              />
             </div>
 
             <div className="flex flex-col gap-1.5 md:col-span-2">

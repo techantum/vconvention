@@ -32,6 +32,7 @@ export type InspectionCatalogItem = {
   kind: string;
   itemTypeLabel: string;
   roomCategories: string[];
+  expectedQuantity?: number;
   isMandatory?: boolean;
   isActive: boolean;
 };
@@ -325,8 +326,8 @@ export function ScheduleEditInspectionClient({
         itemId: item.id,
         kind: item.kind,
         itemName: item.name,
-        expectedQuantity: 1,
-        observedQuantity: 1,
+        expectedQuantity: item.expectedQuantity ?? 1,
+        observedQuantity: item.expectedQuantity ?? 1,
         isMandatory: item.isMandatory ?? true,
         conditionStatus: "Pending" as const,
         remarks: "",

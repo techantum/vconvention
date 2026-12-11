@@ -6,7 +6,7 @@ import { authClient } from "@/lib/auth/client";
 import { loginSchema } from "@/lib/validations/auth";
 
 const fieldClassName =
-  "h-11 w-full rounded-control border border-white/15 bg-black/25 px-3.5 text-sm !text-white outline-none transition-all duration-150 placeholder:!text-white/45 backdrop-blur-md focus:border-white/40 focus:bg-black/35 focus:ring-2 focus:ring-primary/40";
+  "vc-dark-input h-11 w-full rounded-control border border-white/15 bg-black/25 px-3.5 text-sm !text-white outline-none transition-all duration-150 placeholder:!text-white/45 backdrop-blur-md focus:border-white/40 focus:bg-black/35 focus:ring-2 focus:ring-primary/40";
 
 export function LoginForm() {
   const [error, setError] = useState<string | null>(null);

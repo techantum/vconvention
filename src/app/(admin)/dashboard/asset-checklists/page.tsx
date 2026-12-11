@@ -4,7 +4,11 @@ import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import { ChecklistBoardClient } from "../room-inspections/checklist-board-client";
-import { loadActiveHotels, loadInitialInspections } from "../room-inspections/inspection-data";
+import {
+  loadActiveHotels,
+  loadInitialInspections,
+  resolveAllowedM04HotelIds,
+} from "../room-inspections/inspection-data";
 
 function initialsFor(name: string | null | undefined) {
   const parts = (name ?? "SA").trim().split(/\s+/).filter(Boolean);
@@ -15,10 +19,15 @@ function initialsFor(name: string | null | undefined) {
 
 async function AssetChecklistsContent() {
   const session = await requirePageSession();
+  const allowedHotelIds = await resolveAllowedM04HotelIds(session.user.id, [
+    "asset_checklists.view",
+    "room_inspections.view",
+    "room_operations_audits.view",
+  ]);
   const [branding, initialInspections, initialHotels] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
-    loadInitialInspections().catch(() => []),
-    loadActiveHotels().catch(() => []),
+    loadInitialInspections(allowedHotelIds).catch(() => []),
+    loadActiveHotels(allowedHotelIds).catch(() => []),
   ]);
 
   return (

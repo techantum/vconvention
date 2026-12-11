@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { dropdownOptions } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const updateOptionSchema = z.object({
   label: z.string().trim().min(1).max(100).optional(),
@@ -21,7 +21,7 @@ const updateOptionSchema = z.object({
 
 export async function PATCH(request: Request, context: { params: Promise<{ optionId: string }> }) {
   try {
-    await requireSession(request.headers);
+    await requireRoutePermission(request.headers, "dropdown_settings.update");
     const { optionId } = await context.params;
     const validId = z.uuid().parse(optionId);
     const body = updateOptionSchema.parse(await request.json());
@@ -99,7 +99,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ optio
 
 export async function DELETE(request: Request, context: { params: Promise<{ optionId: string }> }) {
   try {
-    await requireSession(request.headers);
+    await requireRoutePermission(request.headers, "dropdown_settings.delete");
     const { optionId } = await context.params;
     const validId = z.uuid().parse(optionId);
 
