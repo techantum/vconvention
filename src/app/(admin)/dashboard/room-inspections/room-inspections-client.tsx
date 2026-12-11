@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export type InspectionChecklistItem = {
   id: string;
@@ -92,7 +94,9 @@ export function RoomInspectionsClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels, setHotels] = useState<InspectionHotelOption[]>(initialHotels);
-  const [selectedHotelId, setSelectedHotelId] = useState<string>("all");
+  const [selectedHotelId, setSelectedHotelId] = useState<string>(
+    () => pickDefaultVConventionHotelId(initialHotels) || "all",
+  );
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -244,10 +248,11 @@ export function RoomInspectionsClient({
           hotelId={selectedHotelId === "all" ? null : selectedHotelId}
         >
           <Link
-            href={
-              selectedHotelId !== "all"
-                ? `/dashboard/schedule-edit-inspection?hotelId=${encodeURIComponent(selectedHotelId)}`
-                : "/dashboard/schedule-edit-inspection"
+            href="/dashboard/room-inspections/create"
+            onClick={() =>
+              setRouteState("room-inspections", {
+                hotelId: selectedHotelId !== "all" ? selectedHotelId : undefined,
+              })
             }
             className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
           >
@@ -323,7 +328,7 @@ export function RoomInspectionsClient({
                 <option value="all">All Hotels</option>
                 {hotels.map((hotel) => (
                   <option key={hotel.id} value={hotel.id}>
-                    {hotel.name} ({hotel.code})
+                    {displayHotelName(hotel.name)}
                   </option>
                 ))}
               </select>
@@ -451,7 +456,7 @@ export function RoomInspectionsClient({
                 <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                   Status
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                   Action
                 </th>
               </tr>
@@ -503,7 +508,8 @@ export function RoomInspectionsClient({
                           hotelId={row.hotelId}
                         >
                           <Link
-                            href={`/dashboard/schedule-edit-inspection?id=${encodeURIComponent(row.id)}`}
+                            href="/dashboard/room-inspections/edit"
+                            onClick={() => setRouteState("room-inspections", { id: row.id })}
                             className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
                           >
                             Edit
@@ -573,7 +579,7 @@ export function RoomInspectionsClient({
             </ul>
             <div className="mt-4 flex flex-col gap-1.5">
               <label htmlFor="insp-exception-reason" className="text-xs font-medium text-on-surface">
-                Exception Reason *
+                Exception Reason <span className="text-error">*</span>
               </label>
               <textarea
                 id="insp-exception-reason"

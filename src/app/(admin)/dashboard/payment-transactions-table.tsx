@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { PaymentReceiptButton } from "./payment-receipt-button";
 
 const REFUND_STORAGE_KEY = "vconvention-payment-refunded-transactions";
@@ -135,7 +136,9 @@ export function PaymentTransactionsTable({
     () => SERVER_REFUND_SNAPSHOT,
   );
   const [search, setSearch] = useState("");
-  const [hotelFilter, setHotelFilter] = useState("all");
+  const [hotelFilter, setHotelFilter] = useState(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+  );
   const [methodFilter, setMethodFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [refundTarget, setRefundTarget] = useState<PaymentTransaction | null>(null);
@@ -245,7 +248,7 @@ export function PaymentTransactionsTable({
             <option value="all">All Organisations</option>
             {hotels.map((hotel) => (
               <option key={hotel.id} value={hotel.id}>
-                {hotel.name}
+                {displayHotelName(hotel.name)}
               </option>
             ))}
           </Select>

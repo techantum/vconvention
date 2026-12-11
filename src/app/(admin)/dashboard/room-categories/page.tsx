@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 
 type RoomCategoryDto = {
   id: string;
@@ -597,25 +599,27 @@ export default function RoomCategoriesPage() {
               </p>
             </div>
             <PermissionGate permission="room_categories.create">
-              <Link
+              <Button
                 id="add-category-btn"
+                variant="primary"
+                size="md"
                 href={
                   activePropertyId
-                    ? `/dashboard/add-edit-room-category?mode=add&hotelId=${encodeURIComponent(activePropertyId)}`
-                    : "/dashboard/add-edit-room-category?mode=add"
+                    ? `/dashboard/room-categories/create?hotelId=${encodeURIComponent(activePropertyId)}`
+                    : "/dashboard/room-categories/create"
                 }
                 prefetch={false}
                 data-component-id="button-with-icon"
                 data-component-type="button"
                 data-component-variant="with-icon"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
+                className="w-full sm:w-auto cursor-pointer"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
                   <path d="M12 5v14" />
                 </svg>
                 <span data-design-text-token="label-md" className="font-label text-label-md">Add Category</span>
-              </Link>
+              </Button>
             </PermissionGate>
           </div>
 
@@ -707,14 +711,16 @@ export default function RoomCategoriesPage() {
                 {loaded ? `Showing ${filteredCategories.length} of ${propertyCategories.length} categories` : ""}
               </span>
               {hasActiveFilter ? (
-                <button
+                <Button
                   id="filter-reset-btn"
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={resetFilters}
-                  className="inline-flex items-center justify-center shrink-0 whitespace-nowrap h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                  className="shrink-0 whitespace-nowrap cursor-pointer"
                 >
                   Reset Filters
-                </button>
+                </Button>
               ) : null}
             </div>
           </section>
@@ -784,27 +790,31 @@ export default function RoomCategoriesPage() {
                         hotelId={cat.hotelId}
                       >
                         <div className="flex items-center gap-gutter-xs w-full sm:w-auto">
-                          <button
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             data-action="toggle-status"
                             data-id={cat.id}
                             onClick={() => setConfirmTarget(cat)}
-                            className={`flex-1 sm:flex-initial justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card font-label text-label-md ${isActive
+                            className={`flex-1 sm:flex-initial cursor-pointer ${isActive
                                 ? "text-on-error-container hover:bg-error-container"
                                 : "text-on-success-container hover:bg-success-container"
                               }`}
                           >
                             {isActive ? "Disable" : "Enable"}
-                          </button>
-                          <Link
-                            href={`/dashboard/add-edit-room-category?mode=edit&id=${encodeURIComponent(cat.id)}`}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            href={`/dashboard/room-categories/edit?id=${encodeURIComponent(cat.id)}`}
                             prefetch={false}
                             data-action="edit-category"
                             data-id={cat.id}
-                            className="inline-flex items-center justify-center flex-1 sm:flex-initial h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                            className="flex-1 sm:flex-initial cursor-pointer"
                           >
                             Edit Category
-                          </Link>
+                          </Button>
                         </div>
                       </PermissionGate>
                     </footer>
@@ -817,14 +827,16 @@ export default function RoomCategoriesPage() {
               <p data-design-text-token="body-md" className="font-body text-body-md text-on-surface-muted">
                 No room categories match the selected filters.
               </p>
-              <button
+              <Button
                 id="empty-reset-btn"
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={resetFilters}
-                className="inline-flex items-center justify-center h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                className="cursor-pointer"
               >
                 Reset Filters
-              </button>
+              </Button>
             </div>
           ) : null}
         </main>
@@ -853,42 +865,39 @@ export default function RoomCategoriesPage() {
               </p>
             </div>
             <div className="flex items-center justify-end gap-gutter-md pt-gutter-md border-t border-border">
-              <button
+              <Button
                 id="rc-confirm-cancel"
                 type="button"
+                variant="secondary"
+                size="md"
                 disabled={isToggling}
                 onClick={() => setConfirmTarget(null)}
-                className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                className="cursor-pointer"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 id="rc-confirm-accept"
                 type="button"
+                variant={disablingTarget ? "danger" : "primary"}
+                size="md"
                 disabled={isToggling}
                 onClick={handleConfirmToggle}
-                className={`inline-flex items-center justify-center h-10 px-gutter-lg rounded-control text-on-primary font-label text-label-md disabled:opacity-60 ${disablingTarget ? "bg-error hover:opacity-90" : "bg-primary hover:bg-primary-hover"
-                  }`}
+                className="cursor-pointer"
               >
                 {disablingTarget ? "Disable" : "Enable"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
       ) : null}
 
-      {/* Top Toast */}
       {toast ? (
-        <div
-          id="vc-preview-toast"
-          role="status"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control font-label text-label-md shadow-lg border ${toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
-            }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </>
   );

@@ -17,6 +17,7 @@ import {
   staysOverlap,
   todayIsoDate,
 } from "@/lib/rooms/rules";
+import { getServerRouteState } from "@/lib/navigation/server-route-state";
 import { expireStaleRoomBlocks } from "@/server/repositories/room-repository";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import { listAuthorizedHotels } from "@/server/services/hotel-service";
@@ -39,9 +40,15 @@ async function RoomRateMappingContent({
 }: {
   searchParams: Promise<{ channelConnectionId?: string; hotelId?: string }>;
 }) {
-  const [params, session] = await Promise.all([searchParams, requirePageSession()]);
-  const initialConnectionId = params.channelConnectionId;
-  const requestedHotelId = params.hotelId;
+  const [params, routeState, session] = await Promise.all([
+    searchParams,
+    getServerRouteState<{ channelConnectionId?: string; hotelId?: string }>(
+      "room-rate-mapping-list",
+    ),
+    requirePageSession(),
+  ]);
+  const initialConnectionId = params.channelConnectionId ?? routeState.channelConnectionId;
+  const requestedHotelId = params.hotelId ?? routeState.hotelId;
 
   const [branding, hotels, allOverview] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),

@@ -8,6 +8,8 @@ import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   FALLBACK_HOTELS,
   HOUSEKEEPING_STATUSES,
@@ -16,6 +18,7 @@ import {
   ROOM_STATUSES,
   addDaysIsoDate,
   buildFloorOptions,
+  loadHotelGroundFloor,
   consumeRoomInventoryFlashToast,
   defaultHousekeepingStatus,
   filterRooms,
@@ -132,7 +135,7 @@ export function RoomInventoryClient({
   const [rooms, setRooms] = useState<RoomRecord[]>(() => INITIAL_ROOM_INVENTORY);
   const [hotels, setHotels] = useState<FallbackHotelOption[]>([...FALLBACK_HOTELS]);
   const [hotelsLoading, setHotelsLoading] = useState(true);
-  const [selectedHotelKey, setSelectedHotelKey] = useState<string>(FALLBACK_HOTELS[0].code);
+  const [selectedHotelKey, setSelectedHotelKey] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [floorFilter, setFloorFilter] = useState<string>("all");
@@ -230,10 +233,19 @@ export function RoomInventoryClient({
           }));
           setHotels(mapped);
           const savedKey = loadSelectedHotelKey();
-          const matched =
-            mapped.find((h) => (h.id ?? h.code) === savedKey || h.code === savedKey) ??
-            mapped[0];
-          setSelectedHotelKey(matched.id ?? matched.code);
+          if (savedKey === "all") {
+            setSelectedHotelKey("all");
+          } else if (!savedKey) {
+            const defaultId = pickDefaultVConventionHotelId(
+              mapped.map((h) => ({ id: h.id ?? h.code, name: h.name, code: h.code })),
+            );
+            setSelectedHotelKey(defaultId || mapped[0].id || mapped[0].code);
+          } else {
+            const matched =
+              mapped.find((h) => (h.id ?? h.code) === savedKey || h.code === savedKey) ??
+              mapped[0];
+            setSelectedHotelKey(matched.id ?? matched.code);
+          }
         }
       } catch {
         // Fall back to FALLBACK_HOTELS
@@ -400,9 +412,7 @@ export function RoomInventoryClient({
         setNotifOpen(false);
         setProfileOpen(false);
         setMobileSidebarOpen(false);
-        setBlockModalRoomId(null);
         setReleaseTarget(null);
-        setDetailsRoomId(null);
       }
     }
     document.addEventListener("click", handleOutsideClick);
@@ -415,13 +425,15 @@ export function RoomInventoryClient({
 
   const selectedHotel = useMemo(
     () =>
-      hotels.find((h) => (h.id ?? h.code) === selectedHotelKey || h.code === selectedHotelKey) ??
-      hotels[0],
+      selectedHotelKey === "all"
+        ? null
+        : (hotels.find((h) => (h.id ?? h.code) === selectedHotelKey || h.code === selectedHotelKey) ??
+          hotels[0]),
     [hotels, selectedHotelKey],
   );
 
   const hotelRooms = useMemo(() => {
-    if (!selectedHotel) return [];
+    if (selectedHotelKey === "all" || !selectedHotel) return rooms;
     const primaryHotel = hotels[0];
     const isPrimarySelected =
       primaryHotel &&
@@ -453,8 +465,12 @@ export function RoomInventoryClient({
   }, [hotelRooms]);
 
   const floorOptions = useMemo(
-    () => buildFloorOptions(selectedHotel?.totalFloors),
-    [selectedHotel?.totalFloors],
+    () =>
+      buildFloorOptions(
+        selectedHotel?.totalFloors,
+        loadHotelGroundFloor(selectedHotel?.id, selectedHotel?.code),
+      ),
+    [selectedHotel?.totalFloors, selectedHotel?.id, selectedHotel?.code],
   );
 
   const filteredRooms = useMemo(
@@ -477,11 +493,11 @@ export function RoomInventoryClient({
   }, [filteredRooms, safePage, pageSize]);
 
   const hasActiveFilter =
+    selectedHotelKey !== "all" ||
     searchQuery.trim() !== "" ||
     categoryFilter !== "all" ||
     floorFilter !== "all" ||
-    statusFilter !== "all" ||
-    activityFilter !== "all";
+    statusFilter !== "all";
 
   const detailsRoom = useMemo(
     () => (detailsRoomId ? rooms.find((r) => r.id === detailsRoomId) ?? null : null),
@@ -510,6 +526,8 @@ export function RoomInventoryClient({
   }
 
   function resetFilters() {
+    setSelectedHotelKey("all");
+    saveSelectedHotelKey("all");
     setSearchQuery("");
     setCategoryFilter("all");
     setFloorFilter("all");
@@ -895,6 +913,27 @@ export function RoomInventoryClient({
 
               <div className="flex flex-wrap items-center gap-gutter-md">
                 <Select
+                  aria-label="Filter by Organisation"
+                  value={selectedHotelKey}
+                  onChange={(e) => {
+                    const nextKey = e.target.value;
+                    setSelectedHotelKey(nextKey);
+                    saveSelectedHotelKey(nextKey);
+                    setCategoryFilter("all");
+                    setFloorFilter("all");
+                    setPage(1);
+                  }}
+                  className="w-full sm:w-auto"
+                >
+                  <option value="all">All Organisations</option>
+                  {hotels.map((hotel) => (
+                    <option key={hotel.id ?? hotel.code} value={hotel.id ?? hotel.code}>
+                      {displayHotelName(hotel.name)}
+                    </option>
+                  ))}
+                </Select>
+
+                <Select
                   aria-label="Filter by Category"
                   value={categoryFilter}
                   onChange={(e) => {
@@ -994,7 +1033,7 @@ export function RoomInventoryClient({
                     <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                       Operational Status
                     </th>
-                    <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right">
+                    <th scope="col" className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center">
                       Action
                     </th>
                   </tr>
@@ -1029,13 +1068,13 @@ export function RoomInventoryClient({
                             {serialNumber}
                           </td>
                           <td className="py-gutter-md px-gutter-lg whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => openDetailsModal(room)}
+                            <Link
+                              href="/dashboard/room-inventory/details"
+                              onClick={() => setRouteState("room-inventory-details", { id: room.id })}
                               className="font-label text-label-md text-primary hover:underline tabular-nums"
                             >
                               {room.roomNumber}
-                            </button>
+                            </Link>
                           </td>
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface whitespace-nowrap">
                             {room.category}
@@ -1081,7 +1120,8 @@ export function RoomInventoryClient({
                               <Button
                                 variant="secondary"
                                 size="sm"
-                                onClick={() => openDetailsModal(room)}
+                                href="/dashboard/room-inventory/details"
+                                onClick={() => setRouteState("room-inventory-details", { id: room.id })}
                               >
                                 View
                               </Button>

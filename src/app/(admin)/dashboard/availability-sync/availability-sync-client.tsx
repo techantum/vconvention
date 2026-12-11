@@ -750,7 +750,7 @@ export function AvailabilitySyncClient({
             >
               {hotels.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name} ({h.code})
+                  {h.name}
                 </option>
               ))}
             </Select>
@@ -974,7 +974,7 @@ export function AvailabilitySyncClient({
                     <th className="whitespace-nowrap px-3 py-3">Mapped</th>
                     <th className="whitespace-nowrap px-3 py-3">Status</th>
                     <th className="whitespace-nowrap px-3 py-3">Synced (IST)</th>
-                    <th className="whitespace-nowrap px-3 py-3 text-right">Actions</th>
+                    <th className="whitespace-nowrap px-3 py-3 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">

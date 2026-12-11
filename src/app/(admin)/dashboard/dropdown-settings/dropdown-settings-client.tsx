@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   INITIAL_DROPDOWN_CATEGORIES,
   slugifyDropdownKey,
@@ -32,24 +33,23 @@ type DropdownUsageTarget = {
 const DROPDOWN_USAGE_MAP: Record<string, readonly DropdownUsageTarget[]> = {
   item_type: [
     { label: "Room Assets & Amenities", href: "/dashboard/room-assets-amenities" },
-    { label: "Add Amenity", href: "/dashboard/room-assets-amenities/create-amenity" },
-    { label: "Add Asset", href: "/dashboard/room-assets-amenities/create-asset" },
+    { label: "Create Asset & Amenity", href: "/dashboard/room-assets-amenities/create" },
   ],
   inspection_type: [
     { label: "Room Inspections", href: "/dashboard/room-inspections" },
-    { label: "Schedule / Edit Inspection", href: "/dashboard/schedule-edit-inspection" },
+    { label: "Schedule Inspection", href: "/dashboard/room-inspections/create" },
   ],
   bedding_configuration: [
     { label: "Room Categories", href: "/dashboard/room-categories" },
-    { label: "Add / Edit Room Category", href: "/dashboard/add-edit-room-category" },
+    { label: "Create Room Category", href: "/dashboard/room-categories/create" },
   ],
   default_meal_plan: [
     { label: "Room Pricing", href: "/dashboard/room-pricing" },
-    { label: "Add / Edit Rate Plan", href: "/dashboard/add-edit-rate-plan" },
+    { label: "Create Rate Plan", href: "/dashboard/room-pricing/create" },
   ],
   shift_window: [
     { label: "Service Manager Assignments", href: "/dashboard/service-manager-assignments" },
-    { label: "Add / Edit Service Assignment", href: "/dashboard/add-edit-service-assignment" },
+    { label: "Add Service Assignment", href: "/dashboard/add-service-assignment" },
   ],
   id_proof_type: [
     { label: "Walk-In Booking", href: "/dashboard/walk-in-booking" },
@@ -653,11 +653,15 @@ export function DropdownSettingsClient({
                     <div className="flex items-center gap-gutter-sm">
                       <PermissionGate permission="dropdown_settings.create">
                         <Button
-                          type="button"
+                          href="/dashboard/dropdown-settings/create"
+                          onClick={() =>
+                            setRouteState("dropdown-settings", {
+                              categoryId: selectedCategory?.id,
+                            })
+                          }
                           variant="primary"
                           size="sm"
-                          onClick={openAddOptionModal}
-                          className="h-9 px-gutter-md font-label text-label-md"
+                          className="h-9 px-gutter-md font-label text-label-md cursor-pointer"
                         >
                           <span>+ Add Option</span>
                         </Button>
@@ -792,10 +796,16 @@ export function DropdownSettingsClient({
                                 <div className="inline-flex items-center justify-center gap-gutter-xs">
                                   <PermissionGate permission="dropdown_settings.update">
                                     <Button
-                                      type="button"
+                                      href="/dashboard/dropdown-settings/edit"
+                                      onClick={() =>
+                                        setRouteState("dropdown-settings", {
+                                          categoryId: selectedCategory.id,
+                                          optionId: opt.id,
+                                        })
+                                      }
                                       variant="secondary"
                                       size="sm"
-                                      onClick={() => openEditOptionModal(opt)}
+                                      className="cursor-pointer"
                                     >
                                       Edit
                                     </Button>
@@ -828,281 +838,6 @@ export function DropdownSettingsClient({
             </section>
           </div>
         </main>
-
-      {/* Add / Edit Category Modal */}
-      {categoryModalOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="category-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          onClick={() => setCategoryModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <h2 id="category-modal-title" className="font-section text-section-heading text-on-surface">
-                {editingCategoryId ? "Edit Dropdown Category" : "Add Dropdown Category"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setCategoryModalOpen(false)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCategorySubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="cat-name" className="font-label text-label-md text-on-surface">
-                  Category Name <span className="text-error">*</span>
-                </label>
-                <input
-                  id="cat-name"
-                  type="text"
-                  value={categoryForm.name}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    setCategoryForm((f) => ({
-                      ...f,
-                      name,
-                      key: editingCategoryId ? f.key : slugifyDropdownKey(name),
-                    }));
-                  }}
-                  placeholder="e.g. Housekeeping Priorities"
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                />
-                {categoryErrors.name ? (
-                  <span className="font-supporting text-supporting-sm text-error">
-                    {categoryErrors.name}
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-key" className="font-label text-label-md text-on-surface">
-                    Category Key <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="cat-key"
-                    type="text"
-                    value={categoryForm.key}
-                    onChange={(e) =>
-                      setCategoryForm((f) => ({ ...f, key: e.target.value }))
-                    }
-                    placeholder="e.g. housekeeping_priorities"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
-                  {categoryErrors.key ? (
-                    <span className="font-supporting text-supporting-sm text-error">
-                      {categoryErrors.key}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="cat-module" className="font-label text-label-md text-on-surface">
-                    Module <span className="text-error">*</span>
-                  </label>
-                  <Select
-                    id="cat-module"
-                    value={categoryForm.module}
-                    onChange={(e) =>
-                      setCategoryForm((f) => ({ ...f, module: e.target.value }))
-                    }
-                    wrapperClassName="relative w-full"
-                    className="h-10 pl-gutter-md pr-9"
-                    iconClassName="w-4 h-4 right-3"
-                  >
-                    <option value="Room Inventory">Room Inventory</option>
-                    <option value="Room Categories">Room Categories</option>
-                    <option value="Reservations">Reservations</option>
-                    <option value="Room Operations">Room Operations</option>
-                    <option value="Payments & Billing">Payments &amp; Billing</option>
-                    <option value="General Settings">General Settings</option>
-                  </Select>
-                  {categoryErrors.module ? (
-                    <span className="font-supporting text-supporting-sm text-error">
-                      {categoryErrors.module}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="cat-desc" className="font-label text-label-md text-on-surface">
-                  Description
-                </label>
-                <textarea
-                  id="cat-desc"
-                  rows={2}
-                  value={categoryForm.description}
-                  onChange={(e) =>
-                    setCategoryForm((f) => ({ ...f, description: e.target.value }))
-                  }
-                  placeholder="Describe where this dropdown is used..."
-                  className="p-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setCategoryModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <PermissionGate
-                  permission={editingCategoryId ? "dropdown_settings.update" : "dropdown_settings.create"}
-                >
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                  >
-                    {editingCategoryId ? "Save Category" : "Create Category"}
-                  </Button>
-                </PermissionGate>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Add / Edit Option Modal */}
-      {optionModalOpen && selectedCategory ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="option-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          onClick={() => setOptionModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2 id="option-modal-title" className="font-section text-section-heading text-on-surface">
-                  {editingOptionId ? "Edit Dropdown Option" : "Add Dropdown Option"}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  Category: {selectedCategory.name}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label="Close modal"
-                onClick={() => setOptionModalOpen(false)}
-                className="w-8 h-8 px-0"
-              >
-                ✕
-              </Button>
-            </div>
-
-            <form onSubmit={handleOptionSubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
-              {selectedCategory.key === "item_type" ? (
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
-                    Value Key
-                  </label>
-                  <Select
-                    id="opt-item-type"
-                    value={optionForm.itemType ?? ""}
-                    onChange={(e) =>
-                      setOptionForm((f) => ({ ...f, itemType: e.target.value }))
-                    }
-                    wrapperClassName="relative w-full"
-                    className="h-10 pl-gutter-md pr-9"
-                    iconClassName="w-4 h-4 right-3"
-                  >
-                    <option value="">Select type</option>
-                    <option value="Asset">Asset</option>
-                    <option value="Amenity">Amenity</option>
-                  </Select>
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
-                  {selectedCategory.key === "item_type"
-                    ? "Item Type"
-                    : selectedCategory.key === "bedding_configuration"
-                      ? "Bedding Type"
-                      : selectedCategory.key === "default_meal_plan"
-                        ? "Meal Plan"
-                        : selectedCategory.key === "shift_window"
-                          ? "Shift Window"
-                          : selectedCategory.name}{" "}
-                  <span className="text-error">*</span>
-                </label>
-                <input
-                  id="opt-label"
-                  type="text"
-                  value={optionForm.label}
-                  onChange={(e) => {
-                    const label = e.target.value;
-                    setOptionForm((f) => ({
-                      ...f,
-                      label,
-                      value: slugifyDropdownKey(label),
-                    }));
-                  }}
-                  placeholder={
-                    selectedCategory.key === "bedding_configuration"
-                      ? "Enter bedding type"
-                      : selectedCategory.key === "default_meal_plan"
-                        ? "Enter meal plan"
-                        : selectedCategory.key === "inspection_type"
-                          ? "Enter inspection type"
-                          : selectedCategory.key === "shift_window"
-                            ? "Enter shift window (e.g., Morning Shift (07:00 – 15:00))"
-                            : "Enter item type"
-                  }
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                />
-                {optionErrors.label ? (
-                  <span className="font-supporting text-supporting-sm text-error">
-                    {optionErrors.label}
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setOptionModalOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <PermissionGate
-                  permission={editingOptionId ? "dropdown_settings.update" : "dropdown_settings.create"}
-                >
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                  >
-                    {editingOptionId ? "Save Option" : "Add Option"}
-                  </Button>
-                </PermissionGate>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
 
       {/* Delete Option Confirmation Modal */}
       {deleteOptionTarget ? (

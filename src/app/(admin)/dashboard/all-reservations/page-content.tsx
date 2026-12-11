@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export type SmartSelectOption = {
   value: string;
@@ -437,7 +438,8 @@ export function AllReservationsContent() {
         const data = await apiJson<ReservationsWorkspaceResponse>(
           `/api/reservations${qs ? `?${qs}` : ""}`,
         );
-        setHotels(data.hotels ?? []);
+        const fetchedHotels = data.hotels ?? [];
+        setHotels(fetchedHotels);
         const nextSources = data.sources ?? [];
         setSources(nextSources);
         setSourceFilter((prev) =>
@@ -445,6 +447,12 @@ export function AllReservationsContent() {
         );
         setSummary(data.summary);
         setReservations(data.reservations ?? []);
+        if (hotelIdParam === "all" && fetchedHotels.length > 0) {
+          const defaultId = pickDefaultVConventionHotelId(fetchedHotels);
+          if (defaultId) {
+            setSelectedHotelId(defaultId);
+          }
+        }
       } catch (err: unknown) {
         if (err instanceof ApiRequestError && err.status === 401) {
           router.replace("/login");
@@ -480,10 +488,10 @@ export function AllReservationsContent() {
   }, [loadReservations, showToast]);
 
   const hotelOptions = useMemo<SmartSelectOption[]>(() => {
-    return [
-      { value: "all", label: "All Hotels" },
-      ...hotels.map((h) => ({ value: h.id, label: h.name })),
-    ];
+    if (hotels.length === 0) {
+      return [{ value: "all", label: "VConvention" }];
+    }
+    return hotels.map((h) => ({ value: h.id, label: displayHotelName(h.name) }));
   }, [hotels]);
 
   const sourceOptions = useMemo<SmartSelectOption[]>(() => {
@@ -635,7 +643,7 @@ export function AllReservationsContent() {
             {"View, filter, and manage hotel bookings across all properties and OTA channels."}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-gutter-md">
+        <div className="flex flex-wrap items-center justify-end self-end lg:self-auto shrink-0 gap-gutter-md">
           <Button
             variant="secondary"
             data-component-id="button-secondary"
@@ -924,7 +932,7 @@ export function AllReservationsContent() {
                 className="h-10 pl-9 pr-gutter-md w-full rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-colors duration-state-change"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-gutter-md">
+            <div className="flex flex-wrap items-center justify-end self-end lg:self-auto shrink-0 gap-gutter-md">
               <div
                 data-component-id="select-native"
                 data-component-type="select"

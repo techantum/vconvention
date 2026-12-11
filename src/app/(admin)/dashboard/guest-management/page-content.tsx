@@ -108,6 +108,7 @@ function formatIdProofTypeLabel(idProofType: string): string {
     .join(" ");
 }
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export function GuestManagementContent() {
   const router = useRouter();
@@ -144,8 +145,14 @@ export function GuestManagementContent() {
     setErrorBanner(null);
     try {
       const data = await apiJson<{ guests: GuestDto[]; hotels?: OrganisationOption[] }>("/api/guests");
+      const fetchedHotels = data.hotels ?? [];
       setGuests(data.guests ?? []);
-      setOrganisations(data.hotels ?? []);
+      setOrganisations(fetchedHotels);
+      if (fetchedHotels.length > 0) {
+        setOrganisationFilter((prev) =>
+          prev === "all" ? pickDefaultVConventionHotelId(fetchedHotels) : prev,
+        );
+      }
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
@@ -345,7 +352,7 @@ export function GuestManagementContent() {
               <option value="all">All Organisations</option>
               {organisations.map((org) => (
                 <option key={org.id} value={org.id}>
-                  {org.name}
+                  {displayHotelName(org.name)}
                 </option>
               ))}
             </Select>

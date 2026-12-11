@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 
 type HotelOptionDto = {
   id: string;
@@ -150,10 +152,6 @@ export default function RoomPricingPage() {
 
   const [confirmTarget, setConfirmTarget] = useState<RoomRatePlanDto | null>(null);
   const [isToggling, setIsToggling] = useState(false);
-  const [historyTarget, setHistoryTarget] = useState<RoomRatePlanDto | null>(null);
-  const [historyEntries, setHistoryEntries] = useState<RateHistoryEntryDto[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -237,7 +235,6 @@ export default function RoomPricingPage() {
         setProfileOpen(false);
         setMobileSidebarOpen(false);
         if (confirmTarget && !isToggling) setConfirmTarget(null);
-        if (historyTarget) setHistoryTarget(null);
       }
     }
     document.addEventListener("click", handleOutsideClick);
@@ -246,7 +243,7 @@ export default function RoomPricingPage() {
       document.removeEventListener("click", handleOutsideClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [confirmTarget, historyTarget, isToggling]);
+  }, [confirmTarget, isToggling]);
 
   const propertyOptions = useMemo(() => {
     const byId = new Map<string, { id: string; name: string }>();
@@ -351,24 +348,16 @@ export default function RoomPricingPage() {
     }
   }
 
-  async function handleOpenHistory(plan: RoomRatePlanDto) {
-    setHistoryTarget(plan);
-    setHistoryEntries([]);
-    setHistoryError(null);
-    setHistoryLoading(true);
+  async function handleSyncRates() {
     try {
-      const data = await apiJson<{ ratePlan: RoomRatePlanDto; history: RateHistoryEntryDto[] }>(
-        `/api/room-pricing/${encodeURIComponent(plan.id)}?history=true`,
-      );
-      setHistoryEntries(data.history ?? []);
+      await loadWorkspace();
+      showToast("Room rates synced successfully.");
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
         return;
       }
-      setHistoryError(err instanceof Error ? err.message : "Failed to load rate history.");
-    } finally {
-      setHistoryLoading(false);
+      showToast(err instanceof Error ? err.message : "Failed to sync room rates.", true);
     }
   }
 
@@ -385,17 +374,14 @@ export default function RoomPricingPage() {
   }
 
   const disablingTarget = confirmTarget ? confirmTarget.status !== "inactive" : true;
-  const addHref =
-    activePropertyId
-      ? `/dashboard/add-edit-rate-plan?mode=add&hotelId=${encodeURIComponent(activePropertyId)}`
-      : "/dashboard/add-edit-rate-plan?mode=add";
+  const addHref = "/dashboard/room-pricing/create";
 
   return (
     <>
         {/* Main Content */}
         <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl">
           {/* Page Header (Preserved exact buttons: Add Seasonal Rule + Save & Sync Rates) */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-gutter-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
             <div className="flex flex-col gap-gutter-xs">
               <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
                 Room Pricing
@@ -404,15 +390,18 @@ export default function RoomPricingPage() {
                 {`Manage base tariffs, weekend rates, corporate plans, and extra guest charges for ${activePropertyName}.`}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-gutter-md">
+            <div className="flex flex-wrap items-center justify-end self-end sm:self-auto shrink-0 gap-gutter-md">
               <PermissionGate permission="room_pricing.create">
                 <button
                   type="button"
-                  onClick={() => router.push(addHref)}
+                  onClick={() => {
+                    setRouteState("room-pricing", { hotelId: activePropertyId });
+                    router.push(addHref);
+                  }}
                   data-component-id="button-secondary"
                   data-component-type="button"
                   data-component-variant="secondary"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted cursor-pointer"
+                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted cursor-pointer whitespace-nowrap"
                 >
                   <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <rect width="18" height="18" x="3" y="4" rx="2" />
@@ -431,7 +420,8 @@ export default function RoomPricingPage() {
                   data-component-type="button"
                   data-component-variant="primary"
                   type="button"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover"
+                  onClick={() => void handleSyncRates()}
+                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover cursor-pointer whitespace-nowrap"
                 >
                   <span data-design-text-token="label-md" className="font-label text-label-md">Save &amp; Sync Rates</span>
                 </button>
@@ -698,11 +688,10 @@ export default function RoomPricingPage() {
                                 <div className="inline-flex items-center justify-center gap-gutter-xs">
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      router.push(
-                                        `/dashboard/add-edit-rate-plan?mode=edit&id=${encodeURIComponent(plan.id)}`,
-                                      )
-                                    }
+                                    onClick={() => {
+                                      setRouteState("room-pricing", { id: plan.id });
+                                      router.push("/dashboard/room-pricing/edit");
+                                    }}
                                     className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm cursor-pointer"
                                   >
                                     Edit
@@ -722,7 +711,10 @@ export default function RoomPricingPage() {
                               </PermissionGate>
                               <button
                                 type="button"
-                                onClick={() => void handleOpenHistory(plan)}
+                                onClick={() => {
+                                  setRouteState("room-pricing-history", { id: plan.id });
+                                  router.push("/dashboard/room-pricing/history");
+                                }}
                                 className="inline-flex items-center h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm cursor-pointer"
                               >
                                 History
@@ -801,149 +793,12 @@ export default function RoomPricingPage() {
         </div>
       ) : null}
 
-      {/* Rate History Modal */}
-      {historyTarget ? (
-        <div
-          id="rp-history-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="rp-history-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setHistoryTarget(null);
-          }}
-        >
-          <div className="w-full max-w-3xl bg-surface-card border border-border rounded-card shadow-lg overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between gap-gutter-md">
-              <div>
-                <h2 id="rp-history-title" data-design-text-token="section-heading" className="font-section text-section-heading text-on-surface">
-                  {`Rate History — ${historyTarget.categoryName}`}
-                </h2>
-                <p data-design-text-token="supporting-sm" className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  {`${historyTarget.hotelName} • ${historyTarget.planName}`}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close rate history"
-                onClick={() => setHistoryTarget(null)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-gutter-xl overflow-y-auto flex flex-col gap-gutter-md">
-              {historyLoading ? (
-                <p className="py-8 text-center font-body text-body-md text-on-surface-muted">
-                  Loading rate history...
-                </p>
-              ) : historyError ? (
-                <p role="alert" className="px-gutter-md py-3 rounded-control bg-error-container text-on-error-container font-body text-body-md">
-                  {historyError}
-                </p>
-              ) : historyEntries.length === 0 ? (
-                <p className="py-8 text-center font-body text-body-md text-on-surface-muted">
-                  No rate changes recorded yet for this category.
-                </p>
-              ) : (
-                historyEntries.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="rounded-control border border-border bg-surface p-gutter-lg flex flex-col gap-gutter-md"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-border pb-gutter-sm">
-                      <div>
-                        <span className="font-label text-label-md text-on-surface">
-                          {entry.action}
-                        </span>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                          {`${entry.planName} • Updated by ${entry.updatedBy}`}
-                        </span>
-                      </div>
-                      <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
-                        {formatHistoryDateTime(entry.updatedAt)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md text-body-md">
-                      <div>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                          Weekday Rate
-                        </span>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
-                          {entry.previousRates ? formatHistoryRate(entry.previousRates.weekdayRate) : ""}
-                        </span>
-                        <span className="font-label text-label-md text-on-surface tabular-nums">
-                          {formatHistoryRate(entry.currentRates.weekdayRate)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                          Weekend Rate
-                        </span>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
-                          {entry.previousRates ? formatHistoryRate(entry.previousRates.weekendRate) : ""}
-                        </span>
-                        <span className="font-label text-label-md text-on-surface tabular-nums">
-                          {formatHistoryRate(entry.currentRates.weekendRate)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                          Corporate Rate
-                        </span>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
-                          {entry.previousRates ? formatHistoryRate(entry.previousRates.corporateRate) : ""}
-                        </span>
-                        <span className="font-label text-label-md text-on-surface tabular-nums">
-                          {formatHistoryRate(entry.currentRates.corporateRate)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted block">
-                          Extra Adult
-                        </span>
-                        <span className="font-supporting text-supporting-sm text-on-surface-muted line-through mr-1.5 tabular-nums">
-                          {entry.previousRates ? formatHistoryRate(entry.previousRates.extraAdultCharge) : ""}
-                        </span>
-                        <span className="font-label text-label-md text-on-surface tabular-nums">
-                          {formatHistoryRate(entry.currentRates.extraAdultCharge)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="px-gutter-xl py-gutter-md border-t border-border bg-surface flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setHistoryTarget(null)}
-                className="h-9 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Top Toast */}
       {toast ? (
-        <div
-          id="rp-toast"
-          role="status"
-          aria-live="polite"
-          className={`fixed top-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 px-gutter-lg py-gutter-md rounded-control border shadow-lg font-label text-label-md ${
-            toast.isError
-              ? "bg-error-container text-on-error-container border-error/30"
-              : "bg-success-container text-on-success-container border-success/30"
-          }`}
-        >
-          {toast.message}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.isError ? "error" : "success"}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </>
   );

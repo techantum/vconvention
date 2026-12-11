@@ -91,6 +91,45 @@ export function resolveActiveNavHref(pathname: string): string {
   if (normalized.startsWith("/dashboard/room-assets-amenities/")) {
     return "/dashboard/room-assets-amenities";
   }
+  if (normalized.startsWith("/dashboard/room-categories/")) {
+    return "/dashboard/room-categories";
+  }
+  if (normalized.startsWith("/dashboard/room-pricing/")) {
+    return "/dashboard/room-pricing";
+  }
+  if (normalized.startsWith("/dashboard/room-inventory/")) {
+    return "/dashboard/room-inventory";
+  }
+  if (normalized.startsWith("/dashboard/room-availability/")) {
+    return "/dashboard/room-availability";
+  }
+  if (normalized.startsWith("/dashboard/check-ins/")) {
+    return "/dashboard/check-ins";
+  }
+  if (normalized.startsWith("/dashboard/checkouts/")) {
+    return "/dashboard/checkouts";
+  }
+  if (normalized.startsWith("/dashboard/ota-reservations/")) {
+    return "/dashboard/ota-reservations";
+  }
+  if (normalized.startsWith("/dashboard/channel-connections/")) {
+    return "/dashboard/channel-connections";
+  }
+  if (normalized.startsWith("/dashboard/room-rate-mapping/")) {
+    return "/dashboard/room-rate-mapping";
+  }
+  if (normalized.startsWith("/dashboard/dropdown-settings/")) {
+    return "/dashboard/dropdown-settings";
+  }
+  if (normalized.startsWith("/dashboard/stay-extensions/")) {
+    return "/dashboard/stay-extensions";
+  }
+  if (normalized.startsWith("/dashboard/room-inspections/")) {
+    return "/dashboard/room-inspections";
+  }
+  if (normalized === "/role-management" || normalized.startsWith("/role-management/")) {
+    return "/dashboard/roles-permissions";
+  }
   return normalized;
 }
 
@@ -234,7 +273,15 @@ const CREATE_ONLY_PATHS = new Set<string>([
   "/dashboard/add-guest",
   "/dashboard/add-reservation",
   "/dashboard/add-service-assignment",
-  "/dashboard/hotels-organisations/create",
+  "/dashboard/hotels-organisations/add",
+  "/dashboard/room-categories/create",
+  "/dashboard/dropdown-settings/create",
+  "/dashboard/room-rate-mapping/create",
+  "/dashboard/channel-connections/create",
+  "/dashboard/room-pricing/create",
+  "/dashboard/stay-extensions/create",
+  "/dashboard/room-inspections/create",
+  "/role-management/create",
   "/dashboard/users/create",
   "/dashboard/misc-charges/create",
   "/dashboard/room-assets-amenities/create",
@@ -251,6 +298,15 @@ const UPDATE_ONLY_PATHS = new Set<string>([
   "/dashboard/edit-service-assignment",
   "/dashboard/edit-invoice",
   "/dashboard/misc-charges/edit",
+  "/dashboard/room-categories/edit",
+  "/dashboard/dropdown-settings/edit",
+  "/dashboard/room-rate-mapping/edit",
+  "/dashboard/channel-connections/edit",
+  "/dashboard/room-availability/block",
+  "/dashboard/room-pricing/edit",
+  "/dashboard/stay-extensions/edit",
+  "/dashboard/room-inspections/edit",
+  "/role-management/edit",
 ]);
 
 const CREATE_OR_UPDATE_PATHS = new Set<string>([

@@ -4,8 +4,10 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/auth";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
+import { pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { addDaysIso, todayIsoDate } from "@/lib/rooms/rules";
 import { getBrandingForTheme } from "@/server/services/branding-service";
+import { listAuthorizedHotels } from "@/server/services/hotel-service";
 import { getRoomAvailabilityData } from "@/server/services/room-service";
 import {
   RoomAvailabilityClient,
@@ -33,7 +35,10 @@ async function RoomAvailabilityContent() {
   let initialError: string | null = null;
 
   try {
+    const authorizedHotels = await listAuthorizedHotels(session.user.id);
+    const defaultHotelId = pickDefaultVConventionHotelId(authorizedHotels);
     const raw = await getRoomAvailabilityData(session.user.id, {
+      hotelId: defaultHotelId || undefined,
       startDate: defaultStart,
       endDate: defaultEnd,
     });

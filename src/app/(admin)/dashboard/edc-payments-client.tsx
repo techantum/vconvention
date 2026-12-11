@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export type EdcPaymentRow = {
   id: string;
@@ -25,7 +26,9 @@ export function EdcPaymentsClient({
   rows: EdcPaymentRow[];
   hotels?: HotelOption[];
 }) {
-  const [hotelFilter, setHotelFilter] = useState("all");
+  const [hotelFilter, setHotelFilter] = useState(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+  );
 
   const filteredRows = useMemo(
     () =>
@@ -49,7 +52,7 @@ export function EdcPaymentsClient({
           <option value="all">All Organisations</option>
           {hotels.map((hotel) => (
             <option key={hotel.id} value={hotel.id}>
-              {hotel.name}
+              {displayHotelName(hotel.name)}
             </option>
           ))}
         </Select>

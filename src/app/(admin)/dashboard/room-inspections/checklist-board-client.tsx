@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { Pagination } from "@/components/ui/pagination";
 import type {
   InspectionHotelOption,
@@ -115,7 +116,9 @@ export function ChecklistBoardClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
-  const [selectedHotelId, setSelectedHotelId] = useState("all");
+  const [selectedHotelId, setSelectedHotelId] = useState(
+    () => pickDefaultVConventionHotelId(initialHotels) || "all",
+  );
   const [statusFilter, setStatusFilter] = useState("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -305,7 +308,7 @@ export function ChecklistBoardClient({
               <option value="all">All Hotels</option>
               {hotels.map((hotel) => (
                 <option key={hotel.id} value={hotel.id}>
-                  {hotel.name} ({hotel.code})
+                  {displayHotelName(hotel.name)}
                 </option>
               ))}
             </AlignedFilterSelect>

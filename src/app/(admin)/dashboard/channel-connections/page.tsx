@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
+import { pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import { listAuthorizedHotels } from "@/server/services/hotel-service";
 import { listAuthorizedChannelConnections } from "@/server/services/ota-channel-service";
@@ -21,7 +22,7 @@ async function ChannelConnectionsContent() {
     listAuthorizedHotels(session.user.id),
   ]);
 
-  const defaultHotelId = hotels.length > 1 ? "all" : (hotels[0]?.id ?? "");
+  const defaultHotelId = pickDefaultVConventionHotelId(hotels) || (hotels[0]?.id ?? "");
   const initialOverview =
     hotels.length > 0
       ? await listAuthorizedChannelConnections(

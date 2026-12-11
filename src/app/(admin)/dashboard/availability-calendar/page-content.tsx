@@ -386,7 +386,7 @@ export function AvailabilityCalendarContent() {
             {"Track room occupancy, upcoming check-ins, and live availability across dates."}
           </p>
         </div>
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-gutter-sm lg:shrink-0">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-end self-end lg:self-auto gap-gutter-sm lg:shrink-0">
           <div
             data-component-id="select-native"
             data-component-type="select"

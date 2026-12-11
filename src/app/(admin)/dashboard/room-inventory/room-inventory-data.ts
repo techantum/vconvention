@@ -85,9 +85,53 @@ export function formatOrdinalFloor(floorNumber: number): string {
   }
 }
 
-export function buildFloorOptions(totalFloors?: number | null): string[] {
+const HOTEL_GROUND_FLOOR_STORAGE_KEY = "vconvention.hotelGroundFloorMap";
+
+export function loadHotelGroundFloor(hotelId?: string | null, hotelCode?: string | null): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(HOTEL_GROUND_FLOOR_STORAGE_KEY);
+    if (!raw) return false;
+    const map = JSON.parse(raw) as Record<string, boolean>;
+    if (hotelId && typeof map[hotelId] === "boolean") return map[hotelId];
+    if (hotelCode && typeof map[hotelCode.toUpperCase()] === "boolean") {
+      return map[hotelCode.toUpperCase()];
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function saveHotelGroundFloor(
+  hotelId: string | undefined | null,
+  hotelCode: string | undefined | null,
+  includeGroundFloor: boolean,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(HOTEL_GROUND_FLOOR_STORAGE_KEY);
+    const map: Record<string, boolean> = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    if (hotelId) map[hotelId] = includeGroundFloor;
+    if (hotelCode) map[hotelCode.toUpperCase()] = includeGroundFloor;
+    window.localStorage.setItem(HOTEL_GROUND_FLOOR_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function buildFloorOptions(
+  totalFloors?: number | null,
+  includeGroundFloor = false,
+): string[] {
   if (typeof totalFloors === "number" && Number.isFinite(totalFloors) && totalFloors >= 1) {
     const count = Math.min(Math.floor(totalFloors), 100);
+    if (includeGroundFloor) {
+      return [
+        "Ground Floor",
+        ...Array.from({ length: Math.max(0, count - 1) }, (_, idx) => formatOrdinalFloor(idx + 1)),
+      ];
+    }
     return Array.from({ length: count }, (_, idx) => formatOrdinalFloor(idx + 1));
   }
   return [...DEFAULT_FLOORS];

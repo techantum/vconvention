@@ -13,7 +13,7 @@ function initialsFor(name: string | null | undefined) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-async function CreatePropertyContent() {
+async function AddPropertyContent() {
   const session = await requirePageSession();
   const [branding, suggestedCode] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
@@ -32,10 +32,10 @@ async function CreatePropertyContent() {
   );
 }
 
-export default function CreatePropertyPage() {
+export default function AddPropertyPage() {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-on-surface-muted">Loading property form...</p>}>
-      <CreatePropertyContent />
+      <AddPropertyContent />
     </Suspense>
   );
 }
