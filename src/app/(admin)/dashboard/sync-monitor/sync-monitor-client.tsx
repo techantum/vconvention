@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { formatIstDateTime } from "@/lib/utils/indian-format";
 
 type HotelOption = {
@@ -97,7 +98,14 @@ export function SyncMonitorClient({
       if (!active) return;
 
       if (hotelRes.ok && hotelJson.ok && Array.isArray(hotelJson.data?.hotels)) {
-        setHotels(hotelJson.data.hotels as HotelOption[]);
+        const fetchedHotels = hotelJson.data.hotels as HotelOption[];
+        setHotels(fetchedHotels);
+        if (fetchedHotels.length > 0) {
+          const defaultId = pickDefaultVConventionHotelId(fetchedHotels);
+          if (defaultId) {
+            setSelectedHotelId((prev) => (prev === "all" ? defaultId : prev));
+          }
+        }
       }
       if (logRes.ok && logJson.ok) {
         setLogs(logJson.data.logs ?? []);
@@ -296,7 +304,7 @@ export function SyncMonitorClient({
               <option value="all">All Hotels</option>
               {hotels.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name}
+                  {displayHotelName(h.name)}
                 </option>
               ))}
             </Select>

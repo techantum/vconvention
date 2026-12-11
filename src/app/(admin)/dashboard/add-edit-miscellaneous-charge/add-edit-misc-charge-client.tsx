@@ -416,7 +416,7 @@ export function AddEditMiscChargeClient({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="mc-booking-room" className="text-[13px] leading-[18px] font-medium text-on-surface">
-              Booking / Room *
+              Booking / Room <span className="text-error">*</span>
             </label>
             <Select
               id="mc-booking-room"
@@ -577,7 +577,7 @@ export function AddEditMiscChargeClient({
 
                 <div className="flex flex-col gap-1.5 lg:col-span-2">
                   <label className="text-[13px] leading-[18px] font-medium text-on-surface">
-                    Description / Itemized Note *
+                    Description / Itemized Note
                   </label>
                   <input
                     type="text"

@@ -94,6 +94,37 @@
   transition-duration: 180ms;
 }
 
+main {
+  width: 100%;
+  min-width: 0;
+}
+
+label:has(+ :is(input[required]:not([type="checkbox"]), select[required], textarea[required])):not(
+    :has(.text-error)
+  )::after,
+label:has(
+    + div
+      :is(input[required]:not([type="checkbox"]), select[required], textarea[required])
+  ):not(:has(.text-error))::after {
+  content: " *";
+  color: var(--color-error);
+}
+
+label:has(> :is(input[required]:not([type="checkbox"]), select[required], textarea[required])):not(
+    :has(.text-error)
+  )::after {
+  content: " *";
+  color: var(--color-error);
+  order: 1;
+}
+
+label:has(> :is(input[required]:not([type="checkbox"]), select[required], textarea[required])):not(
+    :has(.text-error)
+  )
+  > :is(input[required]:not([type="checkbox"]), select[required], textarea[required]) {
+  order: 2;
+}
+
 input[type="color"].vc-color-picker {
   -webkit-appearance: none;
   appearance: none;
@@ -178,6 +209,18 @@ input[type="color"].vc-color-picker::-moz-color-swatch {
 
 .vc-carousel-track > .vc-carousel-item {
   flex: 0 0 var(--vc-basis);
+}
+
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+main {
+  width: 100%;
+  min-width: 0;
 }
 
 .vc-dark-input {

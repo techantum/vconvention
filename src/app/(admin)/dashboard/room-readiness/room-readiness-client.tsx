@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import type {
   InspectionHotelOption,
   RoomInspectionRecord,
@@ -106,7 +107,9 @@ export function RoomReadinessClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
-  const [selectedHotelId, setSelectedHotelId] = useState("all");
+  const [selectedHotelId, setSelectedHotelId] = useState(
+    () => pickDefaultVConventionHotelId(initialHotels) || "all",
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -277,7 +280,7 @@ export function RoomReadinessClient({
             <option value="all">All Hotels</option>
             {hotels.map((hotel) => (
               <option key={hotel.id} value={hotel.id}>
-                {hotel.name}
+                {displayHotelName(hotel.name)}
               </option>
             ))}
           </AlignedSelect>
@@ -437,7 +440,7 @@ export function RoomReadinessClient({
             <p className="mt-1 text-sm text-error">{exceptionPrompt.message}</p>
             <div className="mt-4 flex flex-col gap-1.5">
               <label htmlFor="readiness-exception-reason" className="text-xs font-medium text-on-surface">
-                Exception Reason *
+                Exception Reason <span className="text-error">*</span>
               </label>
               <textarea
                 id="readiness-exception-reason"

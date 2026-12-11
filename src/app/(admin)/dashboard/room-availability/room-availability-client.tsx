@@ -9,6 +9,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { displayHotelName } from "@/lib/hotels/hotel-display";
 import {
   ALLOCATION_SOURCES,
   ROOM_BLOCK_REASONS,
@@ -734,7 +735,7 @@ export function RoomAvailabilityClient({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:flex sm:flex-nowrap items-center gap-gutter-sm w-full lg:w-auto shrink-0">
+            <div className="grid grid-cols-1 sm:flex sm:flex-nowrap items-center justify-end self-end lg:self-auto gap-gutter-sm w-full sm:w-auto shrink-0">
               {/* Hotel Selector (Super Admin) or Assigned Hotel Badge */}
               {data?.isSuperAdmin && data.hotels.length > 0 ? (
                 <Select
@@ -748,7 +749,7 @@ export function RoomAvailabilityClient({
                   <option value="">All Authorised Hotels ({data.hotels.length})</option>
                   {data.hotels.map((hotel) => (
                     <option key={hotel.id} value={hotel.id}>
-                      {hotel.name}
+                      {displayHotelName(hotel.name)}
                     </option>
                   ))}
                 </Select>
@@ -798,7 +799,7 @@ export function RoomAvailabilityClient({
               aria-label="Availability Filters"
               className="bg-surface-card border border-border rounded-card p-3 sm:p-gutter-lg flex flex-col gap-gutter-md"
             >
-              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
+              <div className="flex flex-col md:items-end xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
                 <div
                   className="flex flex-wrap items-center gap-1.5 sm:gap-gutter-sm"
                   role="group"
@@ -833,7 +834,7 @@ export function RoomAvailabilityClient({
                   })}
                 </div>
 
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-gutter-sm w-full xl:w-auto">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap md:justify-end items-center gap-gutter-sm w-full xl:w-auto">
                   <Select
                     aria-label="Filter by Room Category"
                     value={categoryFilter}
@@ -1253,319 +1254,6 @@ export function RoomAvailabilityClient({
             </section>
           )}
         </main>
-
-      {/* Quick Allocate Modal */}
-      {allocateRoom ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="allocate-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          onClick={() => setAllocateRoom(null)}
-        >
-          <div
-            className="w-full max-w-lg bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2 id="allocate-modal-title" className="font-section text-section-heading text-on-surface">
-                  Quick Allocate — Room {allocateRoom.roomNumber}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  {allocateRoom.categoryName} • {allocateRoom.floor}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setAllocateRoom(null)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleAllocateSubmit} className="p-gutter-xl flex flex-col gap-gutter-md">
-              {allocError ? (
-                <div className="rounded-control bg-error-container px-gutter-md py-gutter-sm font-supporting text-supporting-sm text-on-error-container">
-                  {allocError}
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-code" className="font-label text-label-md text-on-surface">
-                    Reservation Code <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="alloc-code"
-                    type="text"
-                    required
-                    value={allocCode}
-                    onChange={(e) => setAllocCode(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-guest" className="font-label text-label-md text-on-surface">
-                    Guest Name <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="alloc-guest"
-                    type="text"
-                    required
-                    value={allocGuestName}
-                    onChange={(e) => setAllocGuestName(e.target.value)}
-                    placeholder="Full name"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-checkin" className="font-label text-label-md text-on-surface">
-                    Check-In <span className="text-error">*</span>
-                  </label>
-                  <DatePicker
-                    id="alloc-checkin"
-                    aria-label="Check-In Date"
-                    value={allocCheckIn}
-                    onChange={setAllocCheckIn}
-                    placeholder="Select check-in"
-                    className="w-full"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-checkout" className="font-label text-label-md text-on-surface">
-                    Check-Out <span className="text-error">*</span>
-                  </label>
-                  <DatePicker
-                    id="alloc-checkout"
-                    aria-label="Check-Out Date"
-                    value={allocCheckOut}
-                    min={allocCheckIn ? addDaysIso(allocCheckIn, 1) : undefined}
-                    onChange={setAllocCheckOut}
-                    placeholder="Select check-out"
-                    className="w-full"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-source" className="font-label text-label-md text-on-surface">
-                    Booking Source
-                  </label>
-                  <Select
-                    id="alloc-source"
-                    value={allocSource}
-                    onChange={(e) => setAllocSource(e.target.value as AllocationSource)}
-                    wrapperClassName="relative w-full"
-                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                    iconClassName="w-4 h-4 right-3"
-                  >
-                    {ALLOCATION_SOURCES.map((src) => (
-                      <option key={src} value={src}>
-                        {SOURCE_LABELS[src]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-status" className="font-label text-label-md text-on-surface">
-                    Allocation State
-                  </label>
-                  <Select
-                    id="alloc-status"
-                    value={allocStatus}
-                    onChange={(e) => setAllocStatus(e.target.value as "confirmed" | "checked_in")}
-                    wrapperClassName="relative w-full"
-                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                    iconClassName="w-4 h-4 right-3"
-                  >
-                    <option value="confirmed">Reserved (Confirmed)</option>
-                    <option value="checked_in">Occupied (Checked In)</option>
-                  </Select>
-                </div>
-              </div>
-
-              {allocSource === "ota" ? (
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-channel" className="font-label text-label-md text-on-surface">
-                    OTA Channel Name
-                  </label>
-                  <input
-                    id="alloc-channel"
-                    type="text"
-                    value={allocChannel}
-                    onChange={(e) => setAllocChannel(e.target.value)}
-                    placeholder="e.g. Booking.com, MakeMyTrip"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="alloc-notes" className="font-label text-label-md text-on-surface">
-                  Notes (Optional)
-                </label>
-                <input
-                  id="alloc-notes"
-                  type="text"
-                  value={allocNotes}
-                  onChange={(e) => setAllocNotes(e.target.value)}
-                  placeholder="Special requests or arrival time..."
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                />
-              </div>
-
-              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setAllocateRoom(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={allocSubmitting}
-                >
-                  {allocSubmitting ? "Allocating..." : "Confirm Allocation"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Block Room Modal */}
-      {blockRoom ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="block-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          onClick={() => setBlockRoom(null)}
-        >
-          <div
-            className="w-full max-w-md bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2 id="block-modal-title" className="font-section text-section-heading text-on-surface">
-                  Block Room {blockRoom.roomNumber}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  Prevent bookings for maintenance or operational hold.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setBlockRoom(null)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleBlockSubmit} className="p-gutter-xl flex flex-col gap-gutter-md">
-              {blockError ? (
-                <div className="rounded-control bg-error-container px-gutter-md py-gutter-sm font-supporting text-supporting-sm text-on-error-container">
-                  {blockError}
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="blk-reason" className="font-label text-label-md text-on-surface">
-                  Blocking Reason <span className="text-error">*</span>
-                </label>
-                <Select
-                  id="blk-reason"
-                  value={blockReason}
-                  onChange={(e) => setBlockReason(e.target.value as RoomBlockReason)}
-                  wrapperClassName="relative w-full"
-                  className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  iconClassName="w-4 h-4 right-3"
-                >
-                  {ROOM_BLOCK_REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {ROOM_BLOCK_REASON_LABELS[r]}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-gutter-md">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="blk-start" className="font-label text-label-md text-on-surface">
-                    Start Date <span className="text-error">*</span>
-                  </label>
-                  <DatePicker
-                    id="blk-start"
-                    aria-label="Block Start Date"
-                    value={blockStart}
-                    onChange={setBlockStart}
-                    placeholder="Select start date"
-                    className="w-full"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="blk-end" className="font-label text-label-md text-on-surface">
-                    End Date <span className="text-error">*</span>
-                  </label>
-                  <DatePicker
-                    id="blk-end"
-                    aria-label="Block End Date"
-                    value={blockEnd}
-                    min={blockStart || undefined}
-                    onChange={setBlockEnd}
-                    placeholder="Select end date"
-                    className="w-full"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="blk-remarks" className="font-label text-label-md text-on-surface">
-                  Remarks (Optional)
-                </label>
-                <textarea
-                  id="blk-remarks"
-                  rows={2}
-                  value={blockRemarks}
-                  onChange={(e) => setBlockRemarks(e.target.value)}
-                  placeholder="Maintenance ticket or hold remarks..."
-                  className="p-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                />
-              </div>
-
-              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setBlockRoom(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={blockSubmitting}
-                >
-                  {blockSubmitting ? "Blocking..." : "Confirm Block"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
 
       {/* Release Block Confirmation Modal */}
       {releaseTarget ? (

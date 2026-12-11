@@ -491,7 +491,7 @@ export function ScheduleEditInspectionClient({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="insp-hotel" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Hotel / Organisation *
+                Hotel / Organisation <span className="text-error">*</span>
               </label>
               <FormSelect
                 id="insp-hotel"
@@ -524,7 +524,7 @@ export function ScheduleEditInspectionClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="insp-room" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Room *
+                Room <span className="text-error">*</span>
               </label>
               <FormSelect
                 id="insp-room"
@@ -558,7 +558,7 @@ export function ScheduleEditInspectionClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="insp-type" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Inspection Type *
+                Inspection Type <span className="text-error">*</span>
               </label>
               <FormSelect
                 id="insp-type"
@@ -644,15 +644,24 @@ export function ScheduleEditInspectionClient({
                   <span>Grant Authorised Exception (mandatory items are incomplete)</span>
                 </label>
                 {exceptionApproved ? (
-                  <input
-                    type="text"
-                    maxLength={300}
-                    required
-                    value={exceptionReason}
-                    onChange={(e) => setExceptionReason(e.target.value)}
-                    placeholder="Enter authorised exception reason *"
-                    className="h-9 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
-                  />
+                  <>
+                    <label
+                      htmlFor="inspection-exception-reason"
+                      className="text-sm font-medium text-on-surface"
+                    >
+                      Exception Reason <span className="text-error">*</span>
+                    </label>
+                    <input
+                      id="inspection-exception-reason"
+                      type="text"
+                      maxLength={300}
+                      required
+                      value={exceptionReason}
+                      onChange={(e) => setExceptionReason(e.target.value)}
+                      placeholder="Enter authorised exception reason"
+                      className="h-9 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                    />
+                  </>
                 ) : null}
               </div>
             ) : null}

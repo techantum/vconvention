@@ -276,7 +276,7 @@ export function PropertyFormClient({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="property-name" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Property Name *
+                Property Name <span className="text-error">*</span>
               </label>
               <input
                 id="property-name"
@@ -294,7 +294,7 @@ export function PropertyFormClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="property-code" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Property Code *
+                Property Code <span className="text-error">*</span>
               </label>
               <input
                 id="property-code"
@@ -309,7 +309,7 @@ export function PropertyFormClient({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="property-email" className="text-[13px] leading-[18px] font-medium text-on-surface">
-                Email *
+                Email <span className="text-error">*</span>
               </label>
               <input
                 id="property-email"

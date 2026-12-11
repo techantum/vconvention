@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 const controlClass =
   "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
@@ -57,7 +58,9 @@ export function CashCollectionsClient({
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [collections, setCollections] = useState<PersistedCashCollection[]>(initialCollections);
-  const [hotelFilter, setHotelFilter] = useState("all");
+  const [hotelFilter, setHotelFilter] = useState(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+  );
   const filteredCollections = useMemo(
     () =>
       hotelFilter === "all"
@@ -204,7 +207,7 @@ export function CashCollectionsClient({
               <option value="all">All Organisations</option>
               {hotels.map((hotel) => (
                 <option key={hotel.id} value={hotel.id}>
-                  {hotel.name}
+                  {displayHotelName(hotel.name)}
                 </option>
               ))}
             </Select>

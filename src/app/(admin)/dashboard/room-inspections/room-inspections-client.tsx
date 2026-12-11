@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export type InspectionChecklistItem = {
   id: string;
@@ -93,7 +94,9 @@ export function RoomInspectionsClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels, setHotels] = useState<InspectionHotelOption[]>(initialHotels);
-  const [selectedHotelId, setSelectedHotelId] = useState<string>("all");
+  const [selectedHotelId, setSelectedHotelId] = useState<string>(
+    () => pickDefaultVConventionHotelId(initialHotels) || "all",
+  );
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -325,7 +328,7 @@ export function RoomInspectionsClient({
                 <option value="all">All Hotels</option>
                 {hotels.map((hotel) => (
                   <option key={hotel.id} value={hotel.id}>
-                    {hotel.name}
+                    {displayHotelName(hotel.name)}
                   </option>
                 ))}
               </select>
@@ -576,7 +579,7 @@ export function RoomInspectionsClient({
             </ul>
             <div className="mt-4 flex flex-col gap-1.5">
               <label htmlFor="insp-exception-reason" className="text-xs font-medium text-on-surface">
-                Exception Reason *
+                Exception Reason <span className="text-error">*</span>
               </label>
               <textarea
                 id="insp-exception-reason"

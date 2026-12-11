@@ -460,7 +460,7 @@ export function RoomRateMappingClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-gutter-sm">
+        <div className="flex flex-wrap items-center justify-end self-end lg:self-auto gap-gutter-sm shrink-0">
           <button
             type="button"
             disabled={pushingCatalog || connections.length === 0 || categories.length === 0}
@@ -533,7 +533,7 @@ export function RoomRateMappingClient({
         className="bg-surface-card border border-border rounded-card"
       >
         <div className="p-gutter-lg border-b border-border flex flex-col xl:flex-row xl:items-center xl:justify-between gap-gutter-md">
-          <div className="flex flex-wrap items-center gap-gutter-sm">
+          <div className="flex flex-wrap items-center justify-end self-end lg:self-auto gap-gutter-sm shrink-0">
             {hotels.length > 1 ? (
               <Select
                 aria-label="Select Hotel"
@@ -627,7 +627,7 @@ export function RoomRateMappingClient({
               Already have rooms created in Channex? Auto-match existing listings, inspect them, or
               map custom IDs manually.
             </p>
-            <div className="flex flex-wrap items-center gap-gutter-sm">
+            <div className="flex flex-wrap items-center justify-end self-end lg:self-auto gap-gutter-sm shrink-0">
               <button
                 type="button"
                 disabled={autoMapping || connections.length === 0 || categories.length === 0}

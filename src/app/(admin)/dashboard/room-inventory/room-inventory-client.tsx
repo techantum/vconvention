@@ -8,6 +8,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   FALLBACK_HOTELS,
@@ -232,8 +233,13 @@ export function RoomInventoryClient({
           }));
           setHotels(mapped);
           const savedKey = loadSelectedHotelKey();
-          if (savedKey === "all" || !savedKey) {
+          if (savedKey === "all") {
             setSelectedHotelKey("all");
+          } else if (!savedKey) {
+            const defaultId = pickDefaultVConventionHotelId(
+              mapped.map((h) => ({ id: h.id ?? h.code, name: h.name, code: h.code })),
+            );
+            setSelectedHotelKey(defaultId || mapped[0].id || mapped[0].code);
           } else {
             const matched =
               mapped.find((h) => (h.id ?? h.code) === savedKey || h.code === savedKey) ??
@@ -922,7 +928,7 @@ export function RoomInventoryClient({
                   <option value="all">All Organisations</option>
                   {hotels.map((hotel) => (
                     <option key={hotel.id ?? hotel.code} value={hotel.id ?? hotel.code}>
-                      {hotel.name}
+                      {displayHotelName(hotel.name)}
                     </option>
                   ))}
                 </Select>

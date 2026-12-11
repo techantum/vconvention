@@ -323,7 +323,7 @@ export function ChannelConnectionsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-gutter-sm shrink-0">
+        <div className="flex flex-wrap items-center justify-end self-end xl:self-auto gap-gutter-sm shrink-0">
           <Select
             aria-label="Select Hotel"
             value={selectedHotelId}

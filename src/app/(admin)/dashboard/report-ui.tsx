@@ -105,7 +105,7 @@ export function DownloadIcon() {
 export function ReportPermissionDenied({ title }: { title: string }) {
   return (
     <main className="min-h-screen bg-surface px-gutter-lg py-gutter-xl sm:px-gutter-2xl">
-      <div className="mx-auto max-w-4xl rounded-card border border-border bg-surface-card p-gutter-2xl text-center">
+      <div className="w-full max-w-full rounded-card border border-border bg-surface-card p-gutter-2xl text-center">
         <h1 className="font-title text-page-title text-on-surface">{title}</h1>
         <p className="mt-2 font-body text-body-md text-on-surface-muted">
           You don&apos;t have permission to view this report. Contact your administrator to request access.

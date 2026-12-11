@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import type {
   InspectionHotelOption,
   RoomInspectionRecord,
@@ -89,7 +90,9 @@ export function MiscChargesClient({
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [charges, setCharges] = useState<MiscChargeRecord[]>(initialCharges);
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
-  const [selectedHotelId, setSelectedHotelId] = useState("all");
+  const [selectedHotelId, setSelectedHotelId] = useState(
+    () => pickDefaultVConventionHotelId(initialHotels) || "all",
+  );
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -423,7 +426,7 @@ export function MiscChargesClient({
               <option value="all">All Hotels</option>
               {availableHotels.map((hotel) => (
                 <option key={hotel.id} value={hotel.id}>
-                  {hotel.name}
+                  {displayHotelName(hotel.name)}
                 </option>
               ))}
             </Select>

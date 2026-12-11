@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { Select } from "@/components/ui/select";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   formatInr,
@@ -187,7 +188,14 @@ export function OtaReservationsClient({
       if (!active) return;
 
       if (hotelRes.ok && hotelJson.ok && Array.isArray(hotelJson.data?.hotels)) {
-        setHotels(hotelJson.data.hotels as HotelOption[]);
+        const fetchedHotels = hotelJson.data.hotels as HotelOption[];
+        setHotels(fetchedHotels);
+        if (fetchedHotels.length > 0) {
+          const defaultId = pickDefaultVConventionHotelId(fetchedHotels);
+          if (defaultId) {
+            setSelectedHotelId((prev) => (prev === "all" ? defaultId : prev));
+          }
+        }
       }
       if (resRes.ok && resJson.ok) {
         setReservations(resJson.data.reservations ?? []);
@@ -452,7 +460,7 @@ export function OtaReservationsClient({
               <option value="all">All Hotels</option>
               {hotels.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name}
+                  {displayHotelName(h.name)}
                 </option>
               ))}
             </Select>

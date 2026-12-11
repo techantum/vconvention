@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { dashboardDateKey } from "@/lib/dashboard/dashboard-metrics";
 import type { ReportsSnapshot } from "@/server/services/reports-service";
 import {
@@ -55,7 +56,9 @@ export function LiveReportClient({
   const [period, setPeriod] = useState<ReportPeriod>("30d");
   const [customStart, setCustomStart] = useState<string>(() => shiftDateKey(today, -29));
   const [customEnd, setCustomEnd] = useState<string>(today);
-  const [hotelId, setHotelId] = useState<string>("all");
+  const [hotelId, setHotelId] = useState<string>(
+    () => pickDefaultVConventionHotelId(snapshot.hotels) || "all",
+  );
 
   // Specific secondary filters
   const [categoryFilter, setCategoryFilter] = useState<string>("all");

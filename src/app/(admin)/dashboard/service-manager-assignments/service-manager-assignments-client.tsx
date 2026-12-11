@@ -8,6 +8,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type ServiceManagerActivitySummary = {
@@ -302,11 +303,16 @@ export function ServiceManagerAssignmentsClient({
           "Unable to load organisations.",
         );
         if (active && Array.isArray(data.hotels)) {
-          setOrganizations(
-            data.hotels
-              .filter((h) => typeof h.id === "string" && typeof h.name === "string")
-              .map((h) => ({ id: h.id, name: h.name })),
-          );
+          const validOrgs = data.hotels
+            .filter((h) => typeof h.id === "string" && typeof h.name === "string")
+            .map((h) => ({ id: h.id, name: h.name }));
+          setOrganizations(validOrgs);
+          if (validOrgs.length > 0) {
+            const defaultId = pickDefaultVConventionHotelId(validOrgs);
+            if (defaultId) {
+              setHotelFilter((prev) => (prev === "all" ? defaultId : prev));
+            }
+          }
         }
       } catch {
         // Keep organisations derived from assignments if hotels fetch fails
@@ -425,26 +431,7 @@ export function ServiceManagerAssignmentsClient({
                   : "Assign service managers and housekeeping supervisors across all organisations, floors, and room categories."}
               </p>
             </div>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-gutter-sm sm:gap-gutter-md w-full lg:w-auto shrink-0">
-              {hotelOptions.length > 0 ? (
-                <Select
-                  aria-label="Filter by organisation"
-                  value={hotelFilter}
-                  onChange={(event) => {
-                    setHotelFilter(event.target.value);
-                    setPage(1);
-                  }}
-                  wrapperClassName="relative flex w-full items-center sm:w-auto"
-                  className="w-full sm:w-auto sm:max-w-[260px] truncate"
-                >
-                  <option value="all">All Organisations</option>
-                  {hotelOptions.map((hotel) => (
-                    <option key={hotel.id} value={hotel.id}>
-                      {hotel.name}
-                    </option>
-                  ))}
-                </Select>
-              ) : null}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-end self-end lg:self-auto gap-gutter-sm sm:gap-gutter-md w-full sm:w-auto shrink-0">
               <PermissionGate permission="service_manager_assignments.create">
                 <Button
                   variant="primary"
@@ -511,6 +498,25 @@ export function ServiceManagerAssignmentsClient({
                 />
               </div>
               <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-gutter-sm w-full md:w-auto">
+                {hotelOptions.length > 0 ? (
+                  <Select
+                    aria-label="Filter by organisation"
+                    value={hotelFilter}
+                    onChange={(event) => {
+                      setHotelFilter(event.target.value);
+                      setPage(1);
+                    }}
+                    wrapperClassName="relative flex w-full items-center sm:w-auto"
+                    className="w-full sm:w-auto sm:max-w-[260px] truncate"
+                  >
+                    <option value="all">All Organisations</option>
+                    {hotelOptions.map((hotel) => (
+                      <option key={hotel.id} value={hotel.id}>
+                        {displayHotelName(hotel.name)}
+                      </option>
+                    ))}
+                  </Select>
+                ) : null}
                 <Select
                   aria-label="Filter by shift"
                   value={shiftFilter}

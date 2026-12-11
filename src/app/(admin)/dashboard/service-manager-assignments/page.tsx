@@ -5,10 +5,9 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth/auth";
 import { brandingThemeCss, googleFontsHref } from "@/lib/branding/theme";
 import { getBrandingForTheme } from "@/server/services/branding-service";
-import { ServiceManagerAssignmentsClient } from "./service-manager-assignments-client";
 
 export const metadata: Metadata = {
-  title: "Service Manager Assignments — VCONVENTION Super Admin",
+  title: "Service Manager Assignments Temporarily Unavailable — VCONVENTION",
 };
 
 async function ServiceManagerAssignmentsContent() {
@@ -31,11 +30,19 @@ async function ServiceManagerAssignmentsContent() {
         <link id="vconvention-favicon" rel="icon" href={branding.faviconUrl} />
       ) : null}
       <style id="vconvention-branding">{themeCss}</style>
-      <ServiceManagerAssignmentsClient
-        companyName={branding.companyName}
-        logoUrl={branding.logoUrl}
-        userName={session.user.name}
-      />
+      <main className="flex-1 min-w-0 p-gutter-lg sm:p-gutter-xl">
+        <section
+          role="status"
+          className="mx-auto max-w-2xl rounded-card border border-border bg-surface-card p-gutter-xl"
+        >
+          <h1 className="font-title text-page-title text-on-surface">
+            Service Manager Assignments
+          </h1>
+          <p className="mt-2 text-body-md text-on-surface-muted">
+            This page is temporarily unavailable. Please try again later.
+          </p>
+        </section>
+      </main>
     </>
   );
 }
