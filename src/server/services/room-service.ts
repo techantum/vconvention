@@ -190,6 +190,7 @@ export async function createRoom(
     location?: string | null;
     description?: string | null;
     status: RoomStatus;
+    housekeepingStatus?: string | null;
     amenitiesSummary?: string[];
   },
 ) {
@@ -273,6 +274,7 @@ export async function createRoom(
         location: input.location ?? null,
         description: input.description ?? null,
         status: input.status,
+        housekeepingStatus: input.housekeepingStatus ?? null,
         amenitiesSummary: resolvedAmenitiesSummary,
         createdBy: userId,
       })
@@ -353,6 +355,7 @@ export async function updateRoomDetails(
     location?: string | null;
     description?: string | null;
     isActive?: boolean;
+    housekeepingStatus?: string | null;
     amenitiesSummary?: string[];
   },
 ) {
@@ -405,6 +408,14 @@ export async function updateRoomDetails(
       }
     }
 
+    if (input.isActive === false && (locked.status === "occupied" || locked.status === "reserved")) {
+      throw new AppError(
+        409,
+        "ROOM_IN_USE",
+        `Cannot disable room ${locked.room_number} while it is ${locked.status}.`,
+      );
+    }
+
     const patch: Partial<typeof rooms.$inferInsert> = {
       updatedAt: new Date(),
     };
@@ -414,6 +425,7 @@ export async function updateRoomDetails(
     if (input.location !== undefined) patch.location = input.location;
     if (input.description !== undefined) patch.description = input.description;
     if (input.isActive !== undefined) patch.isActive = input.isActive;
+    if (input.housekeepingStatus !== undefined) patch.housekeepingStatus = input.housekeepingStatus;
     if (input.amenitiesSummary !== undefined) patch.amenitiesSummary = input.amenitiesSummary;
 
     const [row] = await tx.update(rooms).set(patch).where(eq(rooms.id, roomId)).returning();
@@ -448,7 +460,7 @@ export async function updateRoomDetails(
 export async function changeRoomStatus(
   userId: string,
   roomId: string,
-  input: { status: RoomStatus; reason?: string | null },
+  input: { status: RoomStatus; housekeepingStatus?: string | null; reason?: string | null },
 ) {
   const access = await requireActiveAccess(userId);
   const current = await findRoomById(roomId);
@@ -479,10 +491,18 @@ export async function changeRoomStatus(
       );
     }
 
+    const defaultHousekeeping =
+      input.status === "cleaning"
+        ? "Dirty / Turnover Pending"
+        : input.status === "maintenance"
+          ? "Under Maintenance"
+          : "Clean & Inspected";
+
     const [updated] = await tx
       .update(rooms)
       .set({
         status: input.status,
+        housekeepingStatus: input.housekeepingStatus ?? defaultHousekeeping,
         updatedAt: new Date(),
       })
       .where(eq(rooms.id, roomId))

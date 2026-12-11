@@ -12,7 +12,9 @@ export type RoomAssetAmenityRecord = {
   itemTypeLabel: string;
   kind: string;
   name: string;
+  description?: string | null;
   skuPrefix: string | null;
+  expectedQuantity?: number;
   replacementCost: number | null;
   roomCategories: string[];
   isMandatory?: boolean;
@@ -108,6 +110,7 @@ export function RoomAssetsAmenitiesClient({
     return base.filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
+        (item.description ?? "").toLowerCase().includes(q) ||
         item.itemTypeLabel.toLowerCase().includes(q) ||
         (item.skuPrefix ?? "").toLowerCase().includes(q),
     );
@@ -159,7 +162,7 @@ export function RoomAssetsAmenitiesClient({
             Configure guest amenities and track physical room assets.
           </p>
         </div>
-        <PermissionGate permission="room_assets_amenities.create">
+        <PermissionGate permission={["room_assets_amenities.create", "room_operations_audits.create"]}>
           <Link
             href={
               (() => {
@@ -305,27 +308,48 @@ export function RoomAssetsAmenitiesClient({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+          <table className="w-full min-w-[920px] border-collapse text-left">
             <thead className="border-b border-border bg-surface">
               <tr>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th
+                  scope="col"
+                  className="w-[26%] px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                >
                   {activeTab === "amenities" ? "Amenity Name" : "Asset Name"}
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th
+                  scope="col"
+                  className="w-[14%] px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                >
                   Item Type
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th
+                  scope="col"
+                  className="w-[22%] px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                >
                   Mapped Categories
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th
+                  scope="col"
+                  className="w-[9%] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                >
+                  Expected Qty
+                </th>
+                <th
+                  scope="col"
+                  className="w-[11%] px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                >
                   Replacement Cost
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th
+                  scope="col"
+                  className="w-[8%] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                >
                   Status
                 </th>
                 <th
                   scope="col"
-                  className="px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                  className="w-[10%] px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
                 >
                   Action
                 </th>
@@ -334,7 +358,7 @@ export function RoomAssetsAmenitiesClient({
             <tbody className="divide-y divide-border">
               {paginatedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-sm text-on-surface-muted">
+                  <td colSpan={7} className="px-4 py-8 text-center text-sm text-on-surface-muted">
                     {activeTab === "amenities"
                       ? "No amenities created yet. Click Add Asset / Amenity to create one."
                       : "No room assets created yet. Click Add Asset / Amenity to create one."}
@@ -343,20 +367,28 @@ export function RoomAssetsAmenitiesClient({
               ) : (
                 paginatedItems.map((item) => (
                   <tr key={item.id} className="transition-colors duration-150 hover:bg-surface">
-                    <td className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface">
+                    <td className="px-4 py-3.5 align-middle text-[13px] font-medium text-on-surface">
                       <div className="flex flex-col gap-0.5">
-                        <div className="flex items-center gap-2">
-                          <span>{item.name}</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate">{item.name}</span>
                           <span
                             className={
                               item.isMandatory === false
-                                ? "rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
-                                : "rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
+                                ? "shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
+                                : "shrink-0 rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
                             }
                           >
                             {item.isMandatory === false ? "Optional" : "Mandatory"}
                           </span>
                         </div>
+                        {item.description ? (
+                          <span
+                            className="line-clamp-1 max-w-xs text-xs font-normal text-on-surface-muted"
+                            title={item.description}
+                          >
+                            {item.description}
+                          </span>
+                        ) : null}
                         {item.hotelId && hotelNameById.get(item.hotelId) ? (
                           <span className="text-xs font-normal text-on-surface-muted">
                             {hotelNameById.get(item.hotelId)}
@@ -364,18 +396,18 @@ export function RoomAssetsAmenitiesClient({
                         ) : null}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
+                    <td className="px-4 py-3.5 align-middle text-sm whitespace-nowrap text-on-surface-muted">
                       {item.itemTypeLabel}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="flex flex-wrap gap-1.5">
+                    <td className="px-4 py-3.5 align-middle">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {item.roomCategories.length === 0 ? (
                           <span className="text-xs text-on-surface-muted">—</span>
                         ) : (
                           item.roomCategories.map((cat) => (
                             <span
                               key={cat}
-                              className="rounded-full bg-surface-muted px-2 py-0.5 text-xs text-on-surface"
+                              className="inline-flex items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-xs whitespace-nowrap text-on-surface"
                             >
                               {cat}
                             </span>
@@ -383,25 +415,28 @@ export function RoomAssetsAmenitiesClient({
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                    <td className="px-4 py-3.5 align-middle text-center text-sm whitespace-nowrap text-on-surface tabular-nums">
+                      {item.expectedQuantity ?? 1}
+                    </td>
+                    <td className="px-4 py-3.5 align-middle text-right text-sm whitespace-nowrap text-on-surface tabular-nums">
                       {item.replacementCost != null
                         ? `₹${item.replacementCost.toLocaleString("en-IN")}`
                         : "—"}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
                       <span
                         className={
                           item.isActive
-                            ? "inline-flex items-center rounded-full bg-success-container px-2.5 py-1 text-xs text-on-success-container"
-                            : "inline-flex items-center rounded-full bg-surface-muted px-2.5 py-1 text-xs text-on-surface-muted"
+                            ? "inline-flex min-w-[72px] items-center justify-center rounded-full bg-success-container px-2.5 py-1 text-xs font-medium text-on-success-container"
+                            : "inline-flex min-w-[72px] items-center justify-center rounded-full bg-surface-muted px-2.5 py-1 text-xs font-medium text-on-surface-muted"
                         }
                       >
                         {item.isActive ? "Active" : "Disabled"}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                       <PermissionGate
-                        permission="room_assets_amenities.update"
+                        permission={["room_assets_amenities.update", "room_operations_audits.update"]}
                         hotelId={item.hotelId}
                       >
                         <div className="inline-flex items-center justify-end gap-1.5">
@@ -411,7 +446,7 @@ export function RoomAssetsAmenitiesClient({
                                 ? `/dashboard/room-assets-amenities/edit-amenity/${encodeURIComponent(item.id)}`
                                 : `/dashboard/room-assets-amenities/edit-asset/${encodeURIComponent(item.id)}`
                             }
-                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                            className="inline-flex h-8 min-w-[52px] items-center justify-center rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
                           >
                             Edit
                           </Link>
@@ -419,7 +454,7 @@ export function RoomAssetsAmenitiesClient({
                             type="button"
                             disabled={busyId === item.id}
                             onClick={() => void toggleStatus(item)}
-                            className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                            className="inline-flex h-8 min-w-[68px] cursor-pointer items-center justify-center rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
                           >
                             {item.isActive ? "Disable" : "Enable"}
                           </button>

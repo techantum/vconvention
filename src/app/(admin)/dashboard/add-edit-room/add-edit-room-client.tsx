@@ -508,6 +508,8 @@ export function AddEditRoomClient({
         const categoryEntry = hotelCategoryEntries.find(
           (c) => c.name.toLowerCase() === categoryKey,
         );
+        const resolvedHousekeeping =
+          form.housekeepingStatus ?? defaultHousekeepingStatus(form.status);
         try {
           const res = await fetch(`/api/rooms/${encodeURIComponent(editingRoom.id)}`, {
             method: "PATCH",
@@ -517,7 +519,9 @@ export function AddEditRoomClient({
               ...(categoryEntry?.id ? { categoryId: categoryEntry.id } : {}),
               roomNumber: trimmedNumber,
               floor: trimmedFloor,
+              location: trimmedLocation || null,
               description: trimmedDesc || null,
+              housekeepingStatus: resolvedHousekeeping,
               amenitiesSummary: matchedAssetsAmenities.map((item) => item.name),
             }),
           });
@@ -530,6 +534,34 @@ export function AddEditRoomClient({
             setErrors({ roomNumber: msg });
             showToast(msg, "error");
             return;
+          }
+
+          if (editingRoom.status !== form.status) {
+            const statusRes = await fetch(
+              `/api/rooms/${encodeURIComponent(editingRoom.id)}/status`,
+              {
+                method: "PATCH",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  status: form.status.toLowerCase(),
+                  housekeepingStatus: resolvedHousekeeping,
+                  reason:
+                    form.statusReason?.trim() ||
+                    `Status updated from ${editingRoom.status} to ${form.status}`,
+                }),
+              },
+            );
+            const statusBody = (await statusRes.json().catch(() => null)) as {
+              ok?: boolean;
+              error?: { message?: string };
+            } | null;
+            if (!statusRes.ok || !statusBody?.ok) {
+              const msg = statusBody?.error?.message ?? "Failed to update room status.";
+              setErrors({ status: msg });
+              showToast(msg, "error");
+              return;
+            }
           }
         } catch {
           const msg = "Failed to save room changes to database.";
@@ -600,6 +632,8 @@ export function AddEditRoomClient({
               location: trimmedLocation || "Main Wing",
               description: trimmedDesc || null,
               status: form.status.toLowerCase(),
+              housekeepingStatus:
+                form.housekeepingStatus ?? defaultHousekeepingStatus(form.status),
               amenitiesSummary: matchedAssetsAmenities.map((item) => item.name),
             }),
           });

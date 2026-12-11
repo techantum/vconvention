@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,28 @@ import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { getErrorMessage, readApiData } from "../user-management-api";
+
+type ServiceManagerActivitySummary = {
+  totalInspections: number;
+  pendingInspections: number;
+  completedInspections: number;
+  flaggedIssues: number;
+  exceptionsApproved: number;
+  completionRate: number;
+  roomsReady: number;
+  roomsCleaning: number;
+  roomsMaintenance: number;
+  miscChargesCount: number;
+  miscChargesTotal: number;
+  lastActivityAt: string | null;
+  recentInspections: Array<{
+    id: string;
+    roomNumber: string;
+    inspectionType: string;
+    overallStatus: string;
+    updatedAt: string;
+  }>;
+};
 
 type ServiceAssignment = {
   id: string;
@@ -19,8 +42,36 @@ type ServiceAssignment = {
   floorRoomCount?: number;
   shift: "morning" | "evening" | "night";
   activeInspections: number | null;
+  activitySummary?: ServiceManagerActivitySummary;
   onDuty: boolean;
 };
+
+function formatActivityTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "No recent activity";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "No recent activity";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  }).format(dt);
+}
+
+function inspectionStatusBadgeClass(status: string): string {
+  switch (status) {
+    case "Approved":
+    case "Passed":
+      return "bg-success-container text-on-success-container";
+    case "Issues Flagged":
+      return "bg-error-container text-on-error-container";
+    case "In Progress":
+      return "bg-info-container text-on-info-container";
+    default:
+      return "bg-warning-container text-on-warning-container";
+  }
+}
 
 function formatCleanFloor(floor: string): string {
   const trimmed = floor.trim();
@@ -98,6 +149,8 @@ export function ServiceManagerAssignmentsClient({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [pendingDutyIds, setPendingDutyIds] = useState<Set<string>>(() => new Set());
+  const [activityModalAssignment, setActivityModalAssignment] =
+    useState<ServiceAssignment | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: "success" | "error" } | null>(
     null,
   );
@@ -606,6 +659,30 @@ export function ServiceManagerAssignmentsClient({
                         </div>
                       </div>
 
+                      {assignment.activitySummary ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border/80 bg-surface px-3 py-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 text-on-surface-muted tabular-nums">
+                            <span className="font-medium text-on-surface">
+                              {assignment.activitySummary.completedInspections}/
+                              {assignment.activitySummary.totalInspections} completed (
+                              {assignment.activitySummary.completionRate}%)
+                            </span>
+                            {assignment.activitySummary.flaggedIssues > 0 ? (
+                              <span className="rounded-full bg-error-container px-2 py-0.5 text-[11px] font-medium text-on-error-container">
+                                {assignment.activitySummary.flaggedIssues} flagged
+                              </span>
+                            ) : null}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActivityModalAssignment(assignment)}
+                            className="font-medium text-primary hover:underline cursor-pointer"
+                          >
+                            View Summary
+                          </button>
+                        </div>
+                      ) : null}
+
                       <PermissionGate
                         permission="service_manager_assignments.update"
                         hotelId={assignment.hotelId}
@@ -667,7 +744,7 @@ export function ServiceManagerAssignmentsClient({
                       scope="col"
                       className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap"
                     >
-                      Active Inspections
+                      Activity Summary
                     </th>
                     <th
                       scope="col"
@@ -730,18 +807,43 @@ export function ServiceManagerAssignmentsClient({
                         </p>
                       </td>
                       <td className="py-3.5 px-gutter-lg whitespace-nowrap">
-                        {assignment.activeInspections === null ||
-                        assignment.activeInspections === 0 ? (
-                          <span className="text-supporting-sm text-on-surface-muted">None</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-supporting text-supporting-sm tabular-nums">
-                            <span
-                              aria-hidden="true"
-                              className="w-1.5 h-1.5 rounded-full bg-amber-500"
-                            />
-                            {assignment.activeInspections} pending
-                          </span>
-                        )}
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {assignment.activeInspections === null ||
+                            assignment.activeInspections === 0 ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm tabular-nums">
+                                {assignment.activitySummary?.completedInspections ?? 0} done
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-supporting text-supporting-sm tabular-nums">
+                                <span
+                                  aria-hidden="true"
+                                  className="w-1.5 h-1.5 rounded-full bg-amber-500"
+                                />
+                                {assignment.activeInspections} pending
+                              </span>
+                            )}
+                            {assignment.activitySummary &&
+                            assignment.activitySummary.completedInspections > 0 &&
+                            (assignment.activeInspections ?? 0) > 0 ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-supporting text-supporting-sm tabular-nums">
+                                {assignment.activitySummary.completedInspections} done
+                              </span>
+                            ) : null}
+                            {assignment.activitySummary &&
+                            assignment.activitySummary.flaggedIssues > 0 ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-supporting text-supporting-sm tabular-nums">
+                                {assignment.activitySummary.flaggedIssues} flagged
+                              </span>
+                            ) : null}
+                          </div>
+                          {assignment.activitySummary ? (
+                            <p className="text-[11px] text-on-surface-muted tabular-nums">
+                              {assignment.activitySummary.completionRate}% rate ·{" "}
+                              {formatActivityTimestamp(assignment.activitySummary.lastActivityAt)}
+                            </p>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="py-3.5 px-gutter-lg whitespace-nowrap">
                         <span
@@ -762,6 +864,13 @@ export function ServiceManagerAssignmentsClient({
                       </td>
                       <td className="py-3.5 px-gutter-lg text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-gutter-sm">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setActivityModalAssignment(assignment)}
+                          >
+                            Activity
+                          </Button>
                           <PermissionGate
                             permission="service_manager_assignments.update"
                             hotelId={assignment.hotelId}
@@ -834,6 +943,192 @@ export function ServiceManagerAssignmentsClient({
             />
           </section>
         </main>
+
+      {activityModalAssignment ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manager-activity-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
+          onClick={() => setActivityModalAssignment(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-card border border-border bg-surface-card shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-container font-label text-label-md text-primary ring-1 ring-primary/15">
+                  {getInitials(activityModalAssignment.managerName)}
+                </span>
+                <div>
+                  <h2
+                    id="manager-activity-modal-title"
+                    className="font-section text-section-heading text-on-surface"
+                  >
+                    {activityModalAssignment.managerName} — Activity Summary
+                  </h2>
+                  <p className="text-xs text-on-surface-muted">
+                    {activityModalAssignment.role} · {activityModalAssignment.hotelName} ·{" "}
+                    {formatCleanFloor(activityModalAssignment.floor)} ·{" "}
+                    {shiftMetaMap[activityModalAssignment.shift].name} Shift
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close activity summary"
+                onClick={() => setActivityModalAssignment(null)}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {(() => {
+              const summary = activityModalAssignment.activitySummary ?? {
+                totalInspections: activityModalAssignment.activeInspections ?? 0,
+                pendingInspections: activityModalAssignment.activeInspections ?? 0,
+                completedInspections: 0,
+                flaggedIssues: 0,
+                exceptionsApproved: 0,
+                completionRate: 0,
+                roomsReady: 0,
+                roomsCleaning: 0,
+                roomsMaintenance: 0,
+                miscChargesCount: 0,
+                miscChargesTotal: 0,
+                lastActivityAt: null,
+                recentInspections: [],
+              };
+
+              return (
+                <div className="flex flex-col gap-5 overflow-y-auto p-6">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-control border border-border bg-surface p-3.5">
+                      <p className="text-xs text-on-surface-muted">Total Inspections</p>
+                      <p className="mt-1 text-xl font-semibold text-on-surface tabular-nums">
+                        {summary.totalInspections}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-on-surface-muted tabular-nums">
+                        {summary.completionRate}% completion rate
+                      </p>
+                    </div>
+                    <div className="rounded-control border border-border bg-surface p-3.5">
+                      <p className="text-xs text-on-surface-muted">Completed / Pending</p>
+                      <p className="mt-1 text-xl font-semibold text-on-surface tabular-nums">
+                        {summary.completedInspections}{" "}
+                        <span className="text-sm font-normal text-on-surface-muted">
+                          / {summary.pendingInspections}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-on-surface-muted tabular-nums">
+                        {summary.flaggedIssues} flagged · {summary.exceptionsApproved} exceptions
+                      </p>
+                    </div>
+                    <div className="rounded-control border border-border bg-surface p-3.5">
+                      <p className="text-xs text-on-surface-muted">Assigned Floor Rooms</p>
+                      <p className="mt-1 text-xl font-semibold text-on-surface tabular-nums">
+                        {summary.roomsReady}{" "}
+                        <span className="text-sm font-normal text-on-surface-muted">
+                          / {activityModalAssignment.floorRoomCount ?? 0} ready
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-on-surface-muted tabular-nums">
+                        {summary.roomsCleaning} cleaning · {summary.roomsMaintenance} maint.
+                      </p>
+                    </div>
+                    <div className="rounded-control border border-border bg-surface p-3.5">
+                      <p className="text-xs text-on-surface-muted">Incidental Charges</p>
+                      <p className="mt-1 text-xl font-semibold text-on-surface tabular-nums">
+                        ₹{summary.miscChargesTotal.toLocaleString("en-IN")}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-on-surface-muted tabular-nums">
+                        {summary.miscChargesCount}{" "}
+                        {summary.miscChargesCount === 1 ? "charge" : "charges"} logged
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <h3 className="font-label text-label-md text-on-surface">
+                        Recent Inspections
+                      </h3>
+                      <span className="text-xs text-on-surface-muted">
+                        Last activity: {formatActivityTimestamp(summary.lastActivityAt)}
+                      </span>
+                    </div>
+                    {summary.recentInspections.length === 0 ? (
+                      <div className="rounded-control border border-border bg-surface px-4 py-6 text-center text-sm text-on-surface-muted">
+                        No room inspections recorded for this service manager yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-border rounded-control border border-border bg-surface-card">
+                        {summary.recentInspections.map((insp) => (
+                          <div
+                            key={insp.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span className="font-medium text-on-surface tabular-nums">
+                                Room {insp.roomNumber}
+                              </span>
+                              <span className="text-xs text-on-surface-muted">
+                                {insp.inspectionType}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${inspectionStatusBadgeClass(
+                                  insp.overallStatus,
+                                )}`}
+                              >
+                                {insp.overallStatus}
+                              </span>
+                              <span className="text-xs text-on-surface-muted tabular-nums">
+                                {formatActivityTimestamp(insp.updatedAt)}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+                    <Link
+                      href="/dashboard/room-inspections"
+                      className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface-card px-3.5 text-xs font-medium text-on-surface hover:bg-surface-muted"
+                    >
+                      Open Room Inspections
+                    </Link>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setActivityModalAssignment(null)}
+                    >
+                      Close
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      ) : null}
 
       {toast ? (
         <Toast

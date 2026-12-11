@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import type {
   InspectionHotelOption,
@@ -427,24 +428,35 @@ export function ChecklistBoardClient({
 
                     <div className="flex items-center gap-2">
                       {verifiedCount < items.length ? (
-                        <button
-                          type="button"
-                          disabled={busyKey === `all-${inspection.id}`}
-                          onClick={() =>
-                            void updateChecklistItems(
-                              inspection,
-                              items.map((item) => ({
-                                id: item.id,
-                                conditionStatus: "Verified",
-                                observedQuantity: item.expectedQuantity,
-                              })),
-                              `all-${inspection.id}`,
-                            )
-                          }
-                          className="h-8 rounded-control border border-border bg-surface px-3 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                        <PermissionGate
+                          permission={[
+                            mode === "Asset"
+                              ? "asset_checklists.update"
+                              : "amenity_checklists.update",
+                            "room_inspections.update",
+                            "room_operations_audits.update",
+                          ]}
+                          hotelId={inspection.hotelId}
                         >
-                          Mark All Verified
-                        </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `all-${inspection.id}`}
+                            onClick={() =>
+                              void updateChecklistItems(
+                                inspection,
+                                items.map((item) => ({
+                                  id: item.id,
+                                  conditionStatus: "Verified",
+                                  observedQuantity: item.expectedQuantity,
+                                })),
+                                `all-${inspection.id}`,
+                              )
+                            }
+                            className="h-8 rounded-control border border-border bg-surface px-3 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                          >
+                            Mark All Verified
+                          </button>
+                        </PermissionGate>
                       ) : (
                         <span className="inline-flex items-center rounded-full bg-success-container px-2.5 py-1 text-xs font-medium text-on-success-container">
                           All Verified
@@ -516,29 +528,39 @@ export function ChecklistBoardClient({
                                     {item.expectedQuantity}
                                   </td>
                                   <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      disabled={busyKey === item.id}
-                                      aria-label={`Observed quantity for ${item.itemName}`}
-                                      value={item.observedQuantity}
-                                      onChange={(e) =>
-                                        void updateChecklistItems(
-                                          inspection,
-                                          [
-                                            {
-                                              id: item.id,
-                                              observedQuantity: Math.max(
-                                                0,
-                                                Number.parseInt(e.target.value || "0", 10),
-                                              ),
-                                            },
-                                          ],
-                                          item.id,
-                                        )
-                                      }
-                                      className="h-9 w-20 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none disabled:opacity-60"
-                                    />
+                                    <PermissionGate
+                                      permission={[
+                                        "amenity_checklists.update",
+                                        "room_inspections.update",
+                                        "room_operations_audits.update",
+                                      ]}
+                                      hotelId={inspection.hotelId}
+                                      fallback={<span>{item.observedQuantity}</span>}
+                                    >
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        disabled={busyKey === item.id}
+                                        aria-label={`Observed quantity for ${item.itemName}`}
+                                        value={item.observedQuantity}
+                                        onChange={(e) =>
+                                          void updateChecklistItems(
+                                            inspection,
+                                            [
+                                              {
+                                                id: item.id,
+                                                observedQuantity: Math.max(
+                                                  0,
+                                                  Number.parseInt(e.target.value || "0", 10),
+                                                ),
+                                              },
+                                            ],
+                                            item.id,
+                                          )
+                                        }
+                                        className="h-9 w-20 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none disabled:opacity-60"
+                                      />
+                                    </PermissionGate>
                                   </td>
                                 </>
                               )}
@@ -554,44 +576,60 @@ export function ChecklistBoardClient({
                               <td className="px-4 py-3">
                                 {item.conditionStatus === "Damaged" ||
                                 item.conditionStatus === "Missing" ? (
-                                  <div className="flex items-center gap-1.5 min-w-[220px]">
-                                    <input
-                                      type="text"
-                                      maxLength={300}
-                                      disabled={busyKey === `desc-${item.id}`}
-                                      aria-label={`Description for ${item.itemName}`}
-                                      value={draftRemarks[item.id] ?? item.remarks ?? ""}
-                                      onChange={(e) =>
-                                        setDraftRemarks((prev) => ({
-                                          ...prev,
-                                          [item.id]: e.target.value,
-                                        }))
-                                      }
-                                      placeholder={`Describe what happened (${item.conditionStatus.toLowerCase()})...`}
-                                      className="h-9 flex-1 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none disabled:opacity-60"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={busyKey === `desc-${item.id}`}
-                                      onClick={() =>
-                                        void updateChecklistItems(
-                                          inspection,
-                                          [
-                                            {
-                                              id: item.id,
-                                              remarks:
-                                                (draftRemarks[item.id] ?? item.remarks ?? "").trim() ||
-                                                null,
-                                            },
-                                          ],
-                                          `desc-${item.id}`,
-                                        )
-                                      }
-                                      className="h-9 rounded-control border border-border bg-surface px-2.5 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
-                                    >
-                                      Save
-                                    </button>
-                                  </div>
+                                  <PermissionGate
+                                    permission={[
+                                      mode === "Asset"
+                                        ? "asset_checklists.update"
+                                        : "amenity_checklists.update",
+                                      "room_inspections.update",
+                                      "room_operations_audits.update",
+                                    ]}
+                                    hotelId={inspection.hotelId}
+                                    fallback={
+                                      <span className="text-xs text-on-surface-muted">
+                                        {item.remarks || "—"}
+                                      </span>
+                                    }
+                                  >
+                                    <div className="flex items-center gap-1.5 min-w-[220px]">
+                                      <input
+                                        type="text"
+                                        maxLength={300}
+                                        disabled={busyKey === `desc-${item.id}`}
+                                        aria-label={`Description for ${item.itemName}`}
+                                        value={draftRemarks[item.id] ?? item.remarks ?? ""}
+                                        onChange={(e) =>
+                                          setDraftRemarks((prev) => ({
+                                            ...prev,
+                                            [item.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder={`Describe what happened (${item.conditionStatus.toLowerCase()})...`}
+                                        className="h-9 flex-1 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none disabled:opacity-60"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={busyKey === `desc-${item.id}`}
+                                        onClick={() =>
+                                          void updateChecklistItems(
+                                            inspection,
+                                            [
+                                              {
+                                                id: item.id,
+                                                remarks:
+                                                  (draftRemarks[item.id] ?? item.remarks ?? "").trim() ||
+                                                  null,
+                                              },
+                                            ],
+                                            `desc-${item.id}`,
+                                          )
+                                        }
+                                        className="h-9 rounded-control border border-border bg-surface px-2.5 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
+                                  </PermissionGate>
                                 ) : (
                                   <span className="text-xs text-on-surface-muted">
                                     {item.remarks || "—"}
@@ -599,27 +637,41 @@ export function ChecklistBoardClient({
                                 )}
                               </td>
                               <td className="px-6 py-3 text-right whitespace-nowrap">
-                                <div className="inline-flex justify-end">
-                                  <AlignedFilterSelect
-                                    ariaLabel={`Condition for ${item.itemName}`}
-                                    value={item.conditionStatus}
-                                    disabled={busyKey === item.id}
-                                    widthClass="w-36"
-                                    onChange={(nextStatus) =>
-                                      void updateChecklistItems(
-                                        inspection,
-                                        [{ id: item.id, conditionStatus: nextStatus }],
-                                        item.id,
-                                      )
-                                    }
-                                  >
-                                    {CONDITION_OPTIONS.map((opt) => (
-                                      <option key={opt} value={opt}>
-                                        {opt}
-                                      </option>
-                                    ))}
-                                  </AlignedFilterSelect>
-                                </div>
+                                <PermissionGate
+                                  permission={[
+                                    mode === "Asset"
+                                      ? "asset_checklists.update"
+                                      : "amenity_checklists.update",
+                                    "room_inspections.update",
+                                    "room_operations_audits.update",
+                                  ]}
+                                  hotelId={inspection.hotelId}
+                                  fallback={
+                                    <span className="text-xs text-on-surface-muted">View only</span>
+                                  }
+                                >
+                                  <div className="inline-flex justify-end">
+                                    <AlignedFilterSelect
+                                      ariaLabel={`Condition for ${item.itemName}`}
+                                      value={item.conditionStatus}
+                                      disabled={busyKey === item.id}
+                                      widthClass="w-36"
+                                      onChange={(nextStatus) =>
+                                        void updateChecklistItems(
+                                          inspection,
+                                          [{ id: item.id, conditionStatus: nextStatus }],
+                                          item.id,
+                                        )
+                                      }
+                                    >
+                                      {CONDITION_OPTIONS.map((opt) => (
+                                        <option key={opt} value={opt}>
+                                          {opt}
+                                        </option>
+                                      ))}
+                                    </AlignedFilterSelect>
+                                  </div>
+                                </PermissionGate>
                               </td>
                             </tr>
                           ))}

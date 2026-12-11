@@ -34,13 +34,47 @@ function formatLastLogin(lastLoginAt: string | null) {
   }).format(date);
 }
 
+function deriveRolesFromUsers(users: ManagedUser[]): ManagedRole[] {
+  const map = new Map<string, string>();
+  for (const user of users) {
+    for (const assignment of user.assignments) {
+      if (assignment.roleId && assignment.roleName && !map.has(assignment.roleId)) {
+        map.set(assignment.roleId, assignment.roleName);
+      }
+    }
+  }
+  return Array.from(map.entries())
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 async function fetchUsersAndRoles() {
-  const responses = await Promise.all([fetch("/api/users"), fetch("/api/roles")]);
-  const [userData, roleData] = await Promise.all([
-    readApiData<{ users: ManagedUser[] }>(responses[0], "Unable to load users."),
-    readApiData<{ roles: ManagedRole[] }>(responses[1], "Unable to load roles."),
+  const [usersResponse, rolesResponse] = await Promise.all([
+    fetch("/api/users", { credentials: "same-origin", cache: "no-store" }),
+    fetch("/api/roles", { credentials: "same-origin", cache: "no-store" }).catch(() => null),
   ]);
-  return { users: userData.users, roles: roleData.roles };
+
+  const userData = await readApiData<{ users: ManagedUser[] }>(
+    usersResponse,
+    "Unable to load users.",
+  );
+
+  let roles: ManagedRole[] = [];
+  if (rolesResponse?.ok) {
+    try {
+      const roleData = await readApiData<{ roles: ManagedRole[] }>(
+        rolesResponse,
+        "Unable to load roles.",
+      );
+      roles = roleData.roles;
+    } catch {
+      roles = deriveRolesFromUsers(userData.users);
+    }
+  } else {
+    roles = deriveRolesFromUsers(userData.users);
+  }
+
+  return { users: userData.users, roles };
 }
 
 export function AllUsersClient() {

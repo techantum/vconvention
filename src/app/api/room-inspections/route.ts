@@ -10,6 +10,7 @@ import {
   rooms,
 } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { writeAuditLog } from "@/server/services/audit-service";
 import { requireRoutePermission } from "@/server/services/route-permission";
 
 const checklistItemInputSchema = z.object({
@@ -53,7 +54,13 @@ export async function GET(request: Request) {
 
     const { allowedHotelIds } = await requireRoutePermission(
       request.headers,
-      ["room_operations_audits.view", "room_inspections.view", "room_readiness.view"],
+      [
+        "room_operations_audits.view",
+        "room_inspections.view",
+        "asset_checklists.view",
+        "amenity_checklists.view",
+        "room_readiness.view",
+      ],
       requestedHotelId,
     );
 
@@ -215,8 +222,8 @@ export async function POST(request: Request) {
             itemId: item.id,
             kind: item.kind,
             itemName: item.name,
-            expectedQuantity: 1,
-            observedQuantity: 1,
+            expectedQuantity: item.expectedQuantity ?? 1,
+            observedQuantity: item.expectedQuantity ?? 1,
             isMandatory: item.isMandatory,
             conditionStatus: "Pending" as const,
             remarks: null,
@@ -240,6 +247,20 @@ export async function POST(request: Request) {
       }
 
       return inserted;
+    });
+
+    await writeAuditLog({
+      userId: session.user.id,
+      hotelId: created.hotelId,
+      action: "room_inspection.created",
+      entityType: "room_inspection",
+      entityId: created.id,
+      metadata: {
+        roomNumber: created.roomNumber,
+        inspectionType: created.inspectionType,
+        overallStatus: created.overallStatus,
+        inspectedByName: created.inspectedByName,
+      },
     });
 
     return apiSuccess({ inspection: created }, 201);

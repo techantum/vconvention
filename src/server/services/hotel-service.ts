@@ -1,5 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { hasGlobalPermission, hasPermission, hotelIdsForPermission } from "@/lib/permissions/access";
 import { AppError } from "@/lib/utils/api";
 import type { HotelCreateInput, HotelUpdateInput } from "@/lib/validations/hotels";
@@ -60,38 +58,67 @@ export async function getAuthorizedHotel(userId: string, hotelId: string) {
   return hotel;
 }
 
-const HOTEL_LOGO_DIR = path.join(process.cwd(), "public", "uploads", "hotels");
 const ALLOWED_HOTEL_LOGO_TYPES = new Map([
-  ["image/png", "png"],
-  ["image/jpeg", "jpg"],
-  ["image/webp", "webp"],
-  ["image/svg+xml", "svg"],
+  ["image/png", "image/png"],
+  ["image/jpeg", "image/jpeg"],
+  ["image/webp", "image/webp"],
+  ["image/svg+xml", "image/svg+xml"],
 ]);
 
-export async function uploadHotelLogoFile(userId: string, file: File) {
+export async function uploadHotelLogoFile(
+  userId: string,
+  file: File,
+  hotelId?: string,
+) {
   const access = await requireActiveAccess(userId);
-  if (!hasGlobalPermission(access, "hotels.create") && hotelIdsForPermission(access, "hotels.update") !== "all") {
+  if (hotelId) {
+    if (!hasPermission(access, "hotels.update", hotelId)) {
+      throw new AppError(403, "FORBIDDEN", "You do not have permission to update this property.");
+    }
+  } else if (
+    !hasGlobalPermission(access, "hotels.create") &&
+    hotelIdsForPermission(access, "hotels.update") !== "all"
+  ) {
     const updatable = hotelIdsForPermission(access, "hotels.update");
     if (Array.isArray(updatable) && updatable.length === 0) {
       throw new AppError(403, "FORBIDDEN", "You do not have permission to upload hotel logos.");
     }
   }
 
-  const extension = ALLOWED_HOTEL_LOGO_TYPES.get(file.type);
-  if (!extension) {
+  const mimeType = ALLOWED_HOTEL_LOGO_TYPES.get(file.type);
+  if (!mimeType) {
     throw new AppError(400, "INVALID_LOGO_TYPE", "Logo must be PNG, JPG, WEBP, or SVG.");
   }
   if (file.size > 2 * 1024 * 1024) {
     throw new AppError(400, "LOGO_TOO_LARGE", "Logo must be 2MB or smaller.");
   }
 
-  await mkdir(HOTEL_LOGO_DIR, { recursive: true });
-  const filename = `hotel-logo-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
-  const absolute = path.join(HOTEL_LOGO_DIR, filename);
   const buffer = Buffer.from(await file.arrayBuffer());
-  await writeFile(absolute, buffer);
+  const logoUrl = `data:${mimeType};base64,${buffer.toString("base64")}`;
 
-  return `/uploads/hotels/${filename}`;
+  if (hotelId) {
+    const current = await findHotelById(hotelId);
+    if (!current) {
+      throw new AppError(404, "HOTEL_NOT_FOUND", "Property not found.");
+    }
+    const updated = await updateHotel(hotelId, { logoUrl });
+    if (!updated) {
+      throw new AppError(404, "HOTEL_NOT_FOUND", "Property not found.");
+    }
+
+    await writeAuditLog({
+      userId,
+      hotelId: updated.id,
+      action: "hotel.logo_uploaded",
+      entityType: "hotel",
+      entityId: updated.id,
+      metadata: { fileName: file.name, mimeType, bytes: buffer.length },
+    });
+
+    return { logoUrl: updated.logoUrl ?? logoUrl, hotel: updated };
+  }
+
+  return { logoUrl, hotel: null };
 }
 
 export async function createAuthorizedHotel(userId: string, input: HotelCreateInput) {

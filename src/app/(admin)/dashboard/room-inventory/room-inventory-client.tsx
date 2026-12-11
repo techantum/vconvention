@@ -11,6 +11,7 @@ import { PermissionGate } from "@/components/permissions/permission-gate";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   FALLBACK_HOTELS,
+  HOUSEKEEPING_STATUSES,
   INITIAL_ROOM_INVENTORY,
   ROOM_BLOCK_REASONS,
   ROOM_STATUSES,
@@ -138,12 +139,32 @@ export function RoomInventoryClient({
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [floorFilter, setFloorFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [activityFilter, setActivityFilter] = useState<"all" | "active" | "disabled">("all");
+  const [togglingRoomId, setTogglingRoomId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
   // Toast feedback
   const [toast, setToast] = useState<{ message: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Room Details modal state
+  const [detailsRoomId, setDetailsRoomId] = useState<string | null>(null);
+  const [quickStatusTarget, setQuickStatusTarget] = useState<RoomStatus>("Available");
+  const [quickHousekeepingTarget, setQuickHousekeepingTarget] =
+    useState<HousekeepingStatus>("Clean & Inspected");
+  const [quickStatusReason, setQuickStatusReason] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // Block Room modal state
+  const [blockModalRoomId, setBlockModalRoomId] = useState<string | null>(null);
+  const [blockForm, setBlockForm] = useState<RoomBlockFormValues>({
+    reason: "Maintenance",
+    startDate: todayIsoDate(),
+    endDate: addDaysIsoDate(todayIsoDate(), 2),
+    remarks: "",
+  });
+  const [blockFormErrors, setBlockFormErrors] = useState<Record<string, string>>({});
 
   // Release Block modal state
   const [releaseTarget, setReleaseTarget] = useState<{
@@ -255,6 +276,8 @@ export function RoomInventoryClient({
               location: string | null;
               description: string | null;
               status: string;
+              housekeepingStatus?: string | null;
+              isActive?: boolean;
               amenitiesSummary?: string[];
               activeBlocks?: Array<{
                 id: string;
@@ -338,7 +361,10 @@ export function RoomInventoryClient({
             location: r.location ?? "Main Wing",
             description: r.description ?? "",
             status,
-            housekeepingStatus: defaultHousekeepingStatus(status),
+            isActive: r.isActive ?? true,
+            housekeepingStatus:
+              (r.housekeepingStatus as HousekeepingStatus | null) ??
+              defaultHousekeepingStatus(status),
             assignedAssetsAmenities,
             blocks: Array.isArray(r.activeBlocks)
               ? r.activeBlocks.map((b) => ({
@@ -448,8 +474,9 @@ export function RoomInventoryClient({
         category: categoryFilter,
         floor: floorFilter,
         status: statusFilter,
+        activity: activityFilter,
       }),
-    [hotelRooms, searchQuery, categoryFilter, floorFilter, statusFilter],
+    [hotelRooms, searchQuery, categoryFilter, floorFilter, statusFilter, activityFilter],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / pageSize));
@@ -465,6 +492,16 @@ export function RoomInventoryClient({
     categoryFilter !== "all" ||
     floorFilter !== "all" ||
     statusFilter !== "all";
+
+  const detailsRoom = useMemo(
+    () => (detailsRoomId ? rooms.find((r) => r.id === detailsRoomId) ?? null : null),
+    [rooms, detailsRoomId],
+  );
+
+  const blockModalRoom = useMemo(
+    () => (blockModalRoomId ? rooms.find((r) => r.id === blockModalRoomId) ?? null : null),
+    [rooms, blockModalRoomId],
+  );
 
   function toggleNavGroup(key: NavGroupKey) {
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -489,7 +526,233 @@ export function RoomInventoryClient({
     setCategoryFilter("all");
     setFloorFilter("all");
     setStatusFilter("all");
+    setActivityFilter("all");
     setPage(1);
+  }
+
+  async function handleToggleRoomActive(room: RoomRecord) {
+    const currentlyActive = room.isActive !== false;
+    const nextIsActive = !currentlyActive;
+
+    if (!nextIsActive && (room.status === "Occupied" || room.status === "Reserved")) {
+      showToast(`Cannot disable Room ${room.roomNumber} while it is ${room.status}.`, true);
+      return;
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(room.id);
+    if (!isUuid) {
+      updateRooms((prev) =>
+        prev.map((item) => (item.id === room.id ? { ...item, isActive: nextIsActive } : item)),
+      );
+      showToast(nextIsActive ? `Room ${room.roomNumber} enabled.` : `Room ${room.roomNumber} disabled.`);
+      return;
+    }
+
+    setTogglingRoomId(room.id);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: nextIsActive }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { room?: { isActive?: boolean } };
+        error?: { message?: string };
+      } | null;
+
+      if (!response.ok || !body?.ok) {
+        throw new Error(body?.error?.message ?? "Could not update room status.");
+      }
+
+      const resolvedActive = body.data?.room?.isActive ?? nextIsActive;
+      updateRooms((prev) =>
+        prev.map((item) => (item.id === room.id ? { ...item, isActive: resolvedActive } : item)),
+      );
+      showToast(
+        resolvedActive ? `Room ${room.roomNumber} enabled.` : `Room ${room.roomNumber} disabled.`,
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update room status.", true);
+    } finally {
+      setTogglingRoomId(null);
+    }
+  }
+
+  function openDetailsModal(room: RoomRecord) {
+    setDetailsRoomId(room.id);
+    setQuickStatusTarget(room.status);
+    setQuickHousekeepingTarget(
+      room.housekeepingStatus ?? defaultHousekeepingStatus(room.status),
+    );
+    setQuickStatusReason("");
+  }
+
+  function openBlockModal(room: RoomRecord) {
+    const today = todayIsoDate();
+    setBlockModalRoomId(room.id);
+    setBlockForm({
+      reason: "Maintenance",
+      startDate: today,
+      endDate: addDaysIsoDate(today, 2),
+      remarks: "",
+    });
+    setBlockFormErrors({});
+  }
+
+  async function handleQuickStatusUpdate(room: RoomRecord) {
+    const currentHousekeeping =
+      room.housekeepingStatus ?? defaultHousekeepingStatus(room.status);
+    const statusChanged = quickStatusTarget !== room.status;
+    const housekeepingChanged = quickHousekeepingTarget !== currentHousekeeping;
+    if (!statusChanged && !housekeepingChanged) return;
+
+    if (statusChanged && !isValidStatusTransition(room.status, quickStatusTarget)) {
+      showToast(
+        `Invalid transition from ${room.status} to ${quickStatusTarget}.`,
+        true,
+      );
+      return;
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(room.id);
+    const reasonText =
+      quickStatusReason.trim() ||
+      `Status changed from ${room.status} to ${quickStatusTarget}`;
+
+    if (isUuid) {
+      setUpdatingStatus(true);
+      try {
+        if (statusChanged) {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/status`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              status: quickStatusTarget.toLowerCase(),
+              housekeepingStatus: quickHousekeepingTarget,
+              reason: reasonText,
+            }),
+          });
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: { message?: string };
+          } | null;
+          if (!res.ok || !body?.ok) {
+            throw new Error(body?.error?.message ?? "Failed to update room status.");
+          }
+        } else if (housekeepingChanged) {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              housekeepingStatus: quickHousekeepingTarget,
+            }),
+          });
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: { message?: string };
+          } | null;
+          if (!res.ok || !body?.ok) {
+            throw new Error(body?.error?.message ?? "Failed to update housekeeping status.");
+          }
+        }
+      } catch (error) {
+        showToast(
+          error instanceof Error ? error.message : "Failed to update room status.",
+          true,
+        );
+        return;
+      } finally {
+        setUpdatingStatus(false);
+      }
+    }
+
+    const nowTs = formatTimestampNow();
+    updateRooms((prev) =>
+      prev.map((r) => {
+        if (r.id !== room.id) return r;
+        return {
+          ...r,
+          status: quickStatusTarget,
+          housekeepingStatus: quickHousekeepingTarget,
+          statusHistory: statusChanged
+            ? [
+                {
+                  id: `hist-${Date.now()}`,
+                  previousStatus: r.status,
+                  newStatus: quickStatusTarget,
+                  reason: reasonText,
+                  changedBy: actorName,
+                  changedAt: nowTs,
+                },
+                ...r.statusHistory,
+              ]
+            : r.statusHistory,
+        };
+      }),
+    );
+    setQuickStatusReason("");
+    showToast(
+      statusChanged
+        ? `Room ${room.roomNumber} marked as ${quickStatusTarget}.`
+        : `Room ${room.roomNumber} housekeeping updated to ${quickHousekeepingTarget}.`,
+    );
+  }
+
+  function handleBlockFormSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!blockModalRoom) return;
+
+    const errors = validateRoomBlockForm(blockForm);
+    setBlockFormErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    const nowTs = formatTimestampNow();
+    const newBlock: RoomBlockRecord = {
+      id: `blk-${Date.now()}`,
+      reason: blockForm.reason,
+      startDate: blockForm.startDate,
+      endDate: blockForm.endDate,
+      remarks: blockForm.remarks.trim(),
+      status: "Active",
+      createdAt: nowTs,
+    };
+
+    const shouldSetMaintenance =
+      blockForm.reason === "Maintenance" || blockForm.reason === "Renovation";
+
+    updateRooms((prev) =>
+      prev.map((r) => {
+        if (r.id !== blockModalRoom.id) return r;
+        const nextStatus: RoomStatus =
+          shouldSetMaintenance && isValidStatusTransition(r.status, "Maintenance")
+            ? "Maintenance"
+            : r.status;
+        const statusChanged = nextStatus !== r.status;
+        const historyEntry = {
+          id: `hist-${Date.now()}`,
+          previousStatus: statusChanged ? r.status : r.status,
+          newStatus: nextStatus,
+          reason: `Room blocked (${blockForm.reason}: ${blockForm.startDate} to ${blockForm.endDate})${
+            blockForm.remarks.trim() ? ` — ${blockForm.remarks.trim()}` : ""
+          }`,
+          changedBy: actorName,
+          changedAt: nowTs,
+        };
+        return {
+          ...r,
+          status: nextStatus,
+          blocks: [newBlock, ...r.blocks],
+          statusHistory: [historyEntry, ...r.statusHistory],
+        };
+      }),
+    );
+
+    setBlockModalRoomId(null);
+    showToast(`Room ${blockModalRoom.roomNumber} blocked (${blockForm.reason}).`);
   }
 
   function handleConfirmReleaseBlock() {
@@ -715,6 +978,20 @@ export function RoomInventoryClient({
                   ))}
                 </Select>
 
+                <Select
+                  aria-label="Filter by Room Availability State"
+                  value={activityFilter}
+                  onChange={(e) => {
+                    setActivityFilter(e.target.value as "all" | "active" | "disabled");
+                    setPage(1);
+                  }}
+                  className="w-full sm:w-auto"
+                >
+                  <option value="all">All Rooms</option>
+                  <option value="active">Enabled</option>
+                  <option value="disabled">Disabled</option>
+                </Select>
+
                 {hasActiveFilter ? (
                   <button
                     type="button"
@@ -772,9 +1049,15 @@ export function RoomInventoryClient({
                       const firstActiveBlock = activeBlocks[0] ?? null;
                       const housekeepingStatus =
                         room.housekeepingStatus ?? defaultHousekeepingStatus(room.status);
+                      const isRoomActive = room.isActive !== false;
+                      const cannotDisable =
+                        isRoomActive && (room.status === "Occupied" || room.status === "Reserved");
 
                       return (
-                        <tr key={room.id} className="hover:bg-surface">
+                        <tr
+                          key={room.id}
+                          className={`hover:bg-surface ${isRoomActive ? "" : "opacity-75"}`}
+                        >
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
                             {serialNumber}
                           </td>
@@ -811,6 +1094,11 @@ export function RoomInventoryClient({
                               >
                                 {room.status}
                               </span>
+                              {!isRoomActive ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-muted text-on-surface-muted border border-border font-supporting text-supporting-sm">
+                                  Disabled
+                                </span>
+                              ) : null}
                               {activeBlocks.length > 0 ? (
                                 <span
                                   title={`${firstActiveBlock?.reason}: ${firstActiveBlock?.startDate} to ${firstActiveBlock?.endDate}`}
@@ -839,6 +1127,25 @@ export function RoomInventoryClient({
                                 >
                                   Edit
                                 </Button>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={togglingRoomId === room.id || cannotDisable}
+                                  title={
+                                    cannotDisable
+                                      ? `Cannot disable while room is ${room.status}`
+                                      : isRoomActive
+                                        ? `Disable Room ${room.roomNumber}`
+                                        : `Enable Room ${room.roomNumber}`
+                                  }
+                                  onClick={() => void handleToggleRoomActive(room)}
+                                >
+                                  {togglingRoomId === room.id
+                                    ? "Saving..."
+                                    : isRoomActive
+                                      ? "Disable"
+                                      : "Enable"}
+                                </Button>
                               </PermissionGate>
                             </div>
                           </td>
@@ -864,6 +1171,447 @@ export function RoomInventoryClient({
             />
           </section>
         </main>
+
+      {/* Room Details Modal */}
+      {detailsRoom ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="details-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
+          onClick={() => setDetailsRoomId(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-gutter-md">
+                <h2 id="details-modal-title" className="font-section text-section-heading text-on-surface tabular-nums">
+                  Room {detailsRoom.roomNumber}
+                </h2>
+                <span
+                  className={`inline-flex items-center px-2.5 py-1 rounded-full font-supporting text-supporting-sm ${getStatusBadgeClasses(
+                    detailsRoom.status,
+                  )}`}
+                >
+                  {detailsRoom.status}
+                </span>
+                {detailsRoom.isActive === false ? (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted border border-border font-supporting text-supporting-sm">
+                    Disabled
+                  </span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                aria-label="Close room details"
+                onClick={() => setDetailsRoomId(null)}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="p-gutter-xl overflow-y-auto flex flex-col gap-gutter-xl">
+              {/* Room Information Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-lg p-gutter-lg rounded-control bg-surface border border-border">
+                <div>
+                  <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                    Category
+                  </span>
+                  <span className="font-label text-label-md text-on-surface mt-0.5 block">
+                    {detailsRoom.category}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                    Floor
+                  </span>
+                  <span className="font-label text-label-md text-on-surface mt-0.5 block">
+                    {detailsRoom.floor}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="font-supporting text-supporting-sm text-on-surface-muted block">
+                    Location
+                  </span>
+                  <span className="font-label text-label-md text-on-surface mt-0.5 block">
+                    {detailsRoom.location || "—"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div>
+                <h3 className="font-label text-label-md text-on-surface mb-1">Description</h3>
+                <p className="font-body text-body-md text-on-surface-muted">
+                  {detailsRoom.description || "No description provided."}
+                </p>
+              </div>
+
+              {/* Assigned Assets & Amenities */}
+              <div>
+                <h3 className="font-label text-label-md text-on-surface mb-2">
+                  Assigned Assets &amp; Amenities
+                </h3>
+                {!detailsRoom.assignedAssetsAmenities ||
+                detailsRoom.assignedAssetsAmenities.length === 0 ? (
+                  <p className="font-body text-body-md text-on-surface-muted">
+                    No assets or amenities assigned to this category.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {detailsRoom.assignedAssetsAmenities.map((item) => (
+                      <span
+                        key={item.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs text-on-surface"
+                      >
+                        <span className="font-medium">{item.name}</span>
+                        <span className="text-on-surface-muted">({item.kind})</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Quick Status Transition */}
+              <div className="p-gutter-lg rounded-control bg-surface border border-border flex flex-col gap-gutter-md">
+                <h3 className="font-label text-label-md text-on-surface">Update Room Status</h3>
+                <div className="flex flex-wrap items-center gap-gutter-md">
+                  <Select
+                    aria-label="New room status"
+                    value={quickStatusTarget}
+                    onChange={(e) => {
+                      const next = e.target.value as RoomStatus;
+                      setQuickStatusTarget(next);
+                      setQuickHousekeepingTarget(defaultHousekeepingStatus(next));
+                    }}
+                    className="w-full sm:w-auto"
+                  >
+                    {getAllowedTargetStatuses(detailsRoom.status).map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Housekeeping status"
+                    value={quickHousekeepingTarget}
+                    onChange={(e) =>
+                      setQuickHousekeepingTarget(e.target.value as HousekeepingStatus)
+                    }
+                    className="w-full sm:w-auto"
+                  >
+                    {HOUSEKEEPING_STATUSES.map((hk) => (
+                      <option key={hk} value={hk}>
+                        {hk}
+                      </option>
+                    ))}
+                  </Select>
+                  <input
+                    type="text"
+                    value={quickStatusReason}
+                    onChange={(e) => setQuickStatusReason(e.target.value)}
+                    placeholder="Reason / remarks (optional)"
+                    className="flex-1 min-w-[180px] h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={
+                      updatingStatus ||
+                      (quickStatusTarget === detailsRoom.status &&
+                        quickHousekeepingTarget ===
+                          (detailsRoom.housekeepingStatus ??
+                            defaultHousekeepingStatus(detailsRoom.status)))
+                    }
+                    onClick={() => void handleQuickStatusUpdate(detailsRoom)}
+                    className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed font-label text-label-md"
+                  >
+                    {updatingStatus ? "Saving..." : "Apply Status"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Maintenance / Blocking Information */}
+              <div className="flex flex-col gap-gutter-md">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-label text-label-md text-on-surface">
+                    Maintenance &amp; Room Blocks
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => openBlockModal(detailsRoom)}
+                    className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-error-container hover:bg-error-container font-supporting text-supporting-sm"
+                  >
+                    + Block Room
+                  </button>
+                </div>
+
+                {detailsRoom.blocks.length === 0 ? (
+                  <p className="font-supporting text-supporting-sm text-on-surface-muted p-gutter-md rounded-control bg-surface border border-border">
+                    No active or historical blocks for this room.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-gutter-sm">
+                    {detailsRoom.blocks.map((blk) => (
+                      <div
+                        key={blk.id}
+                        className="p-gutter-md rounded-control border border-border bg-surface-card flex flex-wrap items-start justify-between gap-gutter-md"
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-gutter-sm">
+                            <span className="font-label text-label-md text-on-surface">
+                              {blk.reason}
+                            </span>
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full font-supporting text-supporting-sm ${
+                                blk.status === "Active"
+                                  ? "bg-error-container text-on-error-container"
+                                  : "bg-surface-muted text-on-surface-muted"
+                              }`}
+                            >
+                              {blk.status}
+                            </span>
+                          </div>
+                          <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
+                            {blk.startDate} to {blk.endDate}
+                          </span>
+                          {blk.remarks ? (
+                            <span className="font-supporting text-supporting-sm text-on-surface">
+                              {blk.remarks}
+                            </span>
+                          ) : null}
+                          {blk.releasedAt ? (
+                            <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                              Released {blk.releasedAt}
+                              {blk.releaseRemarks ? ` • ${blk.releaseRemarks}` : ""}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {blk.status === "Active" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReleaseTarget({ roomId: detailsRoom.id, block: blk });
+                              setReleaseRemarks("");
+                            }}
+                            className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-success-container hover:bg-success-container font-supporting text-supporting-sm"
+                          >
+                            Release Block
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Status History */}
+              <div className="flex flex-col gap-gutter-md">
+                <h3 className="font-label text-label-md text-on-surface">Status History</h3>
+                <div className="flex flex-col divide-y divide-border border border-border rounded-control overflow-hidden">
+                  {detailsRoom.statusHistory.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="p-gutter-md bg-surface-card flex flex-wrap items-start justify-between gap-gutter-sm"
+                    >
+                      <div className="flex flex-col gap-0.5">
+                        <div className="flex items-center gap-gutter-sm font-label text-label-md text-on-surface">
+                          {entry.previousStatus ? (
+                            <>
+                              <span className="text-on-surface-muted">{entry.previousStatus}</span>
+                              <span className="text-on-surface-muted">→</span>
+                            </>
+                          ) : null}
+                          <span>{entry.newStatus}</span>
+                        </div>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                          {entry.reason}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-supporting text-supporting-sm text-on-surface block">
+                          {entry.changedBy}
+                        </span>
+                        <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
+                          {entry.changedAt}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-gutter-xl py-gutter-md border-t border-border flex items-center justify-end gap-gutter-md shrink-0">
+              <PermissionGate permission="rooms.update" hotelId={detailsRoom.hotelId}>
+                <Link
+                  href={`/dashboard/edit-room?id=${encodeURIComponent(detailsRoom.id)}`}
+                  prefetch={false}
+                  className="inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                >
+                  Edit Room
+                </Link>
+              </PermissionGate>
+              <button
+                type="button"
+                onClick={() => setDetailsRoomId(null)}
+                className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Block Room Modal */}
+      {blockModalRoom ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="block-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
+          onClick={() => setBlockModalRoomId(null)}
+        >
+          <div
+            className="w-full max-w-lg bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
+              <div>
+                <h2 id="block-modal-title" className="font-section text-section-heading text-on-surface">
+                  Block Room {blockModalRoom.roomNumber}
+                </h2>
+                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
+                  Temporarily hold or take this room out of service for maintenance or events.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close block modal"
+                onClick={() => setBlockModalRoomId(null)}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
+              >
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handleBlockFormSubmit} noValidate className="p-gutter-xl flex flex-col gap-gutter-lg">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="block-reason" className="font-label text-label-md text-on-surface">
+                  Blocking Reason <span className="text-error">*</span>
+                </label>
+                <Select
+                  id="block-reason"
+                  value={blockForm.reason}
+                  onChange={(e) =>
+                    setBlockForm((f) => ({
+                      ...f,
+                      reason: e.target.value as RoomBlockFormValues["reason"],
+                    }))
+                  }
+                  wrapperClassName="relative flex w-full items-center"
+                  className="w-full"
+                >
+                  {ROOM_BLOCK_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {reason}
+                    </option>
+                  ))}
+                </Select>
+                {blockFormErrors.reason ? (
+                  <span className="font-supporting text-supporting-sm text-error">
+                    {blockFormErrors.reason}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="block-start" className="font-label text-label-md text-on-surface">
+                    Start Date <span className="text-error">*</span>
+                  </label>
+                  <input
+                    id="block-start"
+                    type="date"
+                    value={blockForm.startDate}
+                    onChange={(e) =>
+                      setBlockForm((f) => ({ ...f, startDate: e.target.value }))
+                    }
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                  {blockFormErrors.startDate ? (
+                    <span className="font-supporting text-supporting-sm text-error">
+                      {blockFormErrors.startDate}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="block-end" className="font-label text-label-md text-on-surface">
+                    End Date <span className="text-error">*</span>
+                  </label>
+                  <input
+                    id="block-end"
+                    type="date"
+                    value={blockForm.endDate}
+                    onChange={(e) =>
+                      setBlockForm((f) => ({ ...f, endDate: e.target.value }))
+                    }
+                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                  {blockFormErrors.endDate ? (
+                    <span className="font-supporting text-supporting-sm text-error">
+                      {blockFormErrors.endDate}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="block-remarks" className="font-label text-label-md text-on-surface">
+                  Remarks
+                </label>
+                <textarea
+                  id="block-remarks"
+                  rows={3}
+                  value={blockForm.remarks}
+                  onChange={(e) =>
+                    setBlockForm((f) => ({ ...f, remarks: e.target.value }))
+                  }
+                  placeholder="Add maintenance work order, VIP note, or event details..."
+                  className="p-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
+                <button
+                  type="button"
+                  onClick={() => setBlockModalRoomId(null)}
+                  className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                >
+                  Confirm Block
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {/* Release Room Block Modal */}
       {releaseTarget ? (

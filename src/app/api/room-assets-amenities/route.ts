@@ -10,12 +10,20 @@ const createItemSchema = z.object({
   itemTypeId: z.uuid("Select an item type."),
   kind: z.enum(["Asset", "Amenity"]).optional(),
   name: z.string().trim().min(1, "Item name is required.").max(120),
+  description: z
+    .string()
+    .trim()
+    .max(500, "Description must be 500 characters or fewer.")
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   skuPrefix: z
     .string()
     .trim()
     .max(40)
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null)),
+  expectedQuantity: z.number().int().min(1, "Expected quantity must be at least 1.").max(1000).default(1),
   replacementCost: z.number().int().min(0).max(10_000_000).nullable().optional(),
   roomCategories: z.array(z.string().trim().min(1)).default([]),
   isMandatory: z.boolean().default(true),
@@ -92,7 +100,9 @@ export async function POST(request: Request) {
         itemTypeLabel: option.label,
         kind,
         name: body.name,
+        description: body.description ?? null,
         skuPrefix: body.skuPrefix ?? null,
+        expectedQuantity: body.expectedQuantity,
         replacementCost: body.replacementCost ?? null,
         roomCategories: body.roomCategories,
         isMandatory: body.isMandatory,

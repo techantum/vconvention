@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { AppError } from "@/lib/utils/api";
 import { requirePageSession } from "@/lib/auth/session";
 import { getBrandingForThemeOrDefault } from "@/server/services/branding-service";
@@ -7,7 +8,7 @@ import { AllUsersClient } from "./all-users-client";
 
 export const instant = false;
 
-export default async function AllUsersPage() {
+async function AllUsersContent() {
   const session = await requirePageSession();
   try {
     await requireGlobalManagementPermission(session.user.id, "users.view");
@@ -29,5 +30,13 @@ export default async function AllUsersPage() {
     <RoleManagementShell activeHref="/dashboard/all-users" branding={branding}>
       <AllUsersClient />
     </RoleManagementShell>
+  );
+}
+
+export default function AllUsersPage() {
+  return (
+    <Suspense fallback={<p className="p-6 text-sm text-on-surface-muted">Loading users...</p>}>
+      <AllUsersContent />
+    </Suspense>
   );
 }

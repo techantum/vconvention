@@ -18,6 +18,7 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
     [hotels],
   );
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [brokenLogoIds, setBrokenLogoIds] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
 
@@ -231,12 +232,17 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
                             <div className="flex flex-col gap-5 rounded-card border border-border bg-surface-card p-5">
                               <div className="flex flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-center md:justify-between">
                                 <div className="flex items-center gap-4">
-                                  {hotel.logoUrl ? (
+                                  {hotel.logoUrl && !brokenLogoIds[hotel.id] ? (
                                     <span className="inline-flex h-11 w-11 items-center justify-center overflow-hidden rounded-card border border-border bg-surface-card p-1">
                                       {/* eslint-disable-next-line @next/next/no-img-element */}
                                       <img
                                         src={hotel.logoUrl}
                                         alt={hotel.name}
+                                        onError={() =>
+                                          setBrokenLogoIds((current) =>
+                                            current[hotel.id] ? current : { ...current, [hotel.id]: true },
+                                          )
+                                        }
                                         className="max-h-full max-w-full object-contain"
                                       />
                                     </span>

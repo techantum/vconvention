@@ -360,7 +360,7 @@ export function MiscChargesClient({
             Post mini-bar, laundry, late checkout, and incidental charges to active guest bills.
           </p>
         </div>
-        <PermissionGate permission="misc_charges.create">
+        <PermissionGate permission={["misc_charges.create", "room_operations_audits.create"]}>
           <Link
             href={
               selectedHotelId !== "all"
@@ -532,7 +532,7 @@ export function MiscChargesClient({
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <PermissionGate permission="misc_charges.update" hotelId={charge.hotelId}>
+                          <PermissionGate permission={["misc_charges.update", "room_operations_audits.update"]} hotelId={charge.hotelId}>
                             <div className="inline-flex items-center justify-end gap-1.5">
                               {charge.folioStatus === "Draft" ? (
                                 <Link
@@ -598,7 +598,7 @@ export function MiscChargesClient({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <PermissionGate permission="misc_charges.update" hotelId={inspection.hotelId}>
+                        <PermissionGate permission={["misc_charges.update", "room_operations_audits.update"]} hotelId={inspection.hotelId}>
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <Link
                               href={`/dashboard/misc-charges/edit?inspectionItemId=${encodeURIComponent(item.id)}`}

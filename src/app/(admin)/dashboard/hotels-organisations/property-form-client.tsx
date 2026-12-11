@@ -50,6 +50,7 @@ export function PropertyFormClient({
   const [phone, setPhone] = useState(initialHotel?.phone ?? "");
   const [address, setAddress] = useState(initialHotel?.address ?? "");
   const [logoUrl, setLogoUrl] = useState<string | null>(initialHotel?.logoUrl ?? null);
+  const [logoError, setLogoError] = useState(false);
   const [includeGroundFloor, setIncludeGroundFloor] = useState<boolean>(() =>
     initialHotel ? loadHotelGroundFloor(initialHotel.id, initialHotel.code) : false,
   );
@@ -76,6 +77,9 @@ export function PropertyFormClient({
     try {
       const formData = new FormData();
       formData.append("logo", file);
+      if (initialHotel?.id) {
+        formData.append("hotelId", initialHotel.id);
+      }
 
       const response = await fetch("/api/hotels/logo", {
         method: "POST",
@@ -92,12 +96,49 @@ export function PropertyFormClient({
         throw new Error(body.error?.message ?? "Failed to upload hotel logo.");
       }
 
+      setLogoError(false);
       setLogoUrl(body.data.logoUrl);
+      if (initialHotel?.id) {
+        router.refresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload hotel logo.");
     } finally {
       setUploadingLogo(false);
       if (logoInputRef.current) logoInputRef.current.value = "";
+    }
+  }
+
+  async function handleLogoRemove() {
+    setError(null);
+    if (!initialHotel?.id) {
+      setLogoError(false);
+      setLogoUrl(null);
+      return;
+    }
+
+    setUploadingLogo(true);
+    try {
+      const response = await fetch(`/api/hotels/${encodeURIComponent(initialHotel.id)}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ logoUrl: null }),
+      });
+      const body = (await response.json()) as {
+        ok?: boolean;
+        error?: { message?: string };
+      };
+      if (!response.ok || !body.ok) {
+        throw new Error(body.error?.message ?? "Failed to remove hotel logo.");
+      }
+      setLogoError(false);
+      setLogoUrl(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove hotel logo.");
+    } finally {
+      setUploadingLogo(false);
     }
   }
 
@@ -426,10 +467,15 @@ export function PropertyFormClient({
               <span className="text-[13px] leading-[18px] font-medium text-on-surface">Hotel Logo</span>
               <div className="flex flex-wrap items-center gap-4 rounded-control border border-border bg-surface p-4">
                 <div className="flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded-control border border-border bg-surface-card p-2">
-                  {logoUrl ? (
+                  {logoUrl && !logoError ? (
                     <>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={logoUrl} alt={name || "Hotel logo"} className="max-h-full max-w-full object-contain" />
+                      <img
+                        src={logoUrl}
+                        alt={name || "Hotel logo"}
+                        onError={() => setLogoError(true)}
+                        className="max-h-full max-w-full object-contain"
+                      />
                     </>
                   ) : (
                     <span className="text-xs text-on-surface-muted">No logo</span>
@@ -454,8 +500,9 @@ export function PropertyFormClient({
                     {logoUrl ? (
                       <button
                         type="button"
-                        onClick={() => setLogoUrl(null)}
-                        className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-error hover:bg-error-container/40"
+                        disabled={uploadingLogo}
+                        onClick={() => void handleLogoRemove()}
+                        className="inline-flex h-9 items-center justify-center rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-error hover:bg-error-container/40 disabled:opacity-60"
                       >
                         Remove Logo
                       </button>

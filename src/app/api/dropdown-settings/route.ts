@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db/client";
 import { dropdownGroups, dropdownOptions } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { requireRoutePermission } from "@/server/services/route-permission";
 
 const ITEM_TYPE_KEY = "item_type";
 const INSPECTION_TYPE_KEY = "inspection_type";
@@ -75,86 +76,105 @@ async function ensureGroup(
   return group;
 }
 
+const DEFAULT_GROUPS = [
+  {
+    key: ITEM_TYPE_KEY,
+    name: "Item Type",
+    description: "Item types selectable in Add / Edit Asset & Amenity.",
+    defaults: [
+      { label: "Guest Amenity", value: "amenity", sortOrder: 1 },
+      { label: "Room Hardware / Fixed Asset", value: "asset", sortOrder: 2 },
+    ],
+  },
+  {
+    key: INSPECTION_TYPE_KEY,
+    name: "Inspection Type",
+    description: "Inspection types selectable in Schedule / Edit Inspection.",
+    defaults: [
+      { label: "Check-in Readiness", value: "check_in_readiness", sortOrder: 1 },
+      { label: "Checkout Audit", value: "checkout_audit", sortOrder: 2 },
+      { label: "Routine Inspection", value: "routine_inspection", sortOrder: 3 },
+      { label: "Maintenance Clearance", value: "maintenance_clearance", sortOrder: 4 },
+    ],
+  },
+  {
+    key: BEDDING_CONFIGURATION_KEY,
+    name: "Bedding Configuration",
+    description: "Bedding configurations selectable in Add / Edit Room Category.",
+    defaults: [
+      { label: "King Bed", value: "king_bed", sortOrder: 1 },
+      { label: "Queen Bed", value: "queen_bed", sortOrder: 2 },
+      { label: "Twin Beds", value: "twin_beds", sortOrder: 3 },
+      { label: "Double Bed", value: "double_bed", sortOrder: 4 },
+      { label: "King Bed + Living Lounge", value: "king_bed_living_lounge", sortOrder: 5 },
+    ],
+  },
+  {
+    key: DEFAULT_MEAL_PLAN_KEY,
+    name: "Default Meal Plan",
+    description: "Default meal plans selectable in Add / Edit Rate Plan.",
+    defaults: [
+      { label: "CP — Bed & Breakfast Included", value: "cp", sortOrder: 1 },
+      { label: "EP — Room Only", value: "ep", sortOrder: 2 },
+      { label: "MAP — Breakfast + Dinner", value: "map", sortOrder: 3 },
+    ],
+  },
+  {
+    key: SHIFT_WINDOW_KEY,
+    name: "Shift Window",
+    description: "Shift windows selectable in Add / Edit Service Assignment.",
+    defaults: [
+      { label: "Morning Shift (07:00 – 15:00)", value: "morning", sortOrder: 1 },
+      { label: "Evening Shift (15:00 – 23:00)", value: "evening", sortOrder: 2 },
+      { label: "Night Shift (23:00 – 07:00)", value: "night", sortOrder: 3 },
+    ],
+  },
+  {
+    key: ID_PROOF_TYPE_KEY,
+    name: "ID Proof Type",
+    description: "ID proof types selectable in Walk-In Booking.",
+    defaults: [
+      { label: "Aadhaar Card", value: "aadhaar", sortOrder: 1 },
+      { label: "Passport", value: "passport", sortOrder: 2 },
+      { label: "Driving License", value: "dl", sortOrder: 3 },
+    ],
+  },
+] as const;
+
+const DEFAULT_GROUP_ORDER = new Map<string, number>(
+  DEFAULT_GROUPS.map((g, index) => [g.key, index]),
+);
+
 async function ensureDefaultGroups() {
-  const [
-    itemTypeGroup,
-    inspectionTypeGroup,
-    beddingConfigGroup,
-    defaultMealPlanGroup,
-    shiftWindowGroup,
-    idProofTypeGroup,
-  ] = await Promise.all([
-    ensureGroup(
-      ITEM_TYPE_KEY,
-      "Item Type",
-      "Item types selectable in Add / Edit Asset & Amenity.",
-      [
-        { label: "Guest Amenity", value: "amenity", sortOrder: 1 },
-        { label: "Room Hardware / Fixed Asset", value: "asset", sortOrder: 2 },
-      ],
-    ),
-    ensureGroup(
-      INSPECTION_TYPE_KEY,
-      "Inspection Type",
-      "Inspection types selectable in Schedule / Edit Inspection.",
-      [
-        { label: "Check-in Readiness", value: "check_in_readiness", sortOrder: 1 },
-        { label: "Checkout Audit", value: "checkout_audit", sortOrder: 2 },
-        { label: "Routine Inspection", value: "routine_inspection", sortOrder: 3 },
-        { label: "Maintenance Clearance", value: "maintenance_clearance", sortOrder: 4 },
-      ],
-    ),
-    ensureGroup(
-      BEDDING_CONFIGURATION_KEY,
-      "Bedding Configuration",
-      "Bedding configurations selectable in Add / Edit Room Category.",
-      [
-        { label: "King Bed", value: "king_bed", sortOrder: 1 },
-        { label: "Queen Bed", value: "queen_bed", sortOrder: 2 },
-        { label: "Twin Beds", value: "twin_beds", sortOrder: 3 },
-        { label: "Double Bed", value: "double_bed", sortOrder: 4 },
-        { label: "King Bed + Living Lounge", value: "king_bed_living_lounge", sortOrder: 5 },
-      ],
-    ),
-    ensureGroup(
-      DEFAULT_MEAL_PLAN_KEY,
-      "Default Meal Plan",
-      "Default meal plans selectable in Add / Edit Rate Plan.",
-      [
-        { label: "CP — Bed & Breakfast Included", value: "cp", sortOrder: 1 },
-        { label: "EP — Room Only", value: "ep", sortOrder: 2 },
-        { label: "MAP — Breakfast + Dinner", value: "map", sortOrder: 3 },
-      ],
-    ),
-    ensureGroup(
-      SHIFT_WINDOW_KEY,
-      "Shift Window",
-      "Shift windows selectable in Add / Edit Service Assignment.",
-      [
-        { label: "Morning Shift (07:00 – 15:00)", value: "morning", sortOrder: 1 },
-        { label: "Evening Shift (15:00 – 23:00)", value: "evening", sortOrder: 2 },
-        { label: "Night Shift (23:00 – 07:00)", value: "night", sortOrder: 3 },
-      ],
-    ),
-    ensureGroup(
-      ID_PROOF_TYPE_KEY,
-      "ID Proof Type",
-      "ID proof types selectable in Walk-In Booking.",
-      [
-        { label: "Aadhaar Card", value: "aadhaar", sortOrder: 1 },
-        { label: "Passport", value: "passport", sortOrder: 2 },
-        { label: "Driving License", value: "dl", sortOrder: 3 },
-      ],
-    ),
-  ]);
-  return {
-    itemTypeGroup,
-    inspectionTypeGroup,
-    beddingConfigGroup,
-    defaultMealPlanGroup,
-    shiftWindowGroup,
-    idProofTypeGroup,
-  };
+  const existingGroups = await db
+    .select()
+    .from(dropdownGroups)
+    .orderBy(asc(dropdownGroups.createdAt), asc(dropdownGroups.name));
+
+  const existingByKey = new Map(existingGroups.map((g) => [g.key, g]));
+  const missingSpecs = DEFAULT_GROUPS.filter((spec) => !existingByKey.has(spec.key));
+
+  if (missingSpecs.length > 0) {
+    for (const spec of missingSpecs) {
+      const created = await ensureGroup(
+        spec.key,
+        spec.name,
+        spec.description,
+        [...spec.defaults],
+      );
+      existingByKey.set(created.key, created);
+    }
+  }
+
+  const allGroups = Array.from(existingByKey.values()).sort((a, b) => {
+    const orderA = DEFAULT_GROUP_ORDER.get(a.key) ?? Number.MAX_SAFE_INTEGER;
+    const orderB = DEFAULT_GROUP_ORDER.get(b.key) ?? Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    return a.name.localeCompare(b.name);
+  });
+
+  const itemTypeGroup = existingByKey.get(ITEM_TYPE_KEY) ?? allGroups[0];
+  return { allGroups, itemTypeGroup };
 }
 
 const createOptionSchema = z.object({
@@ -175,26 +195,11 @@ const createOptionSchema = z.object({
 export async function GET(request: Request) {
   try {
     await requireSession(request.headers);
-    const {
-      itemTypeGroup,
-      inspectionTypeGroup,
-      beddingConfigGroup,
-      defaultMealPlanGroup,
-      shiftWindowGroup,
-      idProofTypeGroup,
-    } = await ensureDefaultGroups();
+    const { allGroups: groups } = await ensureDefaultGroups();
     const url = new URL(request.url);
     const activeOnly = url.searchParams.get("activeOnly") === "true";
     const keyParam = url.searchParams.get("key") ?? ITEM_TYPE_KEY;
 
-    const groups = [
-      itemTypeGroup,
-      inspectionTypeGroup,
-      beddingConfigGroup,
-      defaultMealPlanGroup,
-      shiftWindowGroup,
-      idProofTypeGroup,
-    ];
     const allRows = await db
       .select()
       .from(dropdownOptions)
@@ -215,17 +220,19 @@ export async function GET(request: Request) {
       name: g.name,
       key: g.key,
       module:
-        g.key === INSPECTION_TYPE_KEY
-          ? "Room Operations"
-          : g.key === BEDDING_CONFIGURATION_KEY
-            ? "Room Categories"
-            : g.key === DEFAULT_MEAL_PLAN_KEY
-              ? "Room Pricing"
-              : g.key === SHIFT_WINDOW_KEY
-                ? "Service Manager Assignments"
-                : g.key === ID_PROOF_TYPE_KEY
-                  ? "Walk-In Booking"
-                  : "Room Assets & Amenities",
+        g.key === ITEM_TYPE_KEY
+          ? "Room Assets & Amenities"
+          : g.key === INSPECTION_TYPE_KEY
+            ? "Room Operations"
+            : g.key === BEDDING_CONFIGURATION_KEY
+              ? "Room Categories"
+              : g.key === DEFAULT_MEAL_PLAN_KEY
+                ? "Room Pricing"
+                : g.key === SHIFT_WINDOW_KEY
+                  ? "Service Manager Assignments"
+                  : g.key === ID_PROOF_TYPE_KEY
+                    ? "Walk-In Booking"
+                    : "Custom Dropdown",
       description: g.description ?? "",
       options: allRows
         .filter((row) => row.groupId === g.id && (activeOnly ? row.isActive : true))
@@ -246,7 +253,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireSession(request.headers);
+    await requireRoutePermission(request.headers, "dropdown_settings.create");
     const { itemTypeGroup } = await ensureDefaultGroups();
     const body = createOptionSchema.parse(await request.json());
 
