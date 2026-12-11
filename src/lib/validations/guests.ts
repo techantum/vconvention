@@ -138,6 +138,7 @@ export function maskIdNumber(idProofType: string, rawValue: string): string {
 }
 
 export const listGuestsQuerySchema = z.object({
+  hotelId: z.string().uuid().optional(),
   segment: z.enum(GUEST_SEGMENT_FILTERS).optional().default("all"),
   stayStatus: z.enum(GUEST_STAY_STATUS_FILTERS).optional().default("all"),
   kycStatus: z.enum(GUEST_KYC_FILTERS).optional().default("all"),
@@ -150,6 +151,7 @@ export const guestIdParamSchema = z.string().uuid("Invalid guest identifier.");
 
 export const upsertGuestSchema = z
   .object({
+    hotelId: z.string().uuid("Please select a hotel.").optional().nullable(),
     fullName: z
       .string()
       .trim()

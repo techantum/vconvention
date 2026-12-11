@@ -1,4 +1,4 @@
-import { and, eq, ne, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hotels,
@@ -406,10 +406,34 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
       ? [query.hotelId]
       : allowedHotelIds;
 
-  const [categories, sourcesData] = await Promise.all([
+  const [categories, sourcesData, allocPaymentRows] = await Promise.all([
     listCategoriesByHotels(allowedHotelIds),
     listCheckoutSourceRecords(hotelIdsToLoad),
+    hotelIdsToLoad.length > 0
+      ? db
+          .select({
+            allocationId: paymentTransactions.allocationId,
+            amount: paymentTransactions.amount,
+          })
+          .from(paymentTransactions)
+          .where(
+            and(
+              inArray(paymentTransactions.hotelId, hotelIdsToLoad),
+              inArray(paymentTransactions.status, ["succeeded", "captured"]),
+            ),
+          )
+      : Promise.resolve([]),
   ]);
+
+  const paidByAllocationId = new Map<string, number>();
+  for (const pay of allocPaymentRows) {
+    if (pay.allocationId) {
+      paidByAllocationId.set(
+        pay.allocationId,
+        (paidByAllocationId.get(pay.allocationId) ?? 0) + (Number(pay.amount) || 0),
+      );
+    }
+  }
 
   const today = todayIsoDate();
   const currentTime = currentIstTime24();
@@ -540,12 +564,13 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
       audit?.metadata && typeof audit.metadata.collectedAmount === "number"
         ? audit.metadata.collectedAmount
         : 0;
+    const recordedAllocPayments = paidByAllocationId.get(alloc.allocationId) ?? 0;
     const advancePaid =
       stayStatus === "checked-out"
         ? roomChargesTotal
         : isPrepaid
           ? roomChargesTotal
-          : settledFromAudit;
+          : Math.max(settledFromAudit, recordedAllocPayments);
 
     const miscItems = resolveStayMiscCharges(
       sourcesData.miscCharges,
@@ -766,7 +791,21 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
         otaRow?.grossAmount != null
           ? Number(otaRow.grossAmount) || 0
           : nights * (Number(catRow?.baseRate) || 0);
-      currentAdvance = otaRow?.paymentCollectionType === "ota_prepaid" ? roomChargesTotal : 0;
+      const recordedPayments =
+        otaRow?.paymentCollectionType === "ota_prepaid"
+          ? roomChargesTotal
+          : (
+              await tx
+                .select({ amount: paymentTransactions.amount })
+                .from(paymentTransactions)
+                .where(
+                  and(
+                    eq(paymentTransactions.allocationId, alloc.id),
+                    inArray(paymentTransactions.status, ["succeeded", "captured"]),
+                  ),
+                )
+            ).reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+      currentAdvance = recordedPayments;
       existingPaymentMode =
         otaRow?.paymentCollectionType === "ota_prepaid" ? "ota_prepaid" : "later";
     }

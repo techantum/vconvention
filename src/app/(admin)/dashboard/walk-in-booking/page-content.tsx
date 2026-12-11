@@ -4,8 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import {
+  formatIdNumberInput,
+  validateIdNumberForType,
+} from "@/lib/validations/guests";
 import {
   isValidGuestEmail,
   isValidGuestName,
@@ -111,6 +116,7 @@ type WalkInFieldName =
   | "guestPhone"
   | "guestEmail"
   | "idProofType"
+  | "idNumber"
   | "paymentMode"
   | "advanceAmount";
 
@@ -351,6 +357,7 @@ export function WalkInBookingContent() {
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [idProofType, setIdProofType] = useState("");
+  const [idNumber, setIdNumber] = useState("");
   const [idProofOptions, setIdProofOptions] = useState<IdProofOption[]>(DEFAULT_ID_PROOF_OPTIONS);
   const [specialRequests, setSpecialRequests] = useState("");
 
@@ -358,6 +365,7 @@ export function WalkInBookingContent() {
   const [advanceAmount, setAdvanceAmount] = useState("0");
   const [advanceEdited, setAdvanceEdited] = useState(false);
   const [gstTaxPercentage, setGstTaxPercentage] = useState(12);
+  const [applyGst, setApplyGst] = useState(true);
 
   const [openDropdown, setOpenDropdown] = useState<DropdownKey | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<WalkInFieldName, string>>>({});
@@ -369,12 +377,16 @@ export function WalkInBookingContent() {
   const [recentOtaAlert, setRecentOtaAlert] = useState<LiveOtaHoldDto | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastAutoFilledGuestRef = useRef<{ phone: string; name: string; email: string } | null>(null);
+  const lastAutoFilledGuestRef = useRef<{
+    phone: string;
+    name: string;
+    email: string;
+    idProofType: string;
+    idNumber: string;
+  } | null>(null);
   const seenOtaHoldIdsRef = useRef<Set<string>>(new Set());
   const otaWatchHotelRef = useRef<string>("");
   const hotelRef = useRef<HTMLSelectElement>(null);
-  const checkInRef = useRef<HTMLInputElement>(null);
-  const checkOutRef = useRef<HTMLInputElement>(null);
   const categoryRef = useRef<HTMLSelectElement>(null);
   const roomRef = useRef<HTMLSelectElement>(null);
   const adultsRef = useRef<HTMLSelectElement>(null);
@@ -448,6 +460,7 @@ export function WalkInBookingContent() {
         guestPhone: string;
         guestEmail: string;
         idProofType: string;
+        idNumber?: string | null;
       } | null;
     }>(`/api/walk-in-bookings/guest-lookup?${params.toString()}`, {
       signal: controller.signal,
@@ -460,17 +473,41 @@ export function WalkInBookingContent() {
         const matched = result.guest;
         const previousAuto = lastAutoFilledGuestRef.current;
 
+        const normalizedMatchedProof = (matched.idProofType ?? "").trim().toLowerCase();
+        const resolvedProofOption = idProofOptions.find(
+          (opt) =>
+            opt.value.trim().toLowerCase() === normalizedMatchedProof ||
+            opt.label.trim().toLowerCase() === normalizedMatchedProof,
+        );
+        const resolvedIdProofType =
+          resolvedProofOption?.value ?? (matched.idProofType?.trim() || "");
+
         setGuestName((prev) =>
           !prev.trim() || prev === previousAuto?.name ? matched.guestName : prev,
         );
         setGuestEmail((prev) =>
           !prev.trim() || prev === previousAuto?.email ? matched.guestEmail : prev,
         );
+        const resolvedIdNumber = matched.idNumber?.trim() || "";
+        if (resolvedIdProofType) {
+          setIdProofType((prev) =>
+            !prev.trim() || prev === previousAuto?.idProofType ? resolvedIdProofType : prev,
+          );
+        }
+        if (resolvedIdNumber) {
+          setIdNumber((prev) =>
+            !prev.trim() || prev === previousAuto?.idNumber ? resolvedIdNumber : prev,
+          );
+        }
         setFieldErrors((prev) => {
-          if (!prev.guestName && !prev.guestEmail) return prev;
+          if (!prev.guestName && !prev.guestEmail && !prev.idProofType && !prev.idNumber) {
+            return prev;
+          }
           const next = { ...prev };
           delete next.guestName;
           delete next.guestEmail;
+          delete next.idProofType;
+          delete next.idNumber;
           return next;
         });
 
@@ -478,6 +515,8 @@ export function WalkInBookingContent() {
           phone: digits,
           name: matched.guestName,
           email: matched.guestEmail,
+          idProofType: resolvedIdProofType,
+          idNumber: resolvedIdNumber,
         };
       })
       .catch(() => {
@@ -762,8 +801,8 @@ export function WalkInBookingContent() {
     [nightlyRate, billableNights],
   );
   const gstAmount = useMemo(
-    () => Math.round(roomTariff * (gstTaxPercentage / 100) * 100) / 100,
-    [roomTariff, gstTaxPercentage],
+    () => (applyGst ? Math.round(roomTariff * (gstTaxPercentage / 100) * 100) / 100 : 0),
+    [applyGst, roomTariff, gstTaxPercentage],
   );
   const totalPayable = useMemo(
     () => Math.round((roomTariff + gstAmount) * 100) / 100,
@@ -886,8 +925,10 @@ export function WalkInBookingContent() {
     setGuestPhone("");
     setGuestEmail("");
     setIdProofType("");
+    setIdNumber("");
     setSpecialRequests("");
     setPaymentMode("");
+    setApplyGst(true);
     setAdvanceAmount("0");
     setAdvanceEdited(false);
 
@@ -913,12 +954,16 @@ export function WalkInBookingContent() {
       addErr("hotelId", "Please select a hotel / organisation.", document.getElementById("hotel-select"));
     }
     if (!checkInDate) {
-      addErr("checkInDate", "Check-in date is required.", checkInRef.current);
+      addErr("checkInDate", "Check-in date is required.", document.getElementById("checkin-date"));
     }
     if (!checkOutDate) {
-      addErr("checkOutDate", "Check-out date is required.", checkOutRef.current);
+      addErr("checkOutDate", "Check-out date is required.", document.getElementById("checkout-date"));
     } else if (checkInDate && checkOutDate <= checkInDate) {
-      addErr("checkOutDate", "Check-out date must be after check-in date.", checkOutRef.current);
+      addErr(
+        "checkOutDate",
+        "Check-out date must be after check-in date.",
+        document.getElementById("checkout-date"),
+      );
     }
     if (!categoryId) {
       addErr("categoryId", "Please select an active room category.", document.getElementById("room-category"));
@@ -967,6 +1012,14 @@ export function WalkInBookingContent() {
 
     if (!idProofType) {
       addErr("idProofType", "Please select an ID proof type.", document.getElementById("id-type"));
+    } else if (idNumber.trim()) {
+      const normalizedType = idProofType.trim().toLowerCase();
+      if (normalizedType === "aadhaar" || normalizedType === "passport" || normalizedType === "dl") {
+        const idErr = validateIdNumberForType(normalizedType, idNumber, true);
+        if (idErr) {
+          addErr("idNumber", idErr, document.getElementById("walkin-id-number"));
+        }
+      }
     }
     if (!paymentMode) {
       addErr("paymentMode", "Please select a payment mode.", document.getElementById("payment-mode"));
@@ -1026,6 +1079,7 @@ export function WalkInBookingContent() {
           guestPhone: guestPhone.trim(),
           guestEmail: guestEmail.trim(),
           idProofType,
+          idNumber: idNumber.trim() || null,
           specialRequests: (() => {
             const extraNames = visibleAdditionalGuests.map((n) => n.trim()).filter(Boolean);
             const baseNotes = specialRequests.trim();
@@ -1034,6 +1088,7 @@ export function WalkInBookingContent() {
             return baseNotes ? `${baseNotes}\n${guestNote}` : guestNote;
           })(),
           paymentMode,
+          applyGst,
           advanceAmount: parsedAdvance,
           action,
         }),
@@ -1087,6 +1142,7 @@ export function WalkInBookingContent() {
       setGuestEmail("");
       lastAutoFilledGuestRef.current = null;
       setIdProofType("");
+      setIdNumber("");
       setSpecialRequests("");
       setPaymentMode("");
       setAdvanceAmount("0");
@@ -1296,14 +1352,17 @@ export function WalkInBookingContent() {
                 >
                   Check-In Date <span className="text-error">*</span>
                 </label>
-                <input
-                  ref={checkInRef}
+                <DatePicker
                   id="checkin-date"
-                  type="date"
-                  aria-invalid={Boolean(fieldErrors.checkInDate)}
+                  aria-label="Check-In Date"
                   value={checkInDate}
-                  onChange={(e) => void handleDateChange("checkInDate", e.target.value)}
-                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.checkInDate))}
+                  onChange={(nextValue) => void handleDateChange("checkInDate", nextValue)}
+                  placeholder="Select check-in date"
+                  className={`w-full ${
+                    fieldErrors.checkInDate
+                      ? "!border-error focus:!border-error focus:!ring-error/20"
+                      : ""
+                  }`}
                 />
                 {renderFieldError(fieldErrors.checkInDate, "err-walkin-checkin")}
               </div>
@@ -1316,15 +1375,18 @@ export function WalkInBookingContent() {
                 >
                   Check-Out Date <span className="text-error">*</span>
                 </label>
-                <input
-                  ref={checkOutRef}
+                <DatePicker
                   id="checkout-date"
-                  type="date"
-                  min={checkInDate ? addDaysToIso(checkInDate, 1) : undefined}
-                  aria-invalid={Boolean(fieldErrors.checkOutDate)}
+                  aria-label="Check-Out Date"
                   value={checkOutDate}
-                  onChange={(e) => void handleDateChange("checkOutDate", e.target.value)}
-                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.checkOutDate))}
+                  min={checkInDate ? addDaysToIso(checkInDate, 1) : undefined}
+                  onChange={(nextValue) => void handleDateChange("checkOutDate", nextValue)}
+                  placeholder="Select check-out date"
+                  className={`w-full ${
+                    fieldErrors.checkOutDate
+                      ? "!border-error focus:!border-error focus:!ring-error/20"
+                      : ""
+                  }`}
                 />
                 {renderFieldError(fieldErrors.checkOutDate, "err-walkin-checkout")}
               </div>
@@ -1672,7 +1734,9 @@ export function WalkInBookingContent() {
                   value={idProofType}
                   onChange={(e) => {
                     clearFieldError("idProofType");
+                    clearFieldError("idNumber");
                     setIdProofType(e.target.value);
+                    setIdNumber("");
                   }}
                   wrapperClassName="relative w-full"
                   className={fieldClass(SELECT_BASE_CLASS, Boolean(fieldErrors.idProofType))}
@@ -1687,6 +1751,103 @@ export function WalkInBookingContent() {
                 </Select>
                 {renderFieldError(fieldErrors.idProofType, "err-walkin-idtype")}
               </div>
+
+              {idProofType ? (() => {
+                const normalizedType = idProofType.trim().toLowerCase();
+                const selectedOpt = idProofOptions.find(
+                  (o) => o.value.trim().toLowerCase() === normalizedType,
+                );
+                const idMeta =
+                  normalizedType === "aadhaar"
+                    ? {
+                        label: "Aadhaar Number",
+                        placeholder: "1234 5678 9012",
+                        hint: "12-digit Aadhaar number (masked automatically on save).",
+                        inputMode: "numeric" as const,
+                        maxLength: 14,
+                      }
+                    : normalizedType === "passport"
+                      ? {
+                          label: "Passport Number",
+                          placeholder: "K1234567",
+                          hint: "1 letter followed by 7 digits (e.g., K1234567).",
+                          inputMode: "text" as const,
+                          maxLength: 8,
+                        }
+                      : normalizedType === "dl"
+                        ? {
+                            label: "Driving License Number",
+                            placeholder: "TS-1420200012345",
+                            hint: "Indian Driving License format (e.g., TS-1420200012345).",
+                            inputMode: "text" as const,
+                            maxLength: 20,
+                          }
+                        : {
+                            label: `${selectedOpt?.label ?? "ID"} Number`,
+                            placeholder: `Enter ${(selectedOpt?.label ?? "ID").toLowerCase()} number`,
+                            hint: "Stored on the guest KYC profile for this hotel.",
+                            inputMode: "text" as const,
+                            maxLength: 32,
+                          };
+
+                return (
+                  <div className="flex flex-col gap-gutter-xs sm:col-span-2">
+                    <label
+                      htmlFor="walkin-id-number"
+                      data-design-text-token="label-md"
+                      className="font-label text-label-md text-on-surface"
+                    >
+                      {idMeta.label}
+                    </label>
+                    <input
+                      id="walkin-id-number"
+                      type="text"
+                      inputMode={idMeta.inputMode}
+                      maxLength={idMeta.maxLength}
+                      placeholder={idMeta.placeholder}
+                      aria-invalid={Boolean(fieldErrors.idNumber)}
+                      value={idNumber}
+                      onChange={(e) => {
+                        clearFieldError("idNumber");
+                        const raw = e.target.value;
+                        const formatted =
+                          normalizedType === "aadhaar" ||
+                          normalizedType === "passport" ||
+                          normalizedType === "dl"
+                            ? formatIdNumberInput(normalizedType, raw)
+                            : raw.slice(0, 32);
+                        setIdNumber(formatted);
+                      }}
+                      onBlur={() => {
+                        if (
+                          idNumber.trim() &&
+                          (normalizedType === "aadhaar" ||
+                            normalizedType === "passport" ||
+                            normalizedType === "dl")
+                        ) {
+                          const err = validateIdNumberForType(normalizedType, idNumber, true);
+                          if (err) {
+                            setFieldErrors((prev) => ({ ...prev, idNumber: err }));
+                          } else {
+                            clearFieldError("idNumber");
+                          }
+                        }
+                      }}
+                      className={fieldClass(
+                        INPUT_BASE_CLASS,
+                        Boolean(fieldErrors.idNumber),
+                      )}
+                    />
+                    {fieldErrors.idNumber ? (
+                      renderFieldError(fieldErrors.idNumber, "err-walkin-idnumber")
+                    ) : (
+                      <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                        {idMeta.hint}
+                      </span>
+                    )}
+                  </div>
+                );
+              })() : null}
 
               <div className="flex flex-col gap-gutter-xs sm:col-span-2">
                 <label
@@ -1894,16 +2055,30 @@ export function WalkInBookingContent() {
               </span>
             </div>
 
-            <div className="flex items-center justify-between">
-              <span
-                data-design-text-token="body-md"
-                className="font-body text-body-md text-on-surface-muted"
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="walkin-apply-gst"
+                className="inline-flex cursor-pointer items-center gap-2 select-none"
               >
-                {`GST (${gstTaxPercentage}%)`}
-              </span>
+                <input
+                  id="walkin-apply-gst"
+                  type="checkbox"
+                  checked={applyGst}
+                  onChange={(e) => setApplyGst(e.target.checked)}
+                  className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
+                />
+                <span
+                  data-design-text-token="body-md"
+                  className="font-body text-body-md text-on-surface-muted"
+                >
+                  {applyGst ? `GST (${gstTaxPercentage}%)` : "GST (Excluded)"}
+                </span>
+              </label>
               <span
                 data-design-text-token="body-md"
-                className="font-body text-body-md text-on-surface tabular-nums"
+                className={`font-body text-body-md tabular-nums ${
+                  applyGst ? "text-on-surface" : "text-on-surface-muted line-through"
+                }`}
               >
                 {`₹${formatInr(gstAmount)}`}
               </span>

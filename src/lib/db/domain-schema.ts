@@ -1040,3 +1040,83 @@ export const gstInvoiceSettings = pgTable("gst_invoice_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export type InvoiceLineItemRecord = {
+  description: string;
+  category: "room" | "extension" | "misc" | "discount";
+  quantity: number;
+  unitRate: number;
+  amount: number;
+  gstRate: number;
+  gstAmount: number;
+};
+
+/** M12 – Persistent Billing Invoices with immutable issued snapshots. */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    walkInId: uuid("walk_in_id").references(() => walkInBookings.id, { onDelete: "set null" }),
+    allocationId: uuid("allocation_id").references(() => roomAllocations.id, {
+      onDelete: "set null",
+    }),
+    invoiceNumber: text("invoice_number").notNull(),
+    bookingCode: text("booking_code").notNull(),
+    status: text("status").notNull().default("draft"),
+    invoiceDate: text("invoice_date").notNull(),
+    hotelName: text("hotel_name").notNull(),
+    hotelAddress: text("hotel_address").notNull().default(""),
+    hotelPhone: text("hotel_phone").notNull().default(""),
+    hotelEmail: text("hotel_email").notNull().default(""),
+    hotelGstin: text("hotel_gstin").notNull().default(""),
+    sacCode: text("sac_code").notNull().default("996311"),
+    guestName: text("guest_name").notNull(),
+    guestPhone: text("guest_phone").notNull().default(""),
+    guestEmail: text("guest_email").notNull().default(""),
+    guestAddress: text("guest_address").notNull().default(""),
+    guestGstin: text("guest_gstin").notNull().default(""),
+    guestIdProof: text("guest_id_proof").notNull().default(""),
+    roomSummary: text("room_summary").notNull().default(""),
+    checkInDate: text("check_in_date").notNull().default(""),
+    checkOutDate: text("check_out_date").notNull().default(""),
+    nights: integer("nights").notNull().default(1),
+    source: text("source").notNull().default("walk_in"),
+    paymentCollectionType: text("payment_collection_type").notNull().default("hotel_collected"),
+    paymentMethod: text("payment_method").notNull().default(""),
+    roomCharges: numeric("room_charges", { precision: 12, scale: 2 }).notNull().default("0"),
+    extensionCharges: numeric("extension_charges", { precision: 12, scale: 2 })
+      .notNull()
+      .default("0"),
+    miscCharges: numeric("misc_charges", { precision: 12, scale: 2 }).notNull().default("0"),
+    discountAmount: numeric("discount_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull().default("0"),
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 }).notNull().default("0"),
+    cgstAmount: numeric("cgst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    sgstAmount: numeric("sgst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    totalAmount: numeric("total_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    paidAmount: numeric("paid_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    balanceDue: numeric("balance_due", { precision: 12, scale: 2 }).notNull().default("0"),
+    lineItems: jsonb("line_items")
+      .$type<InvoiceLineItemRecord[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    notes: text("notes").notNull().default(""),
+    footerText: text("footer_text").notNull().default(""),
+    termsAndConditions: text("terms_and_conditions").notNull().default(""),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    issuedBy: text("issued_by").references(() => user.id, { onDelete: "set null" }),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("invoices_hotel_number_unique").on(table.hotelId, table.invoiceNumber),
+    index("invoices_hotel_status_idx").on(table.hotelId, table.status, table.createdAt),
+    index("invoices_booking_code_idx").on(table.hotelId, table.bookingCode),
+    check("invoices_status_valid", sql`${table.status} IN ('draft', 'issued', 'void')`),
+  ],
+);

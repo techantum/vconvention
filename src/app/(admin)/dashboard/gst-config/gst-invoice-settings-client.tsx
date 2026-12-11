@@ -3,7 +3,14 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
+import { Select } from "@/components/ui/select";
 import type { GstInvoiceSettingsData } from "@/server/services/gst-settings-service";
+
+const RESET_SEQUENCE_OPTIONS = [
+  "Never",
+  "Every financial year",
+  "Every calendar year",
+] as const;
 
 const controlClass =
   "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
@@ -13,9 +20,17 @@ export function GstInvoiceSettingsClient({
 }: {
   initialSettings: GstInvoiceSettingsData;
 }) {
+  const [propertyGstin, setPropertyGstin] = useState(initialSettings.propertyGstin);
+  const [accommodationHsnCode, setAccommodationHsnCode] = useState(
+    initialSettings.accommodationHsnCode,
+  );
   const [gstTaxPercentage, setGstTaxPercentage] = useState(
     String(initialSettings.gstTaxPercentage),
   );
+  const [invoicePrefix, setInvoicePrefix] = useState(initialSettings.invoicePrefix);
+  const [nextSequenceNumber, setNextSequenceNumber] = useState(initialSettings.nextSequenceNumber);
+  const [resetSequence, setResetSequence] = useState(initialSettings.resetSequence);
+  const [paymentTerms, setPaymentTerms] = useState(initialSettings.paymentTerms);
   const [defaultFooter, setDefaultFooter] = useState(initialSettings.defaultFooter);
   const [termsAndConditions, setTermsAndConditions] = useState(initialSettings.termsAndConditions);
 
@@ -45,7 +60,13 @@ export function GstInvoiceSettingsClient({
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
+          propertyGstin,
+          accommodationHsnCode,
           gstTaxPercentage: parsedPct,
+          invoicePrefix,
+          nextSequenceNumber,
+          resetSequence,
+          paymentTerms,
           defaultFooter,
           termsAndConditions,
         }),
@@ -65,12 +86,18 @@ export function GstInvoiceSettingsClient({
       }
 
       const saved = body.data.settings;
+      setPropertyGstin(saved.propertyGstin);
+      setAccommodationHsnCode(saved.accommodationHsnCode);
       setGstTaxPercentage(String(saved.gstTaxPercentage));
+      setInvoicePrefix(saved.invoicePrefix);
+      setNextSequenceNumber(saved.nextSequenceNumber);
+      setResetSequence(saved.resetSequence);
+      setPaymentTerms(saved.paymentTerms);
       setDefaultFooter(saved.defaultFooter);
       setTermsAndConditions(saved.termsAndConditions);
       setStatus({
         type: "success",
-        message: `Saved. ${saved.gstTaxPercentage}% GST will now be applied.`,
+        message: `Saved. ${saved.gstTaxPercentage}% GST and invoice prefix ${saved.invoicePrefix} are now active.`,
       });
     } catch {
       setStatus({
@@ -90,7 +117,7 @@ export function GstInvoiceSettingsClient({
       <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-wrap items-center justify-between gap-gutter-md rounded-t-card border-b border-border bg-surface-card/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
         <span className="font-supporting text-supporting-sm text-on-surface-muted">
           {validPct
-            ? `Active GST rate: ${parsedPct}% (${halfPct}% CGST + ${halfPct}% SGST)`
+            ? `Active GST rate: ${parsedPct}% (${halfPct}% CGST + ${halfPct}% SGST) · Next invoice: ${invoicePrefix}${nextSequenceNumber}`
             : "Enter a valid GST percentage between 0 and 100"}
         </span>
         <Button type="submit" variant="primary" size="md" disabled={saving}>
@@ -113,9 +140,29 @@ export function GstInvoiceSettingsClient({
 
       <section className="flex flex-col gap-gutter-md">
         <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">
-          GST Tax
+          GST Tax &amp; Registration
         </h2>
-        <div className="grid gap-gutter-md md:grid-cols-2">
+        <div className="grid gap-gutter-md md:grid-cols-3">
+          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+            Default Property GSTIN
+            <input
+              type="text"
+              maxLength={32}
+              value={propertyGstin}
+              onChange={(e) => setPropertyGstin(e.target.value)}
+              className={controlClass}
+            />
+          </label>
+          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+            Accommodation HSN / SAC Code
+            <input
+              type="text"
+              maxLength={24}
+              value={accommodationHsnCode}
+              onChange={(e) => setAccommodationHsnCode(e.target.value)}
+              className={controlClass}
+            />
+          </label>
           <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
             GST tax percentage (%)
             <input
@@ -130,7 +177,7 @@ export function GstInvoiceSettingsClient({
             />
             <span className="font-supporting text-supporting-sm text-on-surface-muted">
               {validPct
-                ? `${parsedPct}% GST will be applied (${halfPct}% CGST + ${halfPct}% SGST).`
+                ? `${parsedPct}% GST (${halfPct}% CGST + ${halfPct}% SGST).`
                 : "Enter a percentage between 0 and 100."}
             </span>
           </label>
@@ -139,7 +186,66 @@ export function GstInvoiceSettingsClient({
 
       <section className="flex flex-col gap-gutter-md">
         <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">
-          Invoice defaults
+          Invoice Numbering &amp; Terms
+        </h2>
+        <div className="grid gap-gutter-md md:grid-cols-2 lg:grid-cols-4">
+          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+            Invoice Prefix
+            <input
+              type="text"
+              maxLength={32}
+              value={invoicePrefix}
+              onChange={(e) => setInvoicePrefix(e.target.value)}
+              className={controlClass}
+              required
+            />
+          </label>
+          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+            Next Sequence Number
+            <input
+              type="text"
+              maxLength={32}
+              value={nextSequenceNumber}
+              onChange={(e) => setNextSequenceNumber(e.target.value)}
+              className={controlClass}
+              required
+            />
+          </label>
+          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+            Sequence Reset Policy
+            <Select
+              aria-label="Sequence reset policy"
+              value={resetSequence}
+              onChange={(e) =>
+                setResetSequence(e.target.value as (typeof RESET_SEQUENCE_OPTIONS)[number])
+              }
+              wrapperClassName="relative w-full"
+              className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
+              iconClassName="w-4 h-4 right-3"
+            >
+              {RESET_SEQUENCE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+            Payment Terms
+            <input
+              type="text"
+              maxLength={200}
+              value={paymentTerms}
+              onChange={(e) => setPaymentTerms(e.target.value)}
+              className={controlClass}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-gutter-md">
+        <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">
+          Invoice Defaults
         </h2>
         <div className="grid gap-gutter-md md:grid-cols-2">
           <div className="md:col-span-2">

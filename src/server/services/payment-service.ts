@@ -4,6 +4,7 @@ import {
   cashCollections,
   hotels,
   paymentTransactions,
+  roomAllocations,
   walkInBookings,
 } from "@/lib/db/domain-schema";
 import { hasGlobalPermission, hasPermission, hotelIdsForPermission } from "@/lib/permissions/access";
@@ -11,29 +12,40 @@ import { AppError } from "@/lib/utils/api";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 
-async function resolvePaymentHotelIds(userId: string, permission: string, hotelId?: string | null) {
+async function resolvePaymentHotelIds(
+  userId: string,
+  permissions: string | readonly string[],
+  hotelId?: string | null,
+) {
   const access = await loadAccessContext(userId);
   if (!access || access.accountStatus !== "active") {
     throw new AppError(403, "ACCOUNT_INACTIVE", "An active account is required.");
   }
 
+  const list = typeof permissions === "string" ? [permissions] : permissions;
+
   if (hotelId) {
-    if (!hasPermission(access, permission, hotelId)) {
+    if (!list.some((permission) => hasPermission(access, permission, hotelId))) {
       throw new AppError(403, "FORBIDDEN", "You do not have permission for this hotel.");
     }
     return [hotelId];
   }
 
-  if (hasGlobalPermission(access, permission)) {
+  if (list.some((permission) => hasGlobalPermission(access, permission))) {
     return "all" as const;
   }
 
-  const scope = hotelIdsForPermission(access, permission);
-  if (scope === "all") return "all" as const;
-  if (scope.length === 0) {
+  const allowed = new Set<string>();
+  for (const permission of list) {
+    const scope = hotelIdsForPermission(access, permission);
+    if (scope === "all") return "all" as const;
+    for (const id of scope) allowed.add(id);
+  }
+
+  if (allowed.size === 0) {
     throw new AppError(403, "FORBIDDEN", "You do not have payment permissions.");
   }
-  return scope;
+  return [...allowed];
 }
 
 export async function listPersistedPayments(
@@ -41,7 +53,11 @@ export async function listPersistedPayments(
   hotelId?: string | null,
   bookingCode?: string | null,
 ) {
-  const scope = await resolvePaymentHotelIds(userId, "payments_gst_invoices.view", hotelId);
+  const scope = await resolvePaymentHotelIds(
+    userId,
+    ["payments_gst_invoices.view", "payment_transactions.view", "edc_payments.view", "invoices.view"],
+    hotelId,
+  );
 
   const conditions = [];
   if (scope !== "all") {
@@ -113,7 +129,11 @@ export async function createPersistedPayment(
     notes?: string;
   },
 ) {
-  await resolvePaymentHotelIds(userId, "payments_gst_invoices.create", input.hotelId);
+  await resolvePaymentHotelIds(
+    userId,
+    ["payments_gst_invoices.create", "payment_transactions.create", "edc_payments.create"],
+    input.hotelId,
+  );
 
   const [existing] = await db
     .select()
@@ -151,7 +171,9 @@ export async function createPersistedPayment(
 
   let matchedWalkIn: { id: string; allocationId: string | null; guestName: string; advanceAmount: string } | null =
     null;
+  let matchedAllocation: { id: string; guestName: string } | null = null;
   if (input.bookingCode?.trim()) {
+    const trimmedCode = input.bookingCode.trim();
     const [walkIn] = await db
       .select({
         id: walkInBookings.id,
@@ -163,11 +185,30 @@ export async function createPersistedPayment(
       .where(
         and(
           eq(walkInBookings.hotelId, input.hotelId),
-          eq(walkInBookings.bookingCode, input.bookingCode.trim()),
+          eq(walkInBookings.bookingCode, trimmedCode),
         ),
       )
       .limit(1);
-    if (walkIn) matchedWalkIn = walkIn;
+    if (walkIn) {
+      matchedWalkIn = walkIn;
+    } else {
+      const [allocation] = await db
+        .select({
+          id: roomAllocations.id,
+          guestName: roomAllocations.guestName,
+        })
+        .from(roomAllocations)
+        .where(
+          and(
+            eq(roomAllocations.hotelId, input.hotelId),
+            eq(roomAllocations.reservationCode, trimmedCode),
+          ),
+        )
+        .limit(1);
+      if (allocation) {
+        matchedAllocation = allocation;
+      }
+    }
   }
 
   const created = await db.transaction(async (tx) => {
@@ -176,9 +217,13 @@ export async function createPersistedPayment(
       .values({
         hotelId: input.hotelId,
         walkInId: matchedWalkIn?.id ?? null,
-        allocationId: matchedWalkIn?.allocationId ?? null,
+        allocationId: matchedWalkIn?.allocationId ?? matchedAllocation?.id ?? null,
         bookingCode: input.bookingCode?.trim() || null,
-        guestName: input.guestName?.trim() || matchedWalkIn?.guestName || null,
+        guestName:
+          input.guestName?.trim() ||
+          matchedWalkIn?.guestName ||
+          matchedAllocation?.guestName ||
+          null,
         paymentType: input.paymentType,
         method: input.method,
         flow: input.flow,
@@ -236,7 +281,11 @@ export async function createPersistedPayment(
 }
 
 export async function listPersistedCashCollections(userId: string, hotelId?: string | null) {
-  const scope = await resolvePaymentHotelIds(userId, "payments_gst_invoices.view", hotelId);
+  const scope = await resolvePaymentHotelIds(
+    userId,
+    ["payments_gst_invoices.view", "cash_collections.view"],
+    hotelId,
+  );
 
   const rows = await db
     .select({
@@ -279,7 +328,11 @@ export async function createPersistedCashCollection(
     openingBalance: number;
   },
 ) {
-  await resolvePaymentHotelIds(userId, "payments_gst_invoices.create", input.hotelId);
+  await resolvePaymentHotelIds(
+    userId,
+    ["payments_gst_invoices.create", "cash_collections.create"],
+    input.hotelId,
+  );
 
   const result = await db.transaction(async (tx) => {
     const [previousOpen] = await tx
@@ -360,7 +413,11 @@ export async function verifyPersistedCashCollection(
     throw new AppError(404, "CASH_COLLECTION_NOT_FOUND", "Cash collection record not found.");
   }
 
-  await resolvePaymentHotelIds(userId, "payments_gst_invoices.update", existing.hotelId);
+  await resolvePaymentHotelIds(
+    userId,
+    ["payments_gst_invoices.update", "cash_collections.update"],
+    existing.hotelId,
+  );
 
   const opening = Number(existing.openingBalance) || 0;
   const resolvedClosing =

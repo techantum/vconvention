@@ -99,6 +99,13 @@ export const createWalkInBookingSchema = z
       .min(1, "Please select an ID proof type.")
       .max(80)
       .default("aadhaar"),
+    idNumber: z
+      .string()
+      .trim()
+      .max(32, "ID number must be 32 characters or fewer.")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
     specialRequests: z
       .string()
       .trim()
@@ -107,6 +114,7 @@ export const createWalkInBookingSchema = z
       .nullable()
       .transform((v) => (v && v.length > 0 ? v : null)),
     paymentMode: z.enum(WALK_IN_PAYMENT_MODES).default("upi"),
+    applyGst: z.boolean().default(true),
     advanceAmount: z.preprocess(
       (raw) => {
         if (typeof raw === "string" && raw.trim() === "") return 0;

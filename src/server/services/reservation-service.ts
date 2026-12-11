@@ -66,6 +66,8 @@ export type ReservationDto = {
   sourceLabel: string;
   checkInDate: string;
   checkOutDate: string;
+  roomTariff: number;
+  gstAmount: number;
   roomChargesTotal: number;
   miscChargesTotal: number;
   miscGstTotal: number;
@@ -211,6 +213,8 @@ function toReservationDto(
 ): ReservationDto {
   const { sourceKey, sourceLabel } = mapAllocationSourceToKeys(row.source, row.channelName);
   const roomChargesTotal = Number(row.totalPayable) || 0;
+  const gstAmount = Number(row.gstAmount) || 0;
+  const roomTariff = Number(row.roomTariff) || Math.max(0, roomChargesTotal - gstAmount);
   const matchedMisc = hotelMiscCharges.filter((ch) => {
     if (ch.hotelId !== row.hotelId || !isActiveBillingMiscStatus(ch.folioStatus)) return false;
     if (
@@ -281,6 +285,8 @@ function toReservationDto(
     sourceLabel,
     checkInDate: row.checkInDate,
     checkOutDate: row.checkOutDate,
+    roomTariff,
+    gstAmount,
     roomChargesTotal,
     miscChargesTotal,
     miscGstTotal,

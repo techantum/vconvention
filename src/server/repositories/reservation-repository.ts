@@ -1,13 +1,22 @@
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hotels,
+  otaReservations,
+  paymentTransactions,
   roomAllocations,
   roomCategories,
   rooms,
   walkInBookings,
 } from "@/lib/db/domain-schema";
 import type { DbOrTx } from "@/server/repositories/room-repository";
+
+function calcReservationNights(checkInDate: string, checkOutDate: string): number {
+  const start = new Date(`${checkInDate}T00:00:00Z`).getTime();
+  const end = new Date(`${checkOutDate}T00:00:00Z`).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 1;
+  return Math.max(1, Math.round((end - start) / 86_400_000));
+}
 
 export type JoinedReservationRow = {
   id: string;
@@ -28,6 +37,7 @@ export type JoinedReservationRow = {
   guestEmail: string;
   source: "walk_in" | "direct" | "ota" | "corporate" | "group";
   channelName: string | null;
+  paymentCollectionType?: "hotel_collected" | "ota_prepaid" | "pay_at_hotel";
   checkInDate: string;
   checkOutDate: string;
   status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
@@ -51,7 +61,7 @@ export async function listReservationsForHotels(
 ): Promise<JoinedReservationRow[]> {
   if (hotelIds.length === 0) return [];
 
-  const [walkInRows, allocationRows] = await Promise.all([
+  const [walkInRows, allocationRows, otaRows, allocPaymentRows] = await Promise.all([
     executor
       .select({
         walkInId: walkInBookings.id,
@@ -124,7 +134,50 @@ export async function listReservationsForHotels(
       .innerJoin(roomCategories, eq(roomAllocations.categoryId, roomCategories.id))
       .where(inArray(roomAllocations.hotelId, hotelIds))
       .orderBy(desc(roomAllocations.createdAt)),
+
+    executor
+      .select({
+        hotelId: otaReservations.hotelId,
+        allocationId: otaReservations.allocationId,
+        externalBookingId: otaReservations.externalBookingId,
+        guestPhone: otaReservations.guestPhone,
+        guestEmail: otaReservations.guestEmail,
+        grossAmount: otaReservations.grossAmount,
+        paymentCollectionType: otaReservations.paymentCollectionType,
+      })
+      .from(otaReservations)
+      .where(inArray(otaReservations.hotelId, hotelIds)),
+
+    executor
+      .select({
+        allocationId: paymentTransactions.allocationId,
+        amount: paymentTransactions.amount,
+      })
+      .from(paymentTransactions)
+      .where(
+        and(
+          inArray(paymentTransactions.hotelId, hotelIds),
+          inArray(paymentTransactions.status, ["succeeded", "captured"]),
+        ),
+      ),
   ]);
+
+  const otaByAllocationId = new Map<string, (typeof otaRows)[number]>();
+  const otaByRef = new Map<string, (typeof otaRows)[number]>();
+  for (const ota of otaRows) {
+    if (ota.allocationId) otaByAllocationId.set(ota.allocationId, ota);
+    otaByRef.set(`${ota.hotelId}:${ota.externalBookingId}`, ota);
+  }
+
+  const paidByAllocationId = new Map<string, number>();
+  for (const pay of allocPaymentRows) {
+    if (pay.allocationId) {
+      paidByAllocationId.set(
+        pay.allocationId,
+        (paidByAllocationId.get(pay.allocationId) ?? 0) + (Number(pay.amount) || 0),
+      );
+    }
+  }
 
   const linkedAllocationIds = new Set<string>();
   const combined: JoinedReservationRow[] = [];
@@ -152,6 +205,7 @@ export async function listReservationsForHotels(
       guestEmail: row.guestEmail,
       source: row.allocationSource ?? "walk_in",
       channelName: row.channelName ?? "Front Desk Walk-In",
+      paymentCollectionType: "hotel_collected",
       checkInDate: row.checkInDate,
       checkOutDate: row.checkOutDate,
       status: row.status,
@@ -172,6 +226,27 @@ export async function listReservationsForHotels(
 
   for (const alloc of allocationRows) {
     if (linkedAllocationIds.has(alloc.allocationId)) continue;
+    const ota =
+      otaByAllocationId.get(alloc.allocationId) ??
+      otaByRef.get(`${alloc.hotelId}:${alloc.bookingCode}`);
+    const nights = calcReservationNights(alloc.checkInDate, alloc.checkOutDate);
+    const baseRate = Number(alloc.categoryBaseRate) || 0;
+    const totalAmount = ota ? Number(ota.grossAmount) || nights * baseRate : nights * baseRate;
+    const nightlyRate = nights > 0 ? totalAmount / nights : baseRate;
+    const paymentCollectionType: "hotel_collected" | "ota_prepaid" | "pay_at_hotel" =
+      ota?.paymentCollectionType === "ota_prepaid"
+        ? "ota_prepaid"
+        : ota?.paymentCollectionType === "pay_at_hotel"
+          ? "pay_at_hotel"
+          : "hotel_collected";
+    const recordedPaid = paidByAllocationId.get(alloc.allocationId) ?? 0;
+    const advanceAmount =
+      paymentCollectionType === "ota_prepaid"
+        ? Math.min(totalAmount, totalAmount)
+        : alloc.status === "checked_out"
+          ? totalAmount
+          : recordedPaid;
+
     combined.push({
       id: alloc.allocationId,
       walkInId: null,
@@ -187,18 +262,19 @@ export async function listReservationsForHotels(
       categoryCode: alloc.categoryCode,
       bookingCode: alloc.bookingCode,
       guestName: alloc.guestName,
-      guestPhone: "",
-      guestEmail: "",
+      guestPhone: ota?.guestPhone ?? "",
+      guestEmail: ota?.guestEmail ?? "",
       source: alloc.source,
       channelName: alloc.channelName,
+      paymentCollectionType,
       checkInDate: alloc.checkInDate,
       checkOutDate: alloc.checkOutDate,
       status: alloc.status,
-      paymentMode: "upi",
-      advanceAmount: String(alloc.categoryBaseRate ?? "0"),
-      totalPayable: String(alloc.categoryBaseRate ?? "0"),
-      nightlyRate: String(alloc.categoryBaseRate ?? "0"),
-      roomTariff: String(alloc.categoryBaseRate ?? "0"),
+      paymentMode: paymentCollectionType === "ota_prepaid" ? "ota_prepaid" : "pay_at_hotel",
+      advanceAmount: advanceAmount.toFixed(2),
+      totalPayable: totalAmount.toFixed(2),
+      nightlyRate: nightlyRate.toFixed(2),
+      roomTariff: totalAmount.toFixed(2),
       gstAmount: "0",
       adults: 1,
       children: 0,
@@ -335,6 +411,54 @@ export async function findReservationById(
 
   if (!alloc) return null;
 
+  const [[ota], allocPayments] = await Promise.all([
+    executor
+      .select({
+        guestPhone: otaReservations.guestPhone,
+        guestEmail: otaReservations.guestEmail,
+        grossAmount: otaReservations.grossAmount,
+        paymentCollectionType: otaReservations.paymentCollectionType,
+      })
+      .from(otaReservations)
+      .where(
+        and(
+          eq(otaReservations.hotelId, alloc.hotelId),
+          or(
+            eq(otaReservations.allocationId, alloc.allocationId),
+            eq(otaReservations.externalBookingId, alloc.bookingCode),
+          ),
+        ),
+      )
+      .limit(1),
+    executor
+      .select({ amount: paymentTransactions.amount })
+      .from(paymentTransactions)
+      .where(
+        and(
+          eq(paymentTransactions.allocationId, alloc.allocationId),
+          inArray(paymentTransactions.status, ["succeeded", "captured"]),
+        ),
+      ),
+  ]);
+
+  const nights = calcReservationNights(alloc.checkInDate, alloc.checkOutDate);
+  const baseRate = Number(alloc.categoryBaseRate) || 0;
+  const totalAmount = ota ? Number(ota.grossAmount) || nights * baseRate : nights * baseRate;
+  const nightlyRate = nights > 0 ? totalAmount / nights : baseRate;
+  const paymentCollectionType: "hotel_collected" | "ota_prepaid" | "pay_at_hotel" =
+    ota?.paymentCollectionType === "ota_prepaid"
+      ? "ota_prepaid"
+      : ota?.paymentCollectionType === "pay_at_hotel"
+        ? "pay_at_hotel"
+        : "hotel_collected";
+  const recordedPaid = allocPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const advanceAmount =
+    paymentCollectionType === "ota_prepaid"
+      ? totalAmount
+      : alloc.status === "checked_out"
+        ? totalAmount
+        : recordedPaid;
+
   return {
     id: alloc.allocationId,
     walkInId: null,
@@ -350,18 +474,19 @@ export async function findReservationById(
     categoryCode: alloc.categoryCode,
     bookingCode: alloc.bookingCode,
     guestName: alloc.guestName,
-    guestPhone: "",
-    guestEmail: "",
+    guestPhone: ota?.guestPhone ?? "",
+    guestEmail: ota?.guestEmail ?? "",
     source: alloc.source,
     channelName: alloc.channelName,
+    paymentCollectionType,
     checkInDate: alloc.checkInDate,
     checkOutDate: alloc.checkOutDate,
     status: alloc.status,
-    paymentMode: "upi",
-    advanceAmount: String(alloc.categoryBaseRate ?? "0"),
-    totalPayable: String(alloc.categoryBaseRate ?? "0"),
-    nightlyRate: String(alloc.categoryBaseRate ?? "0"),
-    roomTariff: String(alloc.categoryBaseRate ?? "0"),
+    paymentMode: paymentCollectionType === "ota_prepaid" ? "ota_prepaid" : "pay_at_hotel",
+    advanceAmount: advanceAmount.toFixed(2),
+    totalPayable: totalAmount.toFixed(2),
+    nightlyRate: nightlyRate.toFixed(2),
+    roomTariff: totalAmount.toFixed(2),
     gstAmount: "0",
     adults: 1,
     children: 0,
