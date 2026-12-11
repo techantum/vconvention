@@ -423,7 +423,7 @@ export function MiscChargesClient({
               <option value="all">All Hotels</option>
               {availableHotels.map((hotel) => (
                 <option key={hotel.id} value={hotel.id}>
-                  {hotel.name} ({hotel.code})
+                  {hotel.name}
                 </option>
               ))}
             </Select>
@@ -483,7 +483,7 @@ export function MiscChargesClient({
                 <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                   Billing Status
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
                   Action
                 </th>
               </tr>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export type SmartSelectOption = {
   value: string;
@@ -437,7 +438,8 @@ export function AllReservationsContent() {
         const data = await apiJson<ReservationsWorkspaceResponse>(
           `/api/reservations${qs ? `?${qs}` : ""}`,
         );
-        setHotels(data.hotels ?? []);
+        const fetchedHotels = data.hotels ?? [];
+        setHotels(fetchedHotels);
         const nextSources = data.sources ?? [];
         setSources(nextSources);
         setSourceFilter((prev) =>
@@ -445,6 +447,12 @@ export function AllReservationsContent() {
         );
         setSummary(data.summary);
         setReservations(data.reservations ?? []);
+        if (hotelIdParam === "all" && fetchedHotels.length > 0) {
+          const defaultId = pickDefaultVConventionHotelId(fetchedHotels);
+          if (defaultId) {
+            setSelectedHotelId(defaultId);
+          }
+        }
       } catch (err: unknown) {
         if (err instanceof ApiRequestError && err.status === 401) {
           router.replace("/login");
@@ -480,10 +488,10 @@ export function AllReservationsContent() {
   }, [loadReservations, showToast]);
 
   const hotelOptions = useMemo<SmartSelectOption[]>(() => {
-    return [
-      { value: "all", label: "All Hotels" },
-      ...hotels.map((h) => ({ value: h.id, label: h.name })),
-    ];
+    if (hotels.length === 0) {
+      return [{ value: "all", label: "VConvention" }];
+    }
+    return hotels.map((h) => ({ value: h.id, label: displayHotelName(h.name) }));
   }, [hotels]);
 
   const sourceOptions = useMemo<SmartSelectOption[]>(() => {

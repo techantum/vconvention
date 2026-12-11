@@ -12,6 +12,7 @@ import {
   HOUSEKEEPING_STATUSES,
   ROOM_STATUSES,
   buildFloorOptions,
+  loadHotelGroundFloor,
   canChangeRoomCategory,
   defaultHousekeepingStatus,
   getAllowedTargetStatuses,
@@ -177,7 +178,10 @@ export function AddEditRoomClient({
                   (prev.hotelName && h.name === prev.hotelName),
               ) ??
               mapped[0];
-            const validFloors = buildFloorOptions(matched.totalFloors);
+            const validFloors = buildFloorOptions(
+              matched.totalFloors,
+              loadHotelGroundFloor(matched.id, matched.code),
+            );
             const nextFloor = validFloors.includes(prev.floor)
               ? prev.floor
               : validFloors[0];
@@ -353,12 +357,19 @@ export function AddEditRoomClient({
   );
 
   const floorOptions = useMemo(
-    () => buildFloorOptions(selectedHotel?.totalFloors),
-    [selectedHotel?.totalFloors],
+    () =>
+      buildFloorOptions(
+        selectedHotel?.totalFloors,
+        loadHotelGroundFloor(selectedHotel?.id, selectedHotel?.code),
+      ),
+    [selectedHotel?.totalFloors, selectedHotel?.id, selectedHotel?.code],
   );
 
   function handleSelectHotel(matched: FallbackHotelOption | undefined, fallback?: { code?: string; name?: string }) {
-    const nextFloors = buildFloorOptions(matched?.totalFloors);
+    const nextFloors = buildFloorOptions(
+      matched?.totalFloors,
+      loadHotelGroundFloor(matched?.id, matched?.code),
+    );
     setForm((f) => ({
       ...f,
       hotelId: matched?.id ?? f.hotelId,
@@ -817,30 +828,20 @@ export function AddEditRoomClient({
                   <label htmlFor="rm-hotel-code" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
                     Hotel Code <span className="text-error">*</span>
                   </label>
-                  <Select
+                  <input
                     id="rm-hotel-code"
+                    type="text"
+                    readOnly
+                    disabled
                     aria-label="Hotel Code"
-                    disabled={hotelsLoading || mode === "edit"}
                     value={form.hotelCode ?? hotels[0]?.code ?? ""}
-                    onChange={(e) => {
-                      if (mode === "edit") return;
-                      const matched = hotels.find((h) => h.code === e.target.value);
-                      handleSelectHotel(matched, { code: e.target.value });
-                    }}
-                    wrapperClassName="relative flex w-full items-center"
-                    className="w-full disabled:bg-surface-muted disabled:text-on-surface-muted"
-                  >
-                    {hotels.map((hotel) => (
-                      <option key={hotel.id ?? hotel.code} value={hotel.code}>
-                        {hotel.code}
-                      </option>
-                    ))}
-                  </Select>
-                  {mode === "edit" ? (
-                    <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                      Hotel code is locked after creation.
-                    </span>
-                  ) : null}
+                    className="h-10 px-gutter-md rounded-control bg-surface-muted text-on-surface-muted border border-border font-body text-body-md cursor-not-allowed focus:outline-none"
+                  />
+                  <span className="font-supporting text-supporting-sm text-on-surface-muted">
+                    {mode === "edit"
+                      ? "Hotel code is locked after creation."
+                      : "Auto-filled from the selected hotel name."}
+                  </span>
                 </div>
 
                 <div className="flex flex-col gap-1.5">

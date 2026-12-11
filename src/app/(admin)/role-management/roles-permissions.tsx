@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import type { ApiResponse } from "@/types/api";
 import type { ManagedRole } from "./role-management-types";
 
@@ -79,7 +80,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
         </div>
         <PermissionGate permission="roles.create">
           <Link
-            href="/dashboard/add-edit-role-and-permissions?mode=create"
+            href="/role-management/create"
             className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
           >
             <svg
@@ -140,7 +141,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                 <PermissionGate permission="roles.update">
                   <th
                     scope="col"
-                    className="px-4 py-3 text-right text-[13px] leading-[18px] font-medium text-on-surface-muted"
+                    className="px-4 py-3 text-center text-[13px] leading-[18px] font-medium text-on-surface-muted"
                   >
                     Action
                   </th>
@@ -210,7 +211,8 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         {role.key === "super_admin" ? (
                           <Link
-                            href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
+                            href="/role-management/edit"
+                            onClick={() => setRouteState("role-management", { roleId: role.id })}
                             title={`View ${role.name}`}
                             aria-label={`View ${role.name}`}
                             className={`${buttonClassName} text-on-surface`}
@@ -219,7 +221,8 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                           </Link>
                         ) : (
                           <Link
-                            href={`/dashboard/add-edit-role-and-permissions?roleId=${encodeURIComponent(role.id)}`}
+                            href="/role-management/edit"
+                            onClick={() => setRouteState("role-management", { roleId: role.id })}
                             title={`Edit ${role.name}`}
                             aria-label={`Edit ${role.name}`}
                             className={`${buttonClassName} text-on-surface`}

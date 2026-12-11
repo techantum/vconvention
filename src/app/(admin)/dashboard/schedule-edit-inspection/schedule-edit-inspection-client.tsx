@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { getRouteState } from "@/lib/navigation/clean-route-state";
 import type {
   InspectionChecklistItem,
   InspectionHotelOption,
@@ -165,8 +166,9 @@ export function ScheduleEditInspectionClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const inspectionId = searchParams.get("id");
-  const queryHotelId = searchParams.get("hotelId");
+  const saved = getRouteState<{ id?: string; hotelId?: string }>("room-inspections");
+  const inspectionId = searchParams.get("id") ?? saved.id ?? null;
+  const queryHotelId = searchParams.get("hotelId") ?? saved.hotelId ?? null;
   const isEditing = Boolean(inspectionId);
 
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);

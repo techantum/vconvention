@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
-import { buildFloorOptions } from "../room-inventory/room-inventory-data";
+import { buildFloorOptions, loadHotelGroundFloor } from "../room-inventory/room-inventory-data";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type AddEditServiceAssignmentClientProps = {
@@ -167,11 +167,14 @@ export function AddEditServiceAssignmentClient({
   );
 
   const floorOptions = useMemo(() => {
-    const base = buildFloorOptions(selectedOrg?.totalFloors);
+    const base = buildFloorOptions(
+      selectedOrg?.totalFloors,
+      loadHotelGroundFloor(selectedOrg?.id),
+    );
     const existing = parseFloorList(form.floor);
     const extras = existing.filter((fl) => !base.includes(fl));
     return [...extras, ...base];
-  }, [selectedOrg?.totalFloors, form.floor]);
+  }, [selectedOrg?.totalFloors, selectedOrg?.id, form.floor]);
 
   const selectedFloors = useMemo(() => {
     if (form.floor.trim().toLowerCase() === "all floors") {
@@ -623,7 +626,10 @@ export function AddEditServiceAssignmentClient({
                     onChange={(event) => {
                       const nextHotelId = event.target.value;
                       const nextOrg = organizations.find((o) => o.id === nextHotelId);
-                      const validFloors = buildFloorOptions(nextOrg?.totalFloors);
+                      const validFloors = buildFloorOptions(
+                        nextOrg?.totalFloors,
+                        loadHotelGroundFloor(nextOrg?.id),
+                      );
                       setForm((current) => {
                         if (current.floor.trim().toLowerCase() === "all floors") {
                           return { ...current, hotelId: nextHotelId, floor: "All Floors" };

@@ -135,7 +135,7 @@ export function PropertiesClient({ initialHotels }: { initialHotels: HotelRecord
                 </th>
                 <th
                   scope="col"
-                  className="px-4 py-3 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                  className="px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
                 >
                   Action
                 </th>

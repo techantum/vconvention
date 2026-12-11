@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Select } from "@/components/ui/select";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import type { OtaExternalListing } from "@/lib/ota/types";
 import type { ChannelConnectionDTO } from "@/server/services/ota-channel-service";
 
@@ -119,38 +120,24 @@ export function RoomRateMappingClient({
   }
 
   function openAddModal(prefill?: OtaExternalListing, prefillCategoryId?: string) {
-    setEditingRow(null);
-    setConfirmDelete(false);
-    const matchedCat = prefillCategoryId
-      ? categories.find((c) => c.id === prefillCategoryId)
-      : prefill
-        ? categories.find((c) =>
-            prefill.externalRoomTypeName.toLowerCase().includes(c.name.toLowerCase()),
-          )
-        : undefined;
-    const nextCatId = matchedCat?.id ?? categories[0]?.id ?? "";
-    const defaultPlan = ratePlans.find((rp) => rp.roomCategoryId === nextCatId);
-    setFormCategoryId(nextCatId);
-    setFormRatePlanId(defaultPlan?.id ?? "");
-    setFormExtRoomId(prefill?.externalRoomTypeId ?? "");
-    setFormExtRoomName(prefill?.externalRoomTypeName ?? matchedCat?.name ?? "");
-    setFormExtRateId(prefill?.externalRatePlanId ?? "");
-    setFormExtRateName(prefill?.externalRatePlanName ?? defaultPlan?.name ?? "BAR • Room Only");
-    setFormMarkup("0");
-    setModalOpen(true);
+    setRouteState("room-rate-mapping", {
+      hotelId,
+      channelConnectionId: activeConnectionId || undefined,
+      categoryId: prefillCategoryId,
+      extRoomId: prefill?.externalRoomTypeId,
+      extRoomName: prefill?.externalRoomTypeName,
+      extRateId: prefill?.externalRatePlanId,
+      extRateName: prefill?.externalRatePlanName,
+    });
+    router.push("/dashboard/room-rate-mapping/create");
   }
 
   function openEditModal(row: MappingRow) {
-    setEditingRow(row);
-    setConfirmDelete(false);
-    setFormCategoryId(row.roomCategoryId);
-    setFormRatePlanId(row.ratePlanId ?? "");
-    setFormExtRoomId(row.externalRoomTypeId);
-    setFormExtRoomName(row.externalRoomTypeName);
-    setFormExtRateId(row.externalRatePlanId);
-    setFormExtRateName(row.externalRatePlanName);
-    setFormMarkup(String(row.markupPercent));
-    setModalOpen(true);
+    setRouteState("room-rate-mapping", {
+      id: row.id,
+      hotelId: row.hotelId,
+    });
+    router.push("/dashboard/room-rate-mapping/edit");
   }
 
   async function handleAutoMapAndSync() {
@@ -551,9 +538,11 @@ export function RoomRateMappingClient({
               <Select
                 aria-label="Select Hotel"
                 value={hotelId}
-                onChange={(e) =>
-                  router.push(`/dashboard/room-rate-mapping?hotelId=${e.target.value}`)
-                }
+                onChange={(e) => {
+                  setRouteState("room-rate-mapping-list", { hotelId: e.target.value });
+                  router.push("/dashboard/room-rate-mapping");
+                  router.refresh();
+                }}
                 className="w-44 max-w-[180px] truncate"
               >
                 {hotels.map((h) => (
@@ -772,7 +761,7 @@ export function RoomRateMappingClient({
                 <th className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap">
                   Status
                 </th>
-                <th className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right">
+                <th className="py-gutter-md px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center">
                   Action
                 </th>
               </tr>
@@ -883,196 +872,6 @@ export function RoomRateMappingClient({
         </div>
       </section>
 
-      {modalOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
-        >
-          <div className="w-full max-w-xl bg-surface-card border border-border rounded-card p-gutter-xl shadow-lg flex flex-col gap-gutter-lg">
-            <div className="flex items-center justify-between border-b border-border pb-gutter-md">
-              <h2 className="font-section text-section-heading text-on-surface">
-                {editingRow ? `Edit Mapping — ${editingRow.roomCategoryName}` : "Add Room & Rate Mapping"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-on-surface-muted hover:text-on-surface text-sm px-2 py-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveMapping} className="flex flex-col gap-gutter-md">
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label text-label-md text-on-surface">
-                  V Convention Room Category
-                </label>
-                <Select
-                  value={formCategoryId}
-                  disabled={Boolean(editingRow)}
-                  onChange={(e) => {
-                    const nextCatId = e.target.value;
-                    setFormCategoryId(nextCatId);
-                    const defaultPlan = ratePlans.find((rp) => rp.roomCategoryId === nextCatId);
-                    setFormRatePlanId(defaultPlan?.id ?? "");
-                  }}
-                  wrapperClassName="relative w-full"
-                  className="w-full"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name} ({cat.code}) — ₹{cat.baseRate.toLocaleString("en-IN")}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label text-label-md text-on-surface">
-                  V Convention Rate Plan (Optional)
-                </label>
-                <Select
-                  value={formRatePlanId}
-                  onChange={(e) => setFormRatePlanId(e.target.value)}
-                  wrapperClassName="relative w-full"
-                  className="w-full"
-                >
-                  <option value="">Category Base Rate (Auto)</option>
-                  {formCategoryRatePlans.map((rp) => (
-                    <option key={rp.id} value={rp.id}>
-                      {rp.name} — ₹{rp.weekdayRate.toLocaleString("en-IN")} wkday / ₹
-                      {rp.weekendRate.toLocaleString("en-IN")} wkend
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                <div className="flex flex-col gap-1.5">
-                  <label className="font-label text-label-md text-on-surface">
-                    Channex Room Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formExtRoomName}
-                    onChange={(e) => setFormExtRoomName(e.target.value)}
-                    placeholder="Deluxe Room"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="font-label text-label-md text-on-surface">
-                    Rate Plan Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formExtRateName}
-                    onChange={(e) => setFormExtRateName(e.target.value)}
-                    placeholder="BAR • Room Only"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="font-label text-label-md text-on-surface">
-                    Channex Room Type ID
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formExtRoomId}
-                    onChange={(e) => setFormExtRoomId(e.target.value)}
-                    placeholder="Channex Room Type UUID"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="font-label text-label-md text-on-surface">
-                    Channex Rate Plan ID
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formExtRateId}
-                    onChange={(e) => setFormExtRateId(e.target.value)}
-                    placeholder="Channex Rate Plan UUID"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label text-label-md text-on-surface">
-                  Channel Markup (%) <span className="text-xs font-normal text-on-surface-muted">(-50% to +200%)</span>
-                </label>
-                <input
-                  type="number"
-                  min={-50}
-                  max={200}
-                  step="0.5"
-                  value={formMarkup}
-                  onChange={(e) => setFormMarkup(e.target.value)}
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums"
-                />
-              </div>
-
-              <footer className="pt-gutter-md border-t border-border flex items-center justify-between gap-gutter-md">
-                {editingRow ? (
-                  confirmDelete ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleDeleteMapping(editingRow)}
-                        className="h-10 cursor-pointer px-gutter-md rounded-control bg-error text-on-error font-label text-label-md disabled:opacity-50"
-                      >
-                        {saving ? "Removing..." : "Confirm Remove"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => setConfirmDelete(false)}
-                        className="h-10 cursor-pointer px-gutter-sm text-xs text-on-surface-muted hover:text-on-surface"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => setConfirmDelete(true)}
-                      className="h-10 cursor-pointer px-gutter-lg rounded-control border border-error/30 bg-error-container text-on-error-container font-label text-label-md disabled:opacity-50"
-                    >
-                      Remove Mapping
-                    </button>
-                  )
-                ) : (
-                  <span />
-                )}
-                <div className="flex items-center gap-gutter-md">
-                  <button
-                    type="button"
-                    onClick={() => setModalOpen(false)}
-                    className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
-                  >
-                    {saving ? "Saving..." : "Save Mapping"}
-                  </button>
-                </div>
-              </footer>
-            </form>
-          </div>
-        </div>
-      ) : null}
     </main>
   );
 }

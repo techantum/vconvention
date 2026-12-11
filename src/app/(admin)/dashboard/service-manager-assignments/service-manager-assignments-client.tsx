@@ -677,7 +677,7 @@ export function ServiceManagerAssignmentsClient({
                     </th>
                     <th
                       scope="col"
-                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-right"
+                      className="py-3.5 px-gutter-lg font-label text-label-md text-on-surface-muted whitespace-nowrap text-center"
                     >
                       Action
                     </th>

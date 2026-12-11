@@ -304,7 +304,7 @@ export function ChecklistBoardClient({
               <option value="all">All Hotels</option>
               {hotels.map((hotel) => (
                 <option key={hotel.id} value={hotel.id}>
-                  {hotel.name} ({hotel.code})
+                  {hotel.name}
                 </option>
               ))}
             </AlignedFilterSelect>

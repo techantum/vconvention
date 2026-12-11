@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import type {
   InspectionHotelOption,
   RoomInspectionRecord,
@@ -276,7 +277,7 @@ export function RoomReadinessClient({
             <option value="all">All Hotels</option>
             {hotels.map((hotel) => (
               <option key={hotel.id} value={hotel.id}>
-                {hotel.name} ({hotel.code})
+                {hotel.name}
               </option>
             ))}
           </AlignedSelect>
@@ -334,7 +335,8 @@ export function RoomReadinessClient({
                           fallback={<span>Room {row.roomNumber}</span>}
                         >
                           <Link
-                            href={`/dashboard/schedule-edit-inspection?id=${encodeURIComponent(row.id)}`}
+                            href="/dashboard/room-inspections/edit"
+                            onClick={() => setRouteState("room-inspections", { id: row.id })}
                             className="hover:text-primary"
                           >
                             Room {row.roomNumber}

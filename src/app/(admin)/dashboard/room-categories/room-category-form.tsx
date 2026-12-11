@@ -150,7 +150,7 @@ function AddEditRoomCategoryInner({
   const [hotels, setHotels] = useState<HotelOptionDto[]>([
     {
       id: "1773e26e-cb98-4b0f-a0b3-6de992590b3a",
-      name: "VCONVENTION Sample Hotel",
+      name: "VConvention",
       code: "VCH-DEMO",
       status: "active",
     },
@@ -221,7 +221,7 @@ function AddEditRoomCategoryInner({
     setHotels((prev) =>
       prev.some((h) => h.id === cat.hotelId)
         ? prev
-        : [...prev, { id: cat.hotelId, name: cat.hotelName || "VCONVENTION Sample Hotel", code: "", status: "active" }],
+        : [...prev, { id: cat.hotelId, name: cat.hotelName || "VConvention", code: "", status: "active" }],
     );
     setForm({
       hotelId: cat.hotelId,

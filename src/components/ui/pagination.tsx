@@ -46,6 +46,10 @@ export function Pagination({
   pageSizeOptions = [5, 10, 20, 50],
   itemLabel = "items",
 }: PaginationProps) {
+  if (totalItems <= 10) {
+    return null;
+  }
+
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const startItem = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;

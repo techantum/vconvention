@@ -7,6 +7,7 @@ import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import {
   ALLOCATION_SOURCES,
   ROOM_BLOCK_REASONS,
@@ -322,28 +323,6 @@ export function RoomAvailabilityClient({
   const [toast, setToast] = useState<{ message: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Quick Allocate modal
-  const [allocateRoom, setAllocateRoom] = useState<AvailabilityRoomTile | null>(null);
-  const [allocCode, setAllocCode] = useState("");
-  const [allocGuestName, setAllocGuestName] = useState("");
-  const [allocSource, setAllocSource] = useState<AllocationSource>("walk_in");
-  const [allocChannel, setAllocChannel] = useState("");
-  const [allocStatus, setAllocStatus] = useState<"confirmed" | "checked_in">("confirmed");
-  const [allocCheckIn, setAllocCheckIn] = useState(defaultStartDate);
-  const [allocCheckOut, setAllocCheckOut] = useState(defaultEndDate);
-  const [allocNotes, setAllocNotes] = useState("");
-  const [allocSubmitting, setAllocSubmitting] = useState(false);
-  const [allocError, setAllocError] = useState<string | null>(null);
-
-  // Block Room modal
-  const [blockRoom, setBlockRoom] = useState<AvailabilityRoomTile | null>(null);
-  const [blockReason, setBlockReason] = useState<RoomBlockReason>("maintenance");
-  const [blockStart, setBlockStart] = useState(defaultStartDate);
-  const [blockEnd, setBlockEnd] = useState(defaultEndDate);
-  const [blockRemarks, setBlockRemarks] = useState("");
-  const [blockSubmitting, setBlockSubmitting] = useState(false);
-  const [blockError, setBlockError] = useState<string | null>(null);
-
   // Release Block confirmation modal
   const [releaseTarget, setReleaseTarget] = useState<{
     roomNumber: string;
@@ -360,12 +339,6 @@ export function RoomAvailabilityClient({
     description: string;
   } | null>(null);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
-
-  // Room Details drawer/modal (GET /api/rooms/[roomId])
-  const [detailsRoomId, setDetailsRoomId] = useState<string | null>(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
-  const [detailsError, setDetailsError] = useState<string | null>(null);
-  const [detailsData, setDetailsData] = useState<RoomDetailsResponse | null>(null);
 
   // OTA Sync state
   const [resyncing, setResyncing] = useState(false);
@@ -390,11 +363,8 @@ export function RoomAvailabilityClient({
         setNotifOpen(false);
         setProfileOpen(false);
         setMobileSidebarOpen(false);
-        setAllocateRoom(null);
-        setBlockRoom(null);
         setReleaseTarget(null);
         setStatusConfirmTarget(null);
-        setDetailsRoomId(null);
       }
     }
     document.addEventListener("click", handleOutsideClick);
@@ -491,149 +461,9 @@ export function RoomAvailabilityClient({
     void fetchAvailability({ floor: nextFloor });
   }
 
-  const openDetailsModal = useCallback(
-    async (roomId: string) => {
-      setDetailsRoomId(roomId);
-      setDetailsLoading(true);
-      setDetailsError(null);
-      setDetailsData(null);
-      try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}`, {
-          credentials: "same-origin",
-        });
-        if (res.status === 401) {
-          router.replace("/login");
-          return;
-        }
-        if (!res.ok) {
-          setDetailsError(await parseApiError(res, "Unable to load room details."));
-          return;
-        }
-        const body = (await res.json()) as { ok?: boolean; data?: RoomDetailsResponse };
-        if (body.ok && body.data) {
-          setDetailsData(body.data);
-        }
-      } catch {
-        setDetailsError("Network error while loading room details.");
-      } finally {
-        setDetailsLoading(false);
-      }
-    },
-    [router],
-  );
-
-  function openAllocateModal(room: AvailabilityRoomTile) {
-    setAllocateRoom(room);
-    setAllocCode(`VC-${Math.floor(10000 + Math.random() * 90000)}`);
-    setAllocGuestName("");
-    setAllocSource("walk_in");
-    setAllocChannel("");
-    setAllocStatus("confirmed");
-    setAllocCheckIn(startDate);
-    setAllocCheckOut(endDate);
-    setAllocNotes("");
-    setAllocError(null);
-  }
-
-  function openBlockModal(room: AvailabilityRoomTile) {
-    setBlockRoom(room);
-    setBlockReason("maintenance");
-    setBlockStart(startDate);
-    setBlockEnd(endDate);
-    setBlockRemarks("");
-    setBlockError(null);
-  }
-
-  async function handleAllocateSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!allocateRoom || allocSubmitting) return;
-
-    if (allocCheckOut <= allocCheckIn) {
-      setAllocError("Check-out date must be after check-in date.");
-      return;
-    }
-    if (allocGuestName.trim().length < 2) {
-      setAllocError("Guest name is required (at least 2 characters).");
-      return;
-    }
-    if (allocCode.trim().length < 3) {
-      setAllocError("Reservation code must be at least 3 characters.");
-      return;
-    }
-
-    setAllocSubmitting(true);
-    setAllocError(null);
-    try {
-      const res = await fetch("/api/room-allocations", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          hotelId: allocateRoom.hotelId,
-          roomId: allocateRoom.id,
-          reservationCode: allocCode.trim(),
-          guestName: allocGuestName.trim(),
-          source: allocSource,
-          channelName: allocSource === "ota" ? allocChannel.trim() || "OTA Channel" : null,
-          checkInDate: allocCheckIn,
-          checkOutDate: allocCheckOut,
-          status: allocStatus,
-          notes: allocNotes.trim() || null,
-        }),
-      });
-      if (!res.ok) {
-        setAllocError(await parseApiError(res, "Failed to allocate room."));
-        return;
-      }
-      setAllocateRoom(null);
-      showToast(`Room ${allocateRoom.roomNumber} allocated to ${allocGuestName.trim()}.`);
-      await fetchAvailability();
-    } catch {
-      setAllocError("Network error while creating room allocation.");
-    } finally {
-      setAllocSubmitting(false);
-    }
-  }
-
-  async function handleBlockSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!blockRoom || blockSubmitting) return;
-
-    if (blockEnd < blockStart) {
-      setBlockError("End date must be on or after start date.");
-      return;
-    }
-
-    setBlockSubmitting(true);
-    setBlockError(null);
-    try {
-      const res = await fetch("/api/room-blocks", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          hotelId: blockRoom.hotelId,
-          roomId: blockRoom.id,
-          reason: blockReason,
-          startDate: blockStart,
-          endDate: blockEnd,
-          remarks: blockRemarks.trim() || null,
-        }),
-      });
-      if (!res.ok) {
-        setBlockError(await parseApiError(res, "Failed to block room."));
-        return;
-      }
-      setBlockRoom(null);
-      showToast(
-        `Room ${blockRoom.roomNumber} blocked (${ROOM_BLOCK_REASON_LABELS[blockReason]}).`,
-      );
-      await fetchAvailability();
-    } catch {
-      setBlockError("Network error while blocking room.");
-    } finally {
-      setBlockSubmitting(false);
-    }
+  function openRoomDetailsPage(roomId: string) {
+    setRouteState("room-availability-details", { roomId, startDate, endDate });
+    router.push("/dashboard/room-availability/details");
   }
 
   async function handleConfirmReleaseBlock() {
@@ -656,14 +486,10 @@ export function RoomAvailabilityClient({
         return;
       }
       const roomNum = releaseTarget.roomNumber;
-      const openDetailsId = detailsRoomId;
       setReleaseTarget(null);
       setReleaseRemarks("");
       showToast(`Block released for Room ${roomNum}.`);
       await fetchAvailability();
-      if (openDetailsId) {
-        await openDetailsModal(openDetailsId);
-      }
     } catch {
       showToast("Network error while releasing room block.", true);
     } finally {
@@ -922,7 +748,7 @@ export function RoomAvailabilityClient({
                   <option value="">All Authorised Hotels ({data.hotels.length})</option>
                   {data.hotels.map((hotel) => (
                     <option key={hotel.id} value={hotel.id}>
-                      {hotel.name} ({hotel.code})
+                      {hotel.name}
                     </option>
                   ))}
                 </Select>
@@ -1209,7 +1035,7 @@ export function RoomAvailabilityClient({
                         <div className="flex items-baseline gap-gutter-sm">
                           <button
                             type="button"
-                            onClick={() => void openDetailsModal(room.id)}
+                            onClick={() => openRoomDetailsPage(room.id)}
                             className="font-section text-section-heading text-on-surface hover:text-primary tabular-nums text-left"
                           >
                             {room.roomNumber}
@@ -1295,7 +1121,7 @@ export function RoomAvailabilityClient({
                               type="button"
                               variant="secondary"
                               size="sm"
-                              onClick={() => void openDetailsModal(room.id)}
+                              onClick={() => openRoomDetailsPage(room.id)}
                               className="px-3"
                             >
                               View
@@ -1326,7 +1152,7 @@ export function RoomAvailabilityClient({
                               type="button"
                               variant="secondary"
                               size="sm"
-                              onClick={() => void openDetailsModal(room.id)}
+                              onClick={() => openRoomDetailsPage(room.id)}
                               className="px-3"
                             >
                               View Stay
@@ -1337,7 +1163,7 @@ export function RoomAvailabilityClient({
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={() => void openDetailsModal(room.id)}
+                            onClick={() => openRoomDetailsPage(room.id)}
                             className="px-3"
                           >
                             View Stay
@@ -1385,7 +1211,7 @@ export function RoomAvailabilityClient({
                               type="button"
                               variant="secondary"
                               size="sm"
-                              onClick={() => void openDetailsModal(room.id)}
+                              onClick={() => openRoomDetailsPage(room.id)}
                               className="px-3"
                             >
                               View
@@ -1412,7 +1238,7 @@ export function RoomAvailabilityClient({
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={() => void openDetailsModal(room.id)}
+                            onClick={() => openRoomDetailsPage(room.id)}
                             className="px-3"
                           >
                             View
@@ -1426,317 +1252,6 @@ export function RoomAvailabilityClient({
             </section>
           )}
         </main>
-
-      {/* Quick Allocate Modal */}
-      {allocateRoom ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="allocate-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          onClick={() => setAllocateRoom(null)}
-        >
-          <div
-            className="w-full max-w-lg bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2 id="allocate-modal-title" className="font-section text-section-heading text-on-surface">
-                  Quick Allocate — Room {allocateRoom.roomNumber}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  {allocateRoom.categoryName} • {allocateRoom.floor}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setAllocateRoom(null)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleAllocateSubmit} className="p-gutter-xl flex flex-col gap-gutter-md">
-              {allocError ? (
-                <div className="rounded-control bg-error-container px-gutter-md py-gutter-sm font-supporting text-supporting-sm text-on-error-container">
-                  {allocError}
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-code" className="font-label text-label-md text-on-surface">
-                    Reservation Code <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="alloc-code"
-                    type="text"
-                    required
-                    value={allocCode}
-                    onChange={(e) => setAllocCode(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-guest" className="font-label text-label-md text-on-surface">
-                    Guest Name <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="alloc-guest"
-                    type="text"
-                    required
-                    value={allocGuestName}
-                    onChange={(e) => setAllocGuestName(e.target.value)}
-                    placeholder="Full name"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-checkin" className="font-label text-label-md text-on-surface">
-                    Check-In <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="alloc-checkin"
-                    type="date"
-                    required
-                    value={allocCheckIn}
-                    onChange={(e) => setAllocCheckIn(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-checkout" className="font-label text-label-md text-on-surface">
-                    Check-Out <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="alloc-checkout"
-                    type="date"
-                    required
-                    value={allocCheckOut}
-                    onChange={(e) => setAllocCheckOut(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-source" className="font-label text-label-md text-on-surface">
-                    Booking Source
-                  </label>
-                  <Select
-                    id="alloc-source"
-                    value={allocSource}
-                    onChange={(e) => setAllocSource(e.target.value as AllocationSource)}
-                    wrapperClassName="relative w-full"
-                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                    iconClassName="w-4 h-4 right-3"
-                  >
-                    {ALLOCATION_SOURCES.map((src) => (
-                      <option key={src} value={src}>
-                        {SOURCE_LABELS[src]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-status" className="font-label text-label-md text-on-surface">
-                    Allocation State
-                  </label>
-                  <Select
-                    id="alloc-status"
-                    value={allocStatus}
-                    onChange={(e) => setAllocStatus(e.target.value as "confirmed" | "checked_in")}
-                    wrapperClassName="relative w-full"
-                    className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                    iconClassName="w-4 h-4 right-3"
-                  >
-                    <option value="confirmed">Reserved (Confirmed)</option>
-                    <option value="checked_in">Occupied (Checked In)</option>
-                  </Select>
-                </div>
-              </div>
-
-              {allocSource === "ota" ? (
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="alloc-channel" className="font-label text-label-md text-on-surface">
-                    OTA Channel Name
-                  </label>
-                  <input
-                    id="alloc-channel"
-                    type="text"
-                    value={allocChannel}
-                    onChange={(e) => setAllocChannel(e.target.value)}
-                    placeholder="e.g. Booking.com, MakeMyTrip"
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="alloc-notes" className="font-label text-label-md text-on-surface">
-                  Notes (Optional)
-                </label>
-                <input
-                  id="alloc-notes"
-                  type="text"
-                  value={allocNotes}
-                  onChange={(e) => setAllocNotes(e.target.value)}
-                  placeholder="Special requests or arrival time..."
-                  className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                />
-              </div>
-
-              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setAllocateRoom(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={allocSubmitting}
-                >
-                  {allocSubmitting ? "Allocating..." : "Confirm Allocation"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Block Room Modal */}
-      {blockRoom ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="block-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-gutter-lg"
-          onClick={() => setBlockRoom(null)}
-        >
-          <div
-            className="w-full max-w-md bg-surface-card border border-border rounded-card shadow-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2 id="block-modal-title" className="font-section text-section-heading text-on-surface">
-                  Block Room {blockRoom.roomNumber}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                  Prevent bookings for maintenance or operational hold.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setBlockRoom(null)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleBlockSubmit} className="p-gutter-xl flex flex-col gap-gutter-md">
-              {blockError ? (
-                <div className="rounded-control bg-error-container px-gutter-md py-gutter-sm font-supporting text-supporting-sm text-on-error-container">
-                  {blockError}
-                </div>
-              ) : null}
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="blk-reason" className="font-label text-label-md text-on-surface">
-                  Blocking Reason <span className="text-error">*</span>
-                </label>
-                <Select
-                  id="blk-reason"
-                  value={blockReason}
-                  onChange={(e) => setBlockReason(e.target.value as RoomBlockReason)}
-                  wrapperClassName="relative w-full"
-                  className="h-10 w-full pl-gutter-md pr-9 rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  iconClassName="w-4 h-4 right-3"
-                >
-                  {ROOM_BLOCK_REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {ROOM_BLOCK_REASON_LABELS[r]}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-gutter-md">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="blk-start" className="font-label text-label-md text-on-surface">
-                    Start Date <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="blk-start"
-                    type="date"
-                    required
-                    value={blockStart}
-                    onChange={(e) => setBlockStart(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="blk-end" className="font-label text-label-md text-on-surface">
-                    End Date <span className="text-error">*</span>
-                  </label>
-                  <input
-                    id="blk-end"
-                    type="date"
-                    required
-                    value={blockEnd}
-                    onChange={(e) => setBlockEnd(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label htmlFor="blk-remarks" className="font-label text-label-md text-on-surface">
-                  Remarks (Optional)
-                </label>
-                <textarea
-                  id="blk-remarks"
-                  rows={2}
-                  value={blockRemarks}
-                  onChange={(e) => setBlockRemarks(e.target.value)}
-                  placeholder="Maintenance ticket or hold remarks..."
-                  className="p-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
-                />
-              </div>
-
-              <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setBlockRoom(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={blockSubmitting}
-                >
-                  {blockSubmitting ? "Blocking..." : "Confirm Block"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
 
       {/* Release Block Confirmation Modal */}
       {releaseTarget ? (
@@ -1838,237 +1353,6 @@ export function RoomAvailabilityClient({
               >
                 {statusSubmitting ? "Updating..." : "Confirm"}
               </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Room Details Drawer / Modal */}
-      {detailsRoomId ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="details-drawer-title"
-          className="fixed inset-0 z-50 flex justify-end bg-on-surface/40"
-          onClick={() => setDetailsRoomId(null)}
-        >
-          <div
-            className="w-full max-w-xl h-full bg-surface-card border-l border-border shadow-xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between shrink-0">
-              <div>
-                <h2 id="details-drawer-title" className="font-section text-section-heading text-on-surface">
-                  {detailsData ? `Room ${detailsData.room.roomNumber}` : "Room Details"}
-                </h2>
-                {detailsData ? (
-                  <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-                    {detailsData.room.hotelName} • {detailsData.room.categoryName} •{" "}
-                    {detailsData.room.floor}
-                  </p>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                aria-label="Close details"
-                onClick={() => setDetailsRoomId(null)}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-control text-on-surface-muted hover:bg-surface-muted"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-gutter-xl flex flex-col gap-gutter-xl">
-              {detailsLoading ? (
-                <p className="font-body text-body-md text-on-surface-muted">
-                  Loading room details...
-                </p>
-              ) : detailsError ? (
-                <div className="rounded-control bg-error-container px-gutter-md py-gutter-sm font-body text-body-md text-on-error-container">
-                  {detailsError}
-                </div>
-              ) : detailsData ? (
-                <>
-                  {/* Allocations */}
-                  <section className="flex flex-col gap-gutter-sm">
-                    <h3 className="font-label text-label-md text-on-surface">
-                      Room Allocations ({detailsData.allocations.length})
-                    </h3>
-                    {detailsData.allocations.length === 0 ? (
-                      <p className="font-supporting text-supporting-sm text-on-surface-muted p-gutter-md rounded-control bg-surface border border-border">
-                        No allocations recorded for this room.
-                      </p>
-                    ) : (
-                      <div className="flex flex-col gap-gutter-sm">
-                        {detailsData.allocations.map((alloc) => (
-                          <div
-                            key={alloc.id}
-                            className="p-gutter-md rounded-control bg-surface border border-border flex flex-col gap-1"
-                          >
-                            <div className="flex items-center justify-between gap-gutter-sm">
-                              <span className="font-label text-label-md text-on-surface">
-                                {alloc.guestName} ({alloc.reservationCode})
-                              </span>
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-full font-supporting text-supporting-sm ${getSourceBadgeClass(
-                                  alloc.source,
-                                )}`}
-                              >
-                                {alloc.source === "ota" && alloc.channelName
-                                  ? alloc.channelName
-                                  : SOURCE_LABELS[alloc.source]}
-                              </span>
-                            </div>
-                            <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
-                              {formatDisplayDate(alloc.checkInDate)} →{" "}
-                              {formatDisplayDate(alloc.checkOutDate)} • Status: {alloc.status}
-                            </span>
-                            {alloc.notes ? (
-                              <span className="font-supporting text-supporting-sm text-on-surface">
-                                {alloc.notes}
-                              </span>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Blocks */}
-                  <section className="flex flex-col gap-gutter-sm">
-                    <h3 className="font-label text-label-md text-on-surface">
-                      Maintenance &amp; Room Blocks ({detailsData.blocks.length})
-                    </h3>
-                    {detailsData.blocks.length === 0 ? (
-                      <p className="font-supporting text-supporting-sm text-on-surface-muted p-gutter-md rounded-control bg-surface border border-border">
-                        No active or historical blocks for this room.
-                      </p>
-                    ) : (
-                      <div className="flex flex-col gap-gutter-sm">
-                        {detailsData.blocks.map((blk) => (
-                          <div
-                            key={blk.id}
-                            className="p-gutter-md rounded-control bg-surface border border-border flex flex-wrap items-start justify-between gap-gutter-sm"
-                          >
-                            <div className="flex flex-col gap-0.5">
-                              <div className="flex items-center gap-gutter-sm">
-                                <span className="font-label text-label-md text-on-surface">
-                                  {ROOM_BLOCK_REASON_LABELS[blk.reason]}
-                                </span>
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-full font-supporting text-supporting-sm ${
-                                    blk.status === "active"
-                                      ? "bg-error-container text-on-error-container"
-                                      : "bg-surface-muted text-on-surface-muted"
-                                  }`}
-                                >
-                                  {blk.status}
-                                </span>
-                              </div>
-                              <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
-                                {formatDisplayDate(blk.startDate)} → {formatDisplayDate(blk.endDate)}
-                              </span>
-                              {blk.remarks ? (
-                                <span className="font-supporting text-supporting-sm text-on-surface">
-                                  {blk.remarks}
-                                </span>
-                              ) : null}
-                            </div>
-
-                            {blk.status === "active" && canManageBlocks ? (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => {
-                                  setReleaseTarget({
-                                    roomNumber: detailsData.room.roomNumber,
-                                    block: {
-                                      id: blk.id,
-                                      hotelId: detailsData.room.hotelId,
-                                      roomId: detailsData.room.id,
-                                      reason: blk.reason,
-                                      startDate: blk.startDate,
-                                      endDate: blk.endDate,
-                                      remarks: blk.remarks,
-                                      status: blk.status,
-                                    },
-                                  });
-                                  setReleaseRemarks("");
-                                }}
-                                className="text-on-success-container"
-                              >
-                                Release
-                              </Button>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Status History */}
-                  <section className="flex flex-col gap-gutter-sm">
-                    <h3 className="font-label text-label-md text-on-surface">
-                      Status Modification History
-                    </h3>
-                    {detailsData.statusHistory.length === 0 ? (
-                      <p className="font-supporting text-supporting-sm text-on-surface-muted p-gutter-md rounded-control bg-surface border border-border">
-                        No status changes recorded yet.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-border border border-border rounded-control overflow-hidden">
-                        {detailsData.statusHistory.map((h) => (
-                          <div
-                            key={h.id}
-                            className="p-gutter-md bg-surface-card flex items-start justify-between gap-gutter-sm"
-                          >
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-label text-label-md text-on-surface">
-                                {h.previousStatus ? `${ROOM_STATUS_LABELS[h.previousStatus]} → ` : ""}
-                                {ROOM_STATUS_LABELS[h.newStatus]}
-                              </span>
-                              {h.reason ? (
-                                <span className="font-supporting text-supporting-sm text-on-surface-muted">
-                                  {h.reason}
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="text-right shrink-0">
-                              <span className="font-supporting text-supporting-sm text-on-surface block">
-                                {h.changedByName || h.changedByEmail || h.source}
-                              </span>
-                              <span className="font-supporting text-supporting-sm text-on-surface-muted tabular-nums">
-                                {formatDateTime(h.createdAt)}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {canManageBlocks && detailsData.room.status === "available" ? (
-                    <div className="pt-gutter-md border-t border-border flex items-center justify-end">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          const targetTile = (data?.rooms ?? []).find(
-                            (r) => r.id === detailsData.room.id,
-                          );
-                          setDetailsRoomId(null);
-                          if (targetTile) openBlockModal(targetTile);
-                        }}
-                        className="h-9"
-                      >
-                        Block Room
-                      </Button>
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
             </div>
           </div>
         </div>

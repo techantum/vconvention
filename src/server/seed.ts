@@ -23,7 +23,7 @@ async function seedFoundation() {
     await tx
       .insert(hotels)
       .values({
-        name: "VCONVENTION Sample Hotel",
+        name: "VConvention",
         code: "VCH-DEMO",
         email: "hotel@vconvention.local",
         phone: "+91-0000000000",

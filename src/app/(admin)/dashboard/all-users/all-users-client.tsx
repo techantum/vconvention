@@ -238,7 +238,7 @@ export function AllUsersClient() {
                 </th>
                 <th
                   scope="col"
-                  className="whitespace-nowrap px-4 py-3 text-right text-sm font-medium text-on-surface-muted"
+                  className="whitespace-nowrap px-4 py-3 text-center text-sm font-medium text-on-surface-muted"
                 >
                   Action
                 </th>

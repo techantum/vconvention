@@ -296,7 +296,7 @@ export function SyncMonitorClient({
               <option value="all">All Hotels</option>
               {hotels.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name} ({h.code})
+                  {h.name}
                 </option>
               ))}
             </Select>
@@ -462,7 +462,7 @@ export function SyncMonitorClient({
                     <th className="whitespace-nowrap px-4 py-3">Operation</th>
                     <th className="whitespace-nowrap px-4 py-3">Central / OTA</th>
                     <th className="whitespace-nowrap px-4 py-3">Status</th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right">Action</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
