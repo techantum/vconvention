@@ -112,6 +112,7 @@ export type RoomRecord = {
   location: string;
   description: string;
   status: RoomStatus;
+  isActive?: boolean;
   housekeepingStatus?: HousekeepingStatus;
   assignedAssetsAmenities?: AssignedRoomAssetAmenity[];
   blocks: RoomBlockRecord[];
@@ -128,6 +129,7 @@ export type RoomFormValues = {
   location: string;
   description: string;
   status: RoomStatus;
+  isActive?: boolean;
   housekeepingStatus?: HousekeepingStatus;
   statusReason?: string;
 };
@@ -334,6 +336,7 @@ export function filterRooms(
     category: string;
     floor: string;
     status: string;
+    activity?: "all" | "active" | "disabled";
   },
 ): RoomRecord[] {
   const query = filters.search.trim().toLowerCase();
@@ -348,6 +351,13 @@ export function filterRooms(
       return false;
     }
     if (filters.status !== "all" && room.status !== filters.status) {
+      return false;
+    }
+    const isActive = room.isActive !== false;
+    if (filters.activity === "active" && !isActive) {
+      return false;
+    }
+    if (filters.activity === "disabled" && isActive) {
       return false;
     }
     return true;

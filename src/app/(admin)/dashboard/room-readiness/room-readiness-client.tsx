@@ -329,7 +329,11 @@ export function RoomReadinessClient({
                     <tr key={row.id} className="transition-colors duration-150 hover:bg-surface">
                       <td className="px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-on-surface tabular-nums">
                         <PermissionGate
-                          permission={["room_inspections.update", "room_operations_audits.update"]}
+                          permission={[
+                            "room_readiness.update",
+                            "room_inspections.update",
+                            "room_operations_audits.update",
+                          ]}
                           hotelId={row.hotelId}
                           fallback={<span>Room {row.roomNumber}</span>}
                         >

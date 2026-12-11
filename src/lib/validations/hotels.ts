@@ -70,6 +70,27 @@ const optionalTimeString = z.preprocess(
     .optional(),
 );
 
+const MAX_LOGO_DATA_URL_LENGTH = 3_000_000;
+const LOGO_DATA_URL_PATTERN = /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+
+const optionalLogoUrl = z.preprocess(
+  (value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  },
+  z
+    .string()
+    .refine((value) => {
+      if (value.startsWith("data:")) {
+        return value.length <= MAX_LOGO_DATA_URL_LENGTH && LOGO_DATA_URL_PATTERN.test(value);
+      }
+      return value.length <= 500 && (value.startsWith("/") || /^https?:\/\//i.test(value));
+    }, "Logo must be a valid PNG, JPG, WEBP, or SVG image.")
+    .nullable()
+    .optional(),
+);
+
 export const hotelQuerySchema = z.object({
   status: z.enum(["active", "inactive"]).optional(),
 });
@@ -88,7 +109,7 @@ export const hotelCreateSchema = z.object({
   email: z.string().trim().email("Enter a valid email address.").max(160),
   phone: optionalPhone,
   address: optionalTrimmed(300),
-  logoUrl: optionalTrimmed(500),
+  logoUrl: optionalLogoUrl,
   totalFloors: optionalFloorCount,
   gstNumber: optionalGstNumber,
   checkInTime: optionalTimeString,
@@ -110,7 +131,7 @@ export const hotelUpdateSchema = z
     email: z.string().trim().email("Enter a valid email address.").max(160).optional(),
     phone: optionalPhone,
     address: optionalTrimmed(300),
-    logoUrl: optionalTrimmed(500),
+    logoUrl: optionalLogoUrl,
     totalFloors: optionalFloorCount,
     gstNumber: optionalGstNumber,
     checkInTime: optionalTimeString,

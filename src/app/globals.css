@@ -136,3 +136,61 @@ input[type="color"].vc-color-picker::-moz-color-swatch {
     display: none;
   }
 }
+
+.vc-scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.vc-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+.vc-carousel-track {
+  --vc-gap: var(--vc-carousel-gap, 12px);
+  --vc-basis: var(--vc-basis-mobile, auto);
+  gap: var(--vc-gap);
+}
+
+@media (min-width: 768px) {
+  .vc-carousel-track {
+    --vc-basis: var(--vc-basis-tablet, var(--vc-basis-mobile, auto));
+  }
+}
+
+@media (min-width: 1024px) {
+  .vc-carousel-track {
+    --vc-basis: var(
+      --vc-basis-laptop,
+      var(--vc-basis-tablet, var(--vc-basis-mobile, auto))
+    );
+  }
+}
+
+@media (min-width: 1280px) {
+  .vc-carousel-track {
+    --vc-basis: var(
+      --vc-basis-xl,
+      var(--vc-basis-laptop, var(--vc-basis-tablet, var(--vc-basis-mobile, auto)))
+    );
+  }
+}
+
+.vc-carousel-track > .vc-carousel-item {
+  flex: 0 0 var(--vc-basis);
+}
+
+.vc-dark-input {
+  color-scheme: dark;
+}
+
+.vc-dark-input:-webkit-autofill,
+.vc-dark-input:-webkit-autofill:hover,
+.vc-dark-input:-webkit-autofill:focus,
+.vc-dark-input:-webkit-autofill:active {
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #ffffff;
+  -webkit-box-shadow: 0 0 0 1000px #19183a inset !important;
+  box-shadow: 0 0 0 1000px #19183a inset !important;
+  transition: background-color 9999s ease-in-out 0s;
+}

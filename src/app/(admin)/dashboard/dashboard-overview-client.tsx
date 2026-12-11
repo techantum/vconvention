@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Carousel, CarouselItem } from "@/components/ui/carousel";
 import { Select } from "@/components/ui/select";
 import {
   calculateDashboardMetrics,
@@ -221,52 +222,63 @@ export function DashboardOverviewClient({
               Welcome back! Here&apos;s an overview of your hotel operations.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-gutter-md">
-            <label className="sr-only" htmlFor="dashboard-hotel">
-              Select hotel
-            </label>
-            <Select
-              id="dashboard-hotel"
-              aria-label="Select Hotel or Organisation"
-              value={hotelId}
-              onChange={(event) => setHotelId(event.target.value)}
-              className="h-10 cursor-pointer pl-gutter-md pr-9"
-              iconClassName="w-4 h-4 right-3"
-            >
-              <option value="all">All accessible hotels</option>
-              {liveSnapshot.hotels.map((hotel) => (
-                <option key={hotel.id} value={hotel.id}>
-                  {hotel.name}
-                </option>
-              ))}
-            </Select>
-            <label className="sr-only" htmlFor="dashboard-period">
-              Select date range
-            </label>
-            <Select
-              id="dashboard-period"
-              aria-label="Select Date Range"
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}
-              className="h-10 cursor-pointer pl-gutter-md pr-9"
-              iconClassName="w-4 h-4 right-3"
-            >
-              <option value="today">Today ({formatDate(todayLabel)})</option>
-              <option value="7d">Last 7 Days</option>
-              <option value="30d">Last 30 Days</option>
-              <option value="month">This Month</option>
-            </Select>
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={() => void handleManualRefresh()}
-              disabled={isRefreshing}
-              className="cursor-pointer disabled:cursor-wait"
-            >
-              {isRefreshing ? "Refreshing..." : "Refresh"}
-            </Button>
-          </div>
+          <Carousel
+            aria-label="Dashboard filters"
+            gap="md"
+            className="w-full lg:w-auto lg:max-w-full"
+            trackClassName="py-0.5"
+          >
+            <CarouselItem>
+              <label className="sr-only" htmlFor="dashboard-hotel">
+                Select hotel
+              </label>
+              <Select
+                id="dashboard-hotel"
+                aria-label="Select Hotel or Organisation"
+                value={hotelId}
+                onChange={(event) => setHotelId(event.target.value)}
+                className="h-10 cursor-pointer pl-gutter-md pr-9"
+                iconClassName="w-4 h-4 right-3"
+              >
+                <option value="all">All accessible hotels</option>
+                {liveSnapshot.hotels.map((hotel) => (
+                  <option key={hotel.id} value={hotel.id}>
+                    {hotel.name}
+                  </option>
+                ))}
+              </Select>
+            </CarouselItem>
+            <CarouselItem>
+              <label className="sr-only" htmlFor="dashboard-period">
+                Select date range
+              </label>
+              <Select
+                id="dashboard-period"
+                aria-label="Select Date Range"
+                value={period}
+                onChange={(event) => setPeriod(event.target.value as DashboardPeriod)}
+                className="h-10 cursor-pointer pl-gutter-md pr-9"
+                iconClassName="w-4 h-4 right-3"
+              >
+                <option value="today">Today ({formatDate(todayLabel)})</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="30d">Last 30 Days</option>
+                <option value="month">This Month</option>
+              </Select>
+            </CarouselItem>
+            <CarouselItem>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => void handleManualRefresh()}
+                disabled={isRefreshing}
+                className="cursor-pointer disabled:cursor-wait"
+              >
+                {isRefreshing ? "Refreshing..." : "Refresh"}
+              </Button>
+            </CarouselItem>
+          </Carousel>
         </header>
 
         {refreshError ? (
@@ -279,10 +291,13 @@ export function DashboardOverviewClient({
           </div>
         ) : null}
 
-        <nav
+        <Carousel
+          as="nav"
+          trackRole="tablist"
           aria-label="Dashboard sections"
-          role="tablist"
-          className="flex flex-wrap gap-2 border-b border-border pb-3"
+          gap="sm"
+          className="border-b border-border pb-3"
+          trackClassName="py-0.5"
         >
           {visibleTabs.map((tab) => {
             const selected = activeTab === tab.id;
@@ -293,7 +308,7 @@ export function DashboardOverviewClient({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`cursor-pointer rounded-control px-4 py-2 text-sm font-medium transition-colors ${
+                className={`shrink-0 snap-start whitespace-nowrap cursor-pointer rounded-control px-4 py-2 text-sm font-medium transition-colors ${
                   selected
                     ? "bg-primary text-on-primary"
                     : "border border-border bg-surface-card text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
@@ -303,7 +318,7 @@ export function DashboardOverviewClient({
               </button>
             );
           })}
-        </nav>
+        </Carousel>
 
         {activeTab === "overview" && (
           <section

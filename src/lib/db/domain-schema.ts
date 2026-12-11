@@ -317,6 +317,7 @@ export const rooms = pgTable(
     location: text("location"),
     description: text("description"),
     status: roomStatus("status").notNull().default("available"),
+    housekeepingStatus: text("housekeeping_status"),
     isActive: boolean("is_active").notNull().default(true),
     /** M05 integration hook: assigned Service Manager user ID. */
     serviceManagerId: text("service_manager_id").references(() => user.id, {
@@ -593,7 +594,9 @@ export const roomAssetsAmenities = pgTable(
     itemTypeLabel: text("item_type_label").notNull(),
     kind: text("kind").notNull().default("Amenity"),
     name: text("name").notNull(),
+    description: text("description"),
     skuPrefix: text("sku_prefix"),
+    expectedQuantity: integer("expected_quantity").notNull().default(1),
     replacementCost: integer("replacement_cost"),
     roomCategories: jsonb("room_categories").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     isMandatory: boolean("is_mandatory").default(true).notNull(),

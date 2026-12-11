@@ -10,6 +10,7 @@ import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   FALLBACK_HOTELS,
+  HOUSEKEEPING_STATUSES,
   INITIAL_ROOM_INVENTORY,
   ROOM_BLOCK_REASONS,
   ROOM_STATUSES,
@@ -136,6 +137,8 @@ export function RoomInventoryClient({
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [floorFilter, setFloorFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [activityFilter, setActivityFilter] = useState<"all" | "active" | "disabled">("all");
+  const [togglingRoomId, setTogglingRoomId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
@@ -146,7 +149,10 @@ export function RoomInventoryClient({
   // Room Details modal state
   const [detailsRoomId, setDetailsRoomId] = useState<string | null>(null);
   const [quickStatusTarget, setQuickStatusTarget] = useState<RoomStatus>("Available");
+  const [quickHousekeepingTarget, setQuickHousekeepingTarget] =
+    useState<HousekeepingStatus>("Clean & Inspected");
   const [quickStatusReason, setQuickStatusReason] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Block Room modal state
   const [blockModalRoomId, setBlockModalRoomId] = useState<string | null>(null);
@@ -264,6 +270,8 @@ export function RoomInventoryClient({
               location: string | null;
               description: string | null;
               status: string;
+              housekeepingStatus?: string | null;
+              isActive?: boolean;
               amenitiesSummary?: string[];
               activeBlocks?: Array<{
                 id: string;
@@ -347,7 +355,10 @@ export function RoomInventoryClient({
             location: r.location ?? "Main Wing",
             description: r.description ?? "",
             status,
-            housekeepingStatus: defaultHousekeepingStatus(status),
+            isActive: r.isActive ?? true,
+            housekeepingStatus:
+              (r.housekeepingStatus as HousekeepingStatus | null) ??
+              defaultHousekeepingStatus(status),
             assignedAssetsAmenities,
             blocks: Array.isArray(r.activeBlocks)
               ? r.activeBlocks.map((b) => ({
@@ -453,8 +464,9 @@ export function RoomInventoryClient({
         category: categoryFilter,
         floor: floorFilter,
         status: statusFilter,
+        activity: activityFilter,
       }),
-    [hotelRooms, searchQuery, categoryFilter, floorFilter, statusFilter],
+    [hotelRooms, searchQuery, categoryFilter, floorFilter, statusFilter, activityFilter],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / pageSize));
@@ -468,7 +480,8 @@ export function RoomInventoryClient({
     searchQuery.trim() !== "" ||
     categoryFilter !== "all" ||
     floorFilter !== "all" ||
-    statusFilter !== "all";
+    statusFilter !== "all" ||
+    activityFilter !== "all";
 
   const detailsRoom = useMemo(
     () => (detailsRoomId ? rooms.find((r) => r.id === detailsRoomId) ?? null : null),
@@ -501,12 +514,66 @@ export function RoomInventoryClient({
     setCategoryFilter("all");
     setFloorFilter("all");
     setStatusFilter("all");
+    setActivityFilter("all");
     setPage(1);
+  }
+
+  async function handleToggleRoomActive(room: RoomRecord) {
+    const currentlyActive = room.isActive !== false;
+    const nextIsActive = !currentlyActive;
+
+    if (!nextIsActive && (room.status === "Occupied" || room.status === "Reserved")) {
+      showToast(`Cannot disable Room ${room.roomNumber} while it is ${room.status}.`, true);
+      return;
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(room.id);
+    if (!isUuid) {
+      updateRooms((prev) =>
+        prev.map((item) => (item.id === room.id ? { ...item, isActive: nextIsActive } : item)),
+      );
+      showToast(nextIsActive ? `Room ${room.roomNumber} enabled.` : `Room ${room.roomNumber} disabled.`);
+      return;
+    }
+
+    setTogglingRoomId(room.id);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: nextIsActive }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { room?: { isActive?: boolean } };
+        error?: { message?: string };
+      } | null;
+
+      if (!response.ok || !body?.ok) {
+        throw new Error(body?.error?.message ?? "Could not update room status.");
+      }
+
+      const resolvedActive = body.data?.room?.isActive ?? nextIsActive;
+      updateRooms((prev) =>
+        prev.map((item) => (item.id === room.id ? { ...item, isActive: resolvedActive } : item)),
+      );
+      showToast(
+        resolvedActive ? `Room ${room.roomNumber} enabled.` : `Room ${room.roomNumber} disabled.`,
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update room status.", true);
+    } finally {
+      setTogglingRoomId(null);
+    }
   }
 
   function openDetailsModal(room: RoomRecord) {
     setDetailsRoomId(room.id);
     setQuickStatusTarget(room.status);
+    setQuickHousekeepingTarget(
+      room.housekeepingStatus ?? defaultHousekeepingStatus(room.status),
+    );
     setQuickStatusReason("");
   }
 
@@ -522,15 +589,75 @@ export function RoomInventoryClient({
     setBlockFormErrors({});
   }
 
-  function handleQuickStatusUpdate(room: RoomRecord) {
-    if (quickStatusTarget === room.status) return;
-    if (!isValidStatusTransition(room.status, quickStatusTarget)) {
+  async function handleQuickStatusUpdate(room: RoomRecord) {
+    const currentHousekeeping =
+      room.housekeepingStatus ?? defaultHousekeepingStatus(room.status);
+    const statusChanged = quickStatusTarget !== room.status;
+    const housekeepingChanged = quickHousekeepingTarget !== currentHousekeeping;
+    if (!statusChanged && !housekeepingChanged) return;
+
+    if (statusChanged && !isValidStatusTransition(room.status, quickStatusTarget)) {
       showToast(
         `Invalid transition from ${room.status} to ${quickStatusTarget}.`,
         true,
       );
       return;
     }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(room.id);
+    const reasonText =
+      quickStatusReason.trim() ||
+      `Status changed from ${room.status} to ${quickStatusTarget}`;
+
+    if (isUuid) {
+      setUpdatingStatus(true);
+      try {
+        if (statusChanged) {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}/status`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              status: quickStatusTarget.toLowerCase(),
+              housekeepingStatus: quickHousekeepingTarget,
+              reason: reasonText,
+            }),
+          });
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: { message?: string };
+          } | null;
+          if (!res.ok || !body?.ok) {
+            throw new Error(body?.error?.message ?? "Failed to update room status.");
+          }
+        } else if (housekeepingChanged) {
+          const res = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              housekeepingStatus: quickHousekeepingTarget,
+            }),
+          });
+          const body = (await res.json().catch(() => null)) as {
+            ok?: boolean;
+            error?: { message?: string };
+          } | null;
+          if (!res.ok || !body?.ok) {
+            throw new Error(body?.error?.message ?? "Failed to update housekeeping status.");
+          }
+        }
+      } catch (error) {
+        showToast(
+          error instanceof Error ? error.message : "Failed to update room status.",
+          true,
+        );
+        return;
+      } finally {
+        setUpdatingStatus(false);
+      }
+    }
+
     const nowTs = formatTimestampNow();
     updateRooms((prev) =>
       prev.map((r) => {
@@ -538,24 +665,29 @@ export function RoomInventoryClient({
         return {
           ...r,
           status: quickStatusTarget,
-          statusHistory: [
-            {
-              id: `hist-${Date.now()}`,
-              previousStatus: r.status,
-              newStatus: quickStatusTarget,
-              reason:
-                quickStatusReason.trim() ||
-                `Status changed from ${r.status} to ${quickStatusTarget}`,
-              changedBy: actorName,
-              changedAt: nowTs,
-            },
-            ...r.statusHistory,
-          ],
+          housekeepingStatus: quickHousekeepingTarget,
+          statusHistory: statusChanged
+            ? [
+                {
+                  id: `hist-${Date.now()}`,
+                  previousStatus: r.status,
+                  newStatus: quickStatusTarget,
+                  reason: reasonText,
+                  changedBy: actorName,
+                  changedAt: nowTs,
+                },
+                ...r.statusHistory,
+              ]
+            : r.statusHistory,
         };
       }),
     );
     setQuickStatusReason("");
-    showToast(`Room ${room.roomNumber} marked as ${quickStatusTarget}.`);
+    showToast(
+      statusChanged
+        ? `Room ${room.roomNumber} marked as ${quickStatusTarget}.`
+        : `Room ${room.roomNumber} housekeeping updated to ${quickHousekeepingTarget}.`,
+    );
   }
 
   function handleBlockFormSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -813,6 +945,20 @@ export function RoomInventoryClient({
                   ))}
                 </Select>
 
+                <Select
+                  aria-label="Filter by Room Availability State"
+                  value={activityFilter}
+                  onChange={(e) => {
+                    setActivityFilter(e.target.value as "all" | "active" | "disabled");
+                    setPage(1);
+                  }}
+                  className="w-full sm:w-auto"
+                >
+                  <option value="all">All Rooms</option>
+                  <option value="active">Enabled</option>
+                  <option value="disabled">Disabled</option>
+                </Select>
+
                 {hasActiveFilter ? (
                   <button
                     type="button"
@@ -870,9 +1016,15 @@ export function RoomInventoryClient({
                       const firstActiveBlock = activeBlocks[0] ?? null;
                       const housekeepingStatus =
                         room.housekeepingStatus ?? defaultHousekeepingStatus(room.status);
+                      const isRoomActive = room.isActive !== false;
+                      const cannotDisable =
+                        isRoomActive && (room.status === "Occupied" || room.status === "Reserved");
 
                       return (
-                        <tr key={room.id} className="hover:bg-surface">
+                        <tr
+                          key={room.id}
+                          className={`hover:bg-surface ${isRoomActive ? "" : "opacity-75"}`}
+                        >
                           <td className="py-gutter-md px-gutter-lg font-body text-body-md text-on-surface-muted tabular-nums whitespace-nowrap">
                             {serialNumber}
                           </td>
@@ -909,6 +1061,11 @@ export function RoomInventoryClient({
                               >
                                 {room.status}
                               </span>
+                              {!isRoomActive ? (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-muted text-on-surface-muted border border-border font-supporting text-supporting-sm">
+                                  Disabled
+                                </span>
+                              ) : null}
                               {activeBlocks.length > 0 ? (
                                 <span
                                   title={`${firstActiveBlock?.reason}: ${firstActiveBlock?.startDate} to ${firstActiveBlock?.endDate}`}
@@ -935,6 +1092,25 @@ export function RoomInventoryClient({
                                   href={`/dashboard/edit-room?id=${encodeURIComponent(room.id)}`}
                                 >
                                   Edit
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={togglingRoomId === room.id || cannotDisable}
+                                  title={
+                                    cannotDisable
+                                      ? `Cannot disable while room is ${room.status}`
+                                      : isRoomActive
+                                        ? `Disable Room ${room.roomNumber}`
+                                        : `Enable Room ${room.roomNumber}`
+                                  }
+                                  onClick={() => void handleToggleRoomActive(room)}
+                                >
+                                  {togglingRoomId === room.id
+                                    ? "Saving..."
+                                    : isRoomActive
+                                      ? "Disable"
+                                      : "Enable"}
                                 </Button>
                               </PermissionGate>
                             </div>
@@ -987,6 +1163,11 @@ export function RoomInventoryClient({
                 >
                   {detailsRoom.status}
                 </span>
+                {detailsRoom.isActive === false ? (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-surface-muted text-on-surface-muted border border-border font-supporting text-supporting-sm">
+                    Disabled
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -1070,12 +1251,30 @@ export function RoomInventoryClient({
                   <Select
                     aria-label="New room status"
                     value={quickStatusTarget}
-                    onChange={(e) => setQuickStatusTarget(e.target.value as RoomStatus)}
+                    onChange={(e) => {
+                      const next = e.target.value as RoomStatus;
+                      setQuickStatusTarget(next);
+                      setQuickHousekeepingTarget(defaultHousekeepingStatus(next));
+                    }}
                     className="w-full sm:w-auto"
                   >
                     {getAllowedTargetStatuses(detailsRoom.status).map((st) => (
                       <option key={st} value={st}>
                         {st}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    aria-label="Housekeeping status"
+                    value={quickHousekeepingTarget}
+                    onChange={(e) =>
+                      setQuickHousekeepingTarget(e.target.value as HousekeepingStatus)
+                    }
+                    className="w-full sm:w-auto"
+                  >
+                    {HOUSEKEEPING_STATUSES.map((hk) => (
+                      <option key={hk} value={hk}>
+                        {hk}
                       </option>
                     ))}
                   </Select>
@@ -1088,11 +1287,17 @@ export function RoomInventoryClient({
                   />
                   <button
                     type="button"
-                    disabled={quickStatusTarget === detailsRoom.status}
-                    onClick={() => handleQuickStatusUpdate(detailsRoom)}
+                    disabled={
+                      updatingStatus ||
+                      (quickStatusTarget === detailsRoom.status &&
+                        quickHousekeepingTarget ===
+                          (detailsRoom.housekeepingStatus ??
+                            defaultHousekeepingStatus(detailsRoom.status)))
+                    }
+                    onClick={() => void handleQuickStatusUpdate(detailsRoom)}
                     className="h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed font-label text-label-md"
                   >
-                    Apply Status
+                    {updatingStatus ? "Saving..." : "Apply Status"}
                   </button>
                 </div>
               </div>

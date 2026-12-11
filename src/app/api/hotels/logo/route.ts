@@ -1,5 +1,6 @@
 import { requireSession } from "@/lib/auth/session";
 import { AppError, apiSuccess, toErrorResponse } from "@/lib/utils/api";
+import { hotelIdParamSchema } from "@/lib/validations/hotels";
 import { uploadHotelLogoFile } from "@/server/services/hotel-service";
 
 export async function POST(request: Request) {
@@ -11,8 +12,14 @@ export async function POST(request: Request) {
       throw new AppError(400, "LOGO_REQUIRED", "Choose a logo file to upload.");
     }
 
-    const logoUrl = await uploadHotelLogoFile(session.user.id, file);
-    return apiSuccess({ logoUrl });
+    const rawHotelId = form.get("hotelId");
+    const hotelId =
+      typeof rawHotelId === "string" && rawHotelId.trim().length > 0
+        ? hotelIdParamSchema.parse(rawHotelId.trim())
+        : undefined;
+
+    const result = await uploadHotelLogoFile(session.user.id, file, hotelId);
+    return apiSuccess(result);
   } catch (error) {
     return toErrorResponse(error);
   }

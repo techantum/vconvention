@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { Suspense } from "react";
 import { z } from "zod";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
@@ -8,6 +8,7 @@ import { db } from "@/lib/db/client";
 import { hotels, dropdownGroups, dropdownOptions, roomAssetsAmenities } from "@/lib/db/domain-schema";
 import { getBrandingForTheme } from "@/server/services/branding-service";
 import { listAuthorizedRoomCategories } from "@/server/services/room-category-service";
+import { resolveAllowedM04HotelIds } from "../room-inspections/inspection-data";
 import { AssetAmenityFormClient, type AssetAmenityFormMode } from "./asset-amenity-form-client";
 import type {
   DropdownItemTypeOption,
@@ -49,20 +50,34 @@ async function loadActiveDropdownOptions(): Promise<DropdownItemTypeOption[]> {
     }));
 }
 
-async function loadActiveHotels(): Promise<HotelFilterOption[]> {
+async function loadActiveHotels(
+  allowedHotelIds: "all" | string[],
+): Promise<HotelFilterOption[]> {
+  if (allowedHotelIds !== "all" && allowedHotelIds.length === 0) {
+    return [];
+  }
+
   return db
     .select({ id: hotels.id, code: hotels.code, name: hotels.name })
     .from(hotels)
-    .where(eq(hotels.status, "active"))
+    .where(
+      allowedHotelIds !== "all"
+        ? and(eq(hotels.status, "active"), inArray(hotels.id, allowedHotelIds))
+        : eq(hotels.status, "active"),
+    )
     .orderBy(asc(hotels.name));
 }
 
 async function CreateAssetAmenityContent({ mode }: { mode?: AssetAmenityFormMode }) {
   const session = await requirePageSession();
+  const allowedHotelIds = await resolveAllowedM04HotelIds(session.user.id, [
+    "room_assets_amenities.create",
+    "room_operations_audits.create",
+  ]);
   const [branding, dropdownOptionsList, activeHotels, activeCategories] = await Promise.all([
     getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
     loadActiveDropdownOptions().catch(() => []),
-    loadActiveHotels().catch(() => []),
+    loadActiveHotels(allowedHotelIds).catch(() => []),
     listAuthorizedRoomCategories(session.user.id, { status: "active" }).catch(() => []),
   ]);
 
@@ -100,12 +115,16 @@ async function EditAssetAmenityContent({
   mode?: AssetAmenityFormMode;
 }) {
   const session = await requirePageSession();
+  const allowedHotelIds = await resolveAllowedM04HotelIds(session.user.id, [
+    "room_assets_amenities.update",
+    "room_operations_audits.update",
+  ]);
   const [branding, resolvedParams, dropdownOptionsList, activeHotels, activeCategories] =
     await Promise.all([
       getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
       params,
       loadActiveDropdownOptions().catch(() => []),
-      loadActiveHotels().catch(() => []),
+      loadActiveHotels(allowedHotelIds).catch(() => []),
       listAuthorizedRoomCategories(session.user.id, { status: "active" }).catch(() => []),
     ]);
 
@@ -123,19 +142,29 @@ async function EditAssetAmenityContent({
       .limit(1);
 
     if (row) {
-      initialItem = {
-        id: row.id,
-        hotelId: row.hotelId ?? null,
-        itemTypeId: row.itemTypeId,
-        itemTypeLabel: row.itemTypeLabel,
-        kind: row.kind,
-        name: row.name,
-        skuPrefix: row.skuPrefix,
-        replacementCost: row.replacementCost,
-        roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
-        isMandatory: row.isMandatory,
-        isActive: row.isActive,
-      };
+      const canAccessItem =
+        allowedHotelIds === "all" ||
+        !row.hotelId ||
+        allowedHotelIds.includes(row.hotelId);
+      if (!canAccessItem) {
+        loadError = "You do not have permission to edit this item.";
+      } else {
+        initialItem = {
+          id: row.id,
+          hotelId: row.hotelId ?? null,
+          itemTypeId: row.itemTypeId,
+          itemTypeLabel: row.itemTypeLabel,
+          kind: row.kind,
+          name: row.name,
+          description: row.description ?? null,
+          skuPrefix: row.skuPrefix,
+          expectedQuantity: row.expectedQuantity ?? 1,
+          replacementCost: row.replacementCost,
+          roomCategories: Array.isArray(row.roomCategories) ? row.roomCategories : [],
+          isMandatory: row.isMandatory,
+          isActive: row.isActive,
+        };
+      }
     } else {
       loadError = "Item not found.";
     }

@@ -1,11 +1,36 @@
-import { and, asc, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hotels,
+  miscellaneousCharges,
   roomInspectionsVerifications,
   rooms,
   serviceAssignments,
 } from "@/lib/db/domain-schema";
+
+export type ServiceManagerRecentInspection = {
+  id: string;
+  roomNumber: string;
+  inspectionType: string;
+  overallStatus: string;
+  updatedAt: string;
+};
+
+export type ServiceManagerActivitySummary = {
+  totalInspections: number;
+  pendingInspections: number;
+  completedInspections: number;
+  flaggedIssues: number;
+  exceptionsApproved: number;
+  completionRate: number;
+  roomsReady: number;
+  roomsCleaning: number;
+  roomsMaintenance: number;
+  miscChargesCount: number;
+  miscChargesTotal: number;
+  lastActivityAt: string | null;
+  recentInspections: ServiceManagerRecentInspection[];
+};
 
 export type ServiceAssignmentRecord = {
   id: string;
@@ -19,13 +44,14 @@ export type ServiceAssignmentRecord = {
   escalationContact: string | null;
   onDuty: boolean;
   activeInspections: number;
+  activitySummary: ServiceManagerActivitySummary;
   createdAt: string;
   updatedAt: string;
 };
 
 type SelectedRow = Omit<
   ServiceAssignmentRecord,
-  "activeInspections" | "floorRoomCount" | "createdAt" | "updatedAt"
+  "activeInspections" | "floorRoomCount" | "activitySummary" | "createdAt" | "updatedAt"
 > & {
   createdAt: Date;
   updatedAt: Date;
@@ -67,11 +93,12 @@ async function enrichServiceAssignments(rows: SelectedRow[]): Promise<ServiceAss
 
   const hotelIds = Array.from(new Set(rows.map((r) => r.hotelId)));
 
-  const [hotelRooms, pendingInspections] = await Promise.all([
+  const [hotelRooms, allInspections, hotelMiscCharges] = await Promise.all([
     db
       .select({
         hotelId: rooms.hotelId,
         floor: rooms.floor,
+        status: rooms.status,
       })
       .from(rooms)
       .where(and(inArray(rooms.hotelId, hotelIds), eq(rooms.isActive, true))),
@@ -79,58 +106,136 @@ async function enrichServiceAssignments(rows: SelectedRow[]): Promise<ServiceAss
       .select({
         id: roomInspectionsVerifications.id,
         hotelId: roomInspectionsVerifications.hotelId,
+        roomNumber: roomInspectionsVerifications.roomNumber,
+        inspectionType: roomInspectionsVerifications.inspectionType,
         inspectedByName: roomInspectionsVerifications.inspectedByName,
+        overallStatus: roomInspectionsVerifications.overallStatus,
+        exceptionApproved: roomInspectionsVerifications.exceptionApproved,
+        updatedAt: roomInspectionsVerifications.updatedAt,
         roomFloor: rooms.floor,
       })
       .from(roomInspectionsVerifications)
       .leftJoin(rooms, eq(roomInspectionsVerifications.roomId, rooms.id))
+      .where(inArray(roomInspectionsVerifications.hotelId, hotelIds))
+      .orderBy(desc(roomInspectionsVerifications.updatedAt)),
+    db
+      .select({
+        id: miscellaneousCharges.id,
+        hotelId: miscellaneousCharges.hotelId,
+        amount: miscellaneousCharges.amount,
+        createdAt: miscellaneousCharges.createdAt,
+        roomFloor: rooms.floor,
+      })
+      .from(miscellaneousCharges)
+      .leftJoin(rooms, eq(miscellaneousCharges.roomId, rooms.id))
       .where(
         and(
-          inArray(roomInspectionsVerifications.hotelId, hotelIds),
-          notInArray(roomInspectionsVerifications.overallStatus, ["Approved", "Passed"]),
+          inArray(miscellaneousCharges.hotelId, hotelIds),
+          ne(miscellaneousCharges.folioStatus, "Voided"),
         ),
       ),
   ]);
-
-  const roomCountByHotel = new Map<string, number>();
-  const roomCountByHotelFloor = new Map<string, number>();
-  for (const r of hotelRooms) {
-    roomCountByHotel.set(r.hotelId, (roomCountByHotel.get(r.hotelId) ?? 0) + 1);
-    const key = `${r.hotelId}::${normalizeFloorKey(r.floor)}`;
-    roomCountByHotelFloor.set(key, (roomCountByHotelFloor.get(key) ?? 0) + 1);
-  }
 
   return rows.map((row) => {
     const parsedFloors = parseAssignedFloors(row.floor);
     const managerKey = row.managerName.trim().toLowerCase();
 
+    const matchesFloor = (floorLabel: string | null | undefined) =>
+      parsedFloors.isAll ||
+      (Boolean(floorLabel) && parsedFloors.keys.has(normalizeFloorKey(floorLabel!)));
+
     let floorRoomCount = 0;
-    if (parsedFloors.isAll) {
-      floorRoomCount = roomCountByHotel.get(row.hotelId) ?? 0;
-    } else {
-      for (const fk of parsedFloors.keys) {
-        floorRoomCount += roomCountByHotelFloor.get(`${row.hotelId}::${fk}`) ?? 0;
-      }
+    let roomsReady = 0;
+    let roomsCleaning = 0;
+    let roomsMaintenance = 0;
+    for (const r of hotelRooms) {
+      if (r.hotelId !== row.hotelId || !matchesFloor(r.floor)) continue;
+      floorRoomCount += 1;
+      if (r.status === "available") roomsReady += 1;
+      else if (r.status === "cleaning") roomsCleaning += 1;
+      else if (r.status === "maintenance") roomsMaintenance += 1;
     }
 
-    let activeInspections = 0;
-    for (const insp of pendingInspections) {
+    let totalInspections = 0;
+    let pendingInspections = 0;
+    let completedInspections = 0;
+    let flaggedIssues = 0;
+    let exceptionsApproved = 0;
+    let latestActivityMs = 0;
+    const recentInspections: ServiceManagerRecentInspection[] = [];
+
+    for (const insp of allInspections) {
       if (insp.hotelId !== row.hotelId) continue;
       const matchesManager =
         Boolean(insp.inspectedByName) &&
         insp.inspectedByName!.trim().toLowerCase() === managerKey;
-      const matchesFloor =
-        parsedFloors.isAll ||
-        (Boolean(insp.roomFloor) && parsedFloors.keys.has(normalizeFloorKey(insp.roomFloor!)));
-      if (matchesManager || matchesFloor) {
-        activeInspections += 1;
+      if (!matchesManager && !matchesFloor(insp.roomFloor)) continue;
+
+      totalInspections += 1;
+      const isCompleted =
+        insp.overallStatus === "Approved" || insp.overallStatus === "Passed";
+      if (isCompleted) {
+        completedInspections += 1;
+      } else {
+        pendingInspections += 1;
+      }
+      if (insp.overallStatus === "Issues Flagged") {
+        flaggedIssues += 1;
+      }
+      if (insp.exceptionApproved) {
+        exceptionsApproved += 1;
+      }
+
+      const updatedMs = insp.updatedAt.getTime();
+      if (updatedMs > latestActivityMs) {
+        latestActivityMs = updatedMs;
+      }
+
+      if (recentInspections.length < 5) {
+        recentInspections.push({
+          id: insp.id,
+          roomNumber: insp.roomNumber,
+          inspectionType: insp.inspectionType,
+          overallStatus: insp.overallStatus,
+          updatedAt: insp.updatedAt.toISOString(),
+        });
       }
     }
+
+    let miscChargesCount = 0;
+    let miscChargesTotal = 0;
+    for (const charge of hotelMiscCharges) {
+      if (charge.hotelId !== row.hotelId || !matchesFloor(charge.roomFloor)) continue;
+      miscChargesCount += 1;
+      miscChargesTotal += charge.amount ?? 0;
+      const createdMs = charge.createdAt.getTime();
+      if (createdMs > latestActivityMs) {
+        latestActivityMs = createdMs;
+      }
+    }
+
+    const completionRate =
+      totalInspections > 0 ? Math.round((completedInspections / totalInspections) * 100) : 0;
 
     return {
       ...row,
       floorRoomCount,
-      activeInspections,
+      activeInspections: pendingInspections,
+      activitySummary: {
+        totalInspections,
+        pendingInspections,
+        completedInspections,
+        flaggedIssues,
+        exceptionsApproved,
+        completionRate,
+        roomsReady,
+        roomsCleaning,
+        roomsMaintenance,
+        miscChargesCount,
+        miscChargesTotal,
+        lastActivityAt: latestActivityMs > 0 ? new Date(latestActivityMs).toISOString() : null,
+        recentInspections,
+      },
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import {
@@ -472,13 +473,12 @@ export function RoomAvailabilityClient({
   }
 
   function handleDateChange(nextDate: string) {
-    setStartDate(nextDate);
-    if (nextDate) {
-      void fetchAvailability({
-        startDate: nextDate,
-        endDate: addDaysIso(nextDate, 1),
-      });
-    }
+    const resolved = nextDate || defaultStartDate;
+    setStartDate(resolved);
+    void fetchAvailability({
+      startDate: resolved,
+      endDate: addDaysIso(resolved, 1),
+    });
   }
 
   function handleCategoryChange(nextCategory: string) {
@@ -933,16 +933,17 @@ export function RoomAvailabilityClient({
               ) : null}
 
               {/* Single Date Picker (defaults to current date) */}
-              <div className="inline-flex items-center justify-between sm:justify-start h-10 w-full sm:w-auto px-gutter-md rounded-control bg-surface-card border border-border shrink-0">
+              <div className="w-full sm:w-auto shrink-0">
                 <label className="sr-only" htmlFor="avail-date">
                   Availability Date
                 </label>
-                <input
+                <DatePicker
                   id="avail-date"
-                  type="date"
+                  aria-label="Availability Date"
                   value={startDate}
-                  onChange={(e) => handleDateChange(e.target.value)}
-                  className="w-full sm:w-auto bg-transparent border-0 p-0 text-on-surface font-label text-label-md tabular-nums focus:outline-none focus:ring-0"
+                  onChange={handleDateChange}
+                  placeholder="Select date"
+                  className="w-full sm:w-44"
                 />
               </div>
 
@@ -1499,26 +1500,27 @@ export function RoomAvailabilityClient({
                   <label htmlFor="alloc-checkin" className="font-label text-label-md text-on-surface">
                     Check-In <span className="text-error">*</span>
                   </label>
-                  <input
+                  <DatePicker
                     id="alloc-checkin"
-                    type="date"
-                    required
+                    aria-label="Check-In Date"
                     value={allocCheckIn}
-                    onChange={(e) => setAllocCheckIn(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    onChange={setAllocCheckIn}
+                    placeholder="Select check-in"
+                    className="w-full"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="alloc-checkout" className="font-label text-label-md text-on-surface">
                     Check-Out <span className="text-error">*</span>
                   </label>
-                  <input
+                  <DatePicker
                     id="alloc-checkout"
-                    type="date"
-                    required
+                    aria-label="Check-Out Date"
                     value={allocCheckOut}
-                    onChange={(e) => setAllocCheckOut(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    min={allocCheckIn ? addDaysIso(allocCheckIn, 1) : undefined}
+                    onChange={setAllocCheckOut}
+                    placeholder="Select check-out"
+                    className="w-full"
                   />
                 </div>
 
@@ -1677,26 +1679,27 @@ export function RoomAvailabilityClient({
                   <label htmlFor="blk-start" className="font-label text-label-md text-on-surface">
                     Start Date <span className="text-error">*</span>
                   </label>
-                  <input
+                  <DatePicker
                     id="blk-start"
-                    type="date"
-                    required
+                    aria-label="Block Start Date"
                     value={blockStart}
-                    onChange={(e) => setBlockStart(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    onChange={setBlockStart}
+                    placeholder="Select start date"
+                    className="w-full"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <label htmlFor="blk-end" className="font-label text-label-md text-on-surface">
                     End Date <span className="text-error">*</span>
                   </label>
-                  <input
+                  <DatePicker
                     id="blk-end"
-                    type="date"
-                    required
+                    aria-label="Block End Date"
                     value={blockEnd}
-                    onChange={(e) => setBlockEnd(e.target.value)}
-                    className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary"
+                    min={blockStart || undefined}
+                    onChange={setBlockEnd}
+                    placeholder="Select end date"
+                    className="w-full"
                   />
                 </div>
               </div>

@@ -9,6 +9,7 @@ import {
   rooms,
 } from "@/lib/db/domain-schema";
 import { apiSuccess, AppError, toErrorResponse } from "@/lib/utils/api";
+import { writeAuditLog } from "@/server/services/audit-service";
 import { requireRoutePermission } from "@/server/services/route-permission";
 
 const updateItemSchema = z.object({
@@ -81,7 +82,13 @@ export async function GET(
 
     await requireRoutePermission(
       request.headers,
-      ["room_operations_audits.view", "room_inspections.view", "room_readiness.view"],
+      [
+        "room_operations_audits.view",
+        "room_inspections.view",
+        "asset_checklists.view",
+        "amenity_checklists.view",
+        "room_readiness.view",
+      ],
       row.hotelId,
     );
 
@@ -123,8 +130,19 @@ export async function PATCH(
     }
 
     const requiredPermissions = body.exceptionApproved
-      ? ["room_operations_audits.approve", "room_inspections.approve", "room_operations_audits.update"]
-      : ["room_operations_audits.update", "room_inspections.update", "room_readiness.update"];
+      ? [
+          "room_operations_audits.approve",
+          "room_inspections.approve",
+          "room_readiness.update",
+          "room_operations_audits.update",
+        ]
+      : [
+          "room_operations_audits.update",
+          "room_inspections.update",
+          "asset_checklists.update",
+          "amenity_checklists.update",
+          "room_readiness.update",
+        ];
 
     const { session } = await requireRoutePermission(
       request.headers,
@@ -278,6 +296,39 @@ export async function PATCH(
         ).length,
         items,
       };
+    });
+
+    const auditAction = body.exceptionApproved
+      ? "room_inspection.exception_approved"
+      : body.overallStatus === "Approved"
+        ? "room_inspection.approved"
+        : body.overallStatus === "Passed"
+          ? "room_inspection.passed"
+          : body.overallStatus === "Issues Flagged"
+            ? "room_inspection.issues_flagged"
+            : body.roomStatus !== undefined
+              ? "room_inspection.readiness_updated"
+              : body.items && body.items.length > 0 && body.overallStatus === undefined
+                ? "room_inspection.checklist_updated"
+                : "room_inspection.updated";
+
+    await writeAuditLog({
+      userId: session.user.id,
+      hotelId: updated.hotelId,
+      action: auditAction,
+      entityType: "room_inspection",
+      entityId: updated.id,
+      metadata: {
+        roomNumber: updated.roomNumber,
+        inspectionType: updated.inspectionType,
+        overallStatus: updated.overallStatus,
+        roomStatus: body.roomStatus ?? null,
+        exceptionApproved: updated.exceptionApproved,
+        exceptionReason: updated.exceptionReason,
+        updatedItemsCount: body.items?.length ?? 0,
+        checklistVerified: updated.checklistVerified,
+        checklistTotal: updated.checklistTotal,
+      },
     });
 
     return apiSuccess({ inspection: updated });
