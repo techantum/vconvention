@@ -7,6 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Toast } from "@/components/ui/toast";
 import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { displayHotelName } from "@/lib/hotels/hotel-display";
+import {
+  findRoomAvailabilityConflict,
+  formatRoomConflictWarning,
+  type RoomOccupiedWindow,
+} from "@/lib/reservations/availability";
 
 type ReservationDetailDto = {
   id: string;
@@ -153,6 +159,7 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
   const [reservation, setReservation] = useState<ReservationDetailDto | null>(null);
   const [categories, setCategories] = useState<CategoryOptionDto[]>([]);
   const [rooms, setRooms] = useState<RoomOptionDto[]>([]);
+  const [occupiedWindows, setOccupiedWindows] = useState<RoomOccupiedWindow[]>([]);
 
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
@@ -231,12 +238,14 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
         reservation: ReservationDetailDto;
         categories: CategoryOptionDto[];
         rooms: RoomOptionDto[];
+        occupiedWindows?: RoomOccupiedWindow[];
       }>(`/api/reservations/${encodeURIComponent(targetId)}`);
 
       const res = detail.reservation;
       setReservation(res);
       setCategories(detail.categories ?? []);
       setRooms(detail.rooms ?? []);
+      setOccupiedWindows(detail.occupiedWindows ?? []);
 
       setGuestName(res.guestName);
       setGuestPhone(
@@ -294,12 +303,70 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
     return rooms.filter((r) => !categoryId || r.categoryId === categoryId);
   }, [categoryId, rooms]);
 
+  const selectedRoom = useMemo(() => {
+    return rooms.find((r) => r.id === roomId) ?? null;
+  }, [rooms, roomId]);
+
+  const isActiveStayStatus = statusKey !== "cancelled" && statusKey !== "checked-out";
+
+  const roomConflictWarning = useMemo(() => {
+    if (!reservation || !isActiveStayStatus || !roomId) return null;
+    if (
+      selectedRoom &&
+      (selectedRoom.status === "maintenance" || selectedRoom.status === "cleaning") &&
+      roomId !== reservation.roomId
+    ) {
+      return `Room ${selectedRoom.roomNumber} is currently under ${selectedRoom.status}. Please select an available room.`;
+    }
+    if (!checkInDate || !checkOutDate || checkOutDate <= checkInDate) return null;
+    const conflict = findRoomAvailabilityConflict({
+      roomId,
+      checkInDate,
+      checkOutDate,
+      windows: occupiedWindows,
+    });
+    if (!conflict) return null;
+    return formatRoomConflictWarning(
+      conflict,
+      selectedRoom?.roomNumber ?? reservation.roomNumber,
+    );
+  }, [
+    reservation,
+    isActiveStayStatus,
+    roomId,
+    selectedRoom,
+    checkInDate,
+    checkOutDate,
+    occupiedWindows,
+  ]);
+
   const roomOptions = useMemo<SmartSelectOption[]>(() => {
-    return roomsForCategory.map((r) => ({
-      value: r.id,
-      label: `Room ${r.roomNumber} — ${r.categoryName} (${capitalizeWord(r.status)})`,
-    }));
-  }, [roomsForCategory]);
+    const hasValidRange = Boolean(checkInDate && checkOutDate && checkOutDate > checkInDate);
+    return roomsForCategory.map((r) => {
+      if (isActiveStayStatus && hasValidRange) {
+        const conflict = findRoomAvailabilityConflict({
+          roomId: r.id,
+          checkInDate,
+          checkOutDate,
+          windows: occupiedWindows,
+        });
+        if (conflict) {
+          const reason =
+            conflict.kind === "block"
+              ? `Blocked ${conflict.checkInDate} to ${conflict.checkOutDate}`
+              : `Booked ${conflict.checkInDate} to ${conflict.checkOutDate}`;
+          return {
+            value: r.id,
+            label: `Room ${r.roomNumber} — ${r.categoryName} (${reason})`,
+          };
+        }
+      }
+      return {
+        value: r.id,
+        label: `Room ${r.roomNumber} — ${r.categoryName} (${capitalizeWord(r.status)})`,
+      };
+    });
+  }, [roomsForCategory, isActiveStayStatus, checkInDate, checkOutDate, occupiedWindows]);
 
   function validateSingleField(field: EditFieldName): string | null {
     switch (field) {
@@ -350,9 +417,25 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
   function handleCategoryChange(nextCategoryId: string) {
     setCategoryId(nextCategoryId);
     clearFieldError("categoryId");
+    setErrorBanner(null);
     const matchingRooms = rooms.filter((r) => r.categoryId === nextCategoryId);
     if (!matchingRooms.some((r) => r.id === roomId)) {
-      setRoomId(matchingRooms[0]?.id ?? "");
+      const hasValidRange = Boolean(checkInDate && checkOutDate && checkOutDate > checkInDate);
+      const preferredRoom =
+        (isActiveStayStatus && hasValidRange
+          ? matchingRooms.find(
+              (r) =>
+                r.status !== "maintenance" &&
+                r.status !== "cleaning" &&
+                !findRoomAvailabilityConflict({
+                  roomId: r.id,
+                  checkInDate,
+                  checkOutDate,
+                  windows: occupiedWindows,
+                }),
+            )
+          : undefined) ?? matchingRooms[0];
+      setRoomId(preferredRoom?.id ?? "");
       clearFieldError("roomId");
     }
   }
@@ -379,6 +462,13 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       showToast("Please fix the highlighted fields.", true);
+      return;
+    }
+
+    if (roomConflictWarning) {
+      setFieldErrors({ roomId: roomConflictWarning });
+      setErrorBanner(roomConflictWarning);
+      showToast(roomConflictWarning, true);
       return;
     }
 
@@ -431,6 +521,21 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
       const msg = err instanceof Error ? err.message : "Failed to save reservation.";
       setErrorBanner(msg);
       showToast(msg, true);
+      if (err instanceof ApiRequestError && err.status === 409) {
+        setFieldError("roomId", msg);
+        // Refresh occupancy windows in case another booking was created concurrently
+        apiJson<{ occupiedWindows?: RoomOccupiedWindow[] }>(
+          `/api/reservations/${encodeURIComponent(reservation.id)}`,
+        )
+          .then((fresh) => {
+            if (Array.isArray(fresh.occupiedWindows)) {
+              setOccupiedWindows(fresh.occupiedWindows);
+            }
+          })
+          .catch(() => {
+            // Keep existing message on transient refresh failure
+          });
+      }
     }
   }
 
@@ -474,9 +579,9 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
               data-design-text-token="body-md"
               className="font-body text-body-md text-on-surface-muted"
             >
-              {
-                "Create or modify booking dates, room allocation, guest details, and payment status at V Convention."
-              }
+              {reservation
+                ? `Create or modify booking dates, room allocation, guest details, and payment status at ${displayHotelName(reservation.hotelName)}.`
+                : "Create or modify booking dates, room allocation, guest details, and payment status."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
@@ -516,7 +621,8 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
                 type="submit"
                 form="reservation-form"
                 variant="primary"
-                disabled={loading || !reservation || isSaving}
+                disabled={loading || !reservation || isSaving || Boolean(roomConflictWarning)}
+                title={roomConflictWarning ?? undefined}
                 className={isSaving ? "cursor-wait" : ""}
               >
                 <svg
@@ -532,7 +638,11 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
                   <path d="M20 6 9 17l-5-5" />
                 </svg>
                 <span data-design-text-token="label-md">
-                  {isSaving ? "Saving..." : "Save Reservation"}
+                  {isSaving
+                    ? "Saving..."
+                    : fixedMode === "edit"
+                      ? "Update Reservation"
+                      : "Save Reservation"}
                 </span>
               </Button>
             </PermissionGate>
@@ -632,6 +742,8 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
                   setCheckInDate(e.target.value);
                   clearFieldError("checkInDate");
                   clearFieldError("checkOutDate");
+                  clearFieldError("roomId");
+                  setErrorBanner(null);
                 }}
                 onBlur={() => handleFieldBlur("checkInDate")}
                 className={inputClass(Boolean(fieldErrors.checkInDate))}
@@ -659,6 +771,8 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
                 onChange={(e) => {
                   setCheckOutDate(e.target.value);
                   clearFieldError("checkOutDate");
+                  clearFieldError("roomId");
+                  setErrorBanner(null);
                 }}
                 onBlur={() => handleFieldBlur("checkOutDate")}
                 className={inputClass(Boolean(fieldErrors.checkOutDate))}
@@ -711,19 +825,50 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
                 options={roomOptions}
                 placeholder="Select assigned room"
                 disabled={!reservation}
-                hasError={Boolean(fieldErrors.roomId)}
+                hasError={Boolean(fieldErrors.roomId || roomConflictWarning)}
                 onChange={(next) => {
                   setRoomId(next);
                   clearFieldError("roomId");
+                  setErrorBanner(null);
                 }}
                 onBlur={() => handleFieldBlur("roomId")}
               />
-              {fieldErrors.roomId ? (
+              {fieldErrors.roomId && fieldErrors.roomId !== roomConflictWarning ? (
                 <p role="alert" className="font-supporting text-supporting-sm text-error">
                   {fieldErrors.roomId}
                 </p>
               ) : null}
             </div>
+
+            {roomConflictWarning ? (
+              <div
+                role="alert"
+                className="md:col-span-2 flex items-start gap-2.5 px-gutter-md py-gutter-sm rounded-control border border-amber-300 bg-warning-container text-on-warning-container font-body text-body-md"
+              >
+                <svg
+                  className="w-5 h-5 shrink-0 mt-0.5 text-amber-700"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                  <path d="M12 9v4" />
+                  <path d="M12 17h.01" />
+                </svg>
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-label text-label-md">
+                    {"Room Unavailable for Selected Dates"}
+                  </span>
+                  <span className="font-supporting text-supporting-sm">
+                    {roomConflictWarning}
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-1.5">
               <label

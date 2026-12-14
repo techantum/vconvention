@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
-import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName } from "@/lib/hotels/hotel-display";
 import { todayIsoDate } from "@/lib/rooms/rules";
 
@@ -180,7 +180,19 @@ function resolveDefaultHotelId(hotels: HotelOption[]): string {
   return vConvention?.id ?? hotels[0]?.id ?? "";
 }
 
-export function CheckInsContent() {
+type CheckInsContentProps = {
+  pageMode?: "list" | "form";
+  actionId?: string;
+  actionRecordKind?: string;
+  actionHotelId?: string;
+};
+
+export function CheckInsContent({
+  pageMode = "list",
+  actionId = "",
+  actionRecordKind = "",
+  actionHotelId = "",
+}: CheckInsContentProps = {}) {
   const router = useRouter();
 
   const [serverToday, setServerToday] = useState(() => todayIsoDate());
@@ -195,7 +207,7 @@ export function CheckInsContent() {
   const [arrivals, setArrivals] = useState<CheckInArrivalDto[]>([]);
   const [availableRooms, setAvailableRooms] = useState<AvailableRoomOption[]>([]);
 
-  const [hotelFilter, setHotelFilter] = useState("");
+  const [hotelFilter, setHotelFilter] = useState(actionHotelId);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -228,6 +240,46 @@ export function CheckInsContent() {
     const timer = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (pageMode !== "list") return;
+    const message = getRouteState<{ message?: string }>("check-in-action-toast").message;
+    if (!message) return;
+    setRouteState("check-in-action-toast", {});
+    const timer = setTimeout(() => showToast(message), 0);
+    return () => clearTimeout(timer);
+  }, [pageMode, showToast]);
+
+  const prepareCheckInForm = useCallback(
+    (item: CheckInArrivalDto, rooms: AvailableRoomOption[]) => {
+      setCheckInTarget(item);
+      setModalError(null);
+      const matchingRooms = rooms.filter((room) => room.hotelId === item.hotelId);
+      const categoryRooms = item.categoryId
+        ? matchingRooms.filter((room) => room.categoryId === item.categoryId)
+        : matchingRooms;
+
+      if (item.roomId && item.roomReadinessKey === "ready") {
+        setSelectedRoomId(item.roomId);
+      } else if (categoryRooms[0]) {
+        setSelectedRoomId(categoryRooms[0].id);
+      } else if (matchingRooms[0]) {
+        setSelectedRoomId(matchingRooms[0].id);
+      } else {
+        setSelectedRoomId(item.roomId ?? "");
+      }
+
+      const proof =
+        item.idProofType === "passport" || item.idProofType === "dl" ? item.idProofType : "aadhaar";
+      setIdProofType(proof);
+      setIdVerified(true);
+      setCollectBalance(item.balanceDue > 0);
+      setCollectedAmount(item.balanceDue > 0 ? String(Math.round(item.balanceDue)) : "0");
+      setPaymentMode("upi");
+      setRemarks("");
+    },
+    [],
+  );
 
   const fetchCheckIns = useCallback(async () => {
     const params = new URLSearchParams();
@@ -294,6 +346,16 @@ export function CheckInsContent() {
         if (cancelled) return;
         setErrorBanner(null);
         applyWorkspaceData(data);
+        if (pageMode === "form" && actionId) {
+          const target = data.arrivals.find(
+            (item) => item.id === actionId && item.recordKind === actionRecordKind,
+          );
+          if (target) {
+            prepareCheckInForm(target, data.availableRooms);
+          } else {
+            setErrorBanner("Check-in record not found.");
+          }
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -309,7 +371,15 @@ export function CheckInsContent() {
     return () => {
       cancelled = true;
     };
-  }, [fetchCheckIns, applyWorkspaceData, router]);
+  }, [
+    fetchCheckIns,
+    applyWorkspaceData,
+    router,
+    pageMode,
+    actionId,
+    actionRecordKind,
+    prepareCheckInForm,
+  ]);
 
   const defaultHotelId = useMemo(() => resolveDefaultHotelId(hotels), [hotels]);
 
@@ -354,34 +424,6 @@ export function CheckInsContent() {
     const start = (safePage - 1) * pageSize;
     return arrivals.slice(start, start + pageSize);
   }, [arrivals, pageSize, safePage]);
-
-  function openCheckInModal(item: CheckInArrivalDto) {
-    setCheckInTarget(item);
-    setModalError(null);
-    const matchingRooms = availableRooms.filter((r) => r.hotelId === item.hotelId);
-    const categoryRooms = item.categoryId
-      ? matchingRooms.filter((r) => r.categoryId === item.categoryId)
-      : matchingRooms;
-
-    if (item.roomId && item.roomReadinessKey === "ready") {
-      setSelectedRoomId(item.roomId);
-    } else if (categoryRooms.length > 0 && categoryRooms[0]) {
-      setSelectedRoomId(categoryRooms[0].id);
-    } else if (matchingRooms.length > 0 && matchingRooms[0]) {
-      setSelectedRoomId(matchingRooms[0].id);
-    } else {
-      setSelectedRoomId(item.roomId ?? "");
-    }
-
-    const proof =
-      item.idProofType === "passport" || item.idProofType === "dl" ? item.idProofType : "aadhaar";
-    setIdProofType(proof);
-    setIdVerified(true);
-    setCollectBalance(item.balanceDue > 0);
-    setCollectedAmount(item.balanceDue > 0 ? String(Math.round(item.balanceDue)) : "0");
-    setPaymentMode("upi");
-    setRemarks("");
-  }
 
   const modalRoomCandidates = useMemo(() => {
     if (!checkInTarget) return [];
@@ -488,12 +530,10 @@ export function CheckInsContent() {
         }),
       });
 
-      setCheckInTarget(null);
-      showToast(
-        `${res.checkedIn.guestName} checked into Room ${res.checkedIn.roomNumber}. Room status updated to Occupied.`,
-        false,
-      );
-      await loadWorkspace();
+      setRouteState("check-in-action-toast", {
+        message: `${res.checkedIn.guestName} checked into Room ${res.checkedIn.roomNumber}. Room status updated to Occupied.`,
+      });
+      router.push("/dashboard/check-ins");
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
@@ -506,7 +546,12 @@ export function CheckInsContent() {
   }
 
   return (
-    <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+    <>
+      <main
+      className={
+        pageMode === "form" ? "hidden" : "flex-1 p-gutter-xl flex flex-col gap-gutter-xl"
+      }
+    >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg">
         <div className="flex flex-col gap-gutter-xs">
           <h1
@@ -793,7 +838,14 @@ export function CheckInsContent() {
                           ) : item.actionMode === "assign_and_check_in" ? (
                             <button
                               type="button"
-                              onClick={() => openCheckInModal(item)}
+                              onClick={() => {
+                                const params = new URLSearchParams({
+                                  id: item.id,
+                                  recordKind: item.recordKind,
+                                  hotelId: item.hotelId,
+                                });
+                                router.push(`/dashboard/check-ins/complete?${params.toString()}`);
+                              }}
                               className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                             >
                               {"Assign & Check-In"}
@@ -801,7 +853,14 @@ export function CheckInsContent() {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => openCheckInModal(item)}
+                              onClick={() => {
+                                const params = new URLSearchParams({
+                                  id: item.id,
+                                  recordKind: item.recordKind,
+                                  hotelId: item.hotelId,
+                                });
+                                router.push(`/dashboard/check-ins/complete?${params.toString()}`);
+                              }}
                               className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                             >
                               {"Complete Check-In"}
@@ -828,50 +887,31 @@ export function CheckInsContent() {
           itemLabel="arrivals"
         />
       </section>
+      </main>
 
-      {checkInTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="checkin-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
-        >
-          <div className="bg-surface-card border border-border rounded-card shadow-lg w-full max-w-lg overflow-hidden">
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2
-                  id="checkin-modal-title"
-                  className="font-section text-section-heading text-on-surface"
-                >
-                  {checkInTarget.actionMode === "assign_and_check_in"
-                    ? "Assign Room & Complete Check-In"
-                    : "Complete Guest Check-In"}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted">
-                  {`${checkInTarget.bookingCode} • ${checkInTarget.guestName} (${checkInTarget.sourceLabel})`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheckInTarget(null)}
-                aria-label="Close check-in dialog"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-control text-on-surface-muted hover:bg-surface-muted cursor-pointer"
-              >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+      {pageMode === "form" && checkInTarget ? (
+        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+            <div>
+              <h1 className="font-title text-page-title text-on-surface">
+                {checkInTarget.actionMode === "assign_and_check_in"
+                  ? "Assign Room & Complete Check-In"
+                  : "Complete Guest Check-In"}
+              </h1>
+              <p className="mt-1 font-body text-body-md text-on-surface-muted">
+                {`${checkInTarget.bookingCode} • ${checkInTarget.guestName} • ${checkInTarget.hotelName}`}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/check-ins")}
+              className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+            >
+              Back to Check-Ins
+            </button>
+          </div>
 
+          <section className="bg-surface-card border border-border rounded-card overflow-hidden">
             <div className="p-gutter-xl flex flex-col gap-gutter-lg">
               <div className="p-gutter-md rounded-control bg-surface border border-border grid grid-cols-2 gap-gutter-md text-body-md">
                 <div>
@@ -1065,7 +1105,7 @@ export function CheckInsContent() {
               <button
                 type="button"
                 disabled={isSubmittingCheckIn}
-                onClick={() => setCheckInTarget(null)}
+                onClick={() => router.push("/dashboard/check-ins")}
                 className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
               >
                 Cancel
@@ -1099,8 +1139,28 @@ export function CheckInsContent() {
                 {isSubmittingCheckIn ? "Checking In..." : "Confirm Check-In"}
               </button>
             </div>
+          </section>
+        </main>
+      ) : null}
+
+      {pageMode === "form" && !checkInTarget ? (
+        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+            <div>
+              <h1 className="font-title text-page-title text-on-surface">Complete Guest Check-In</h1>
+              <p className="mt-1 font-body text-body-md text-on-surface-muted">
+                {loading ? "Loading the selected arrival..." : errorBanner ?? "Check-in record not found."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/check-ins")}
+              className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+            >
+              Back to Check-Ins
+            </button>
           </div>
-        </div>
+        </main>
       ) : null}
 
       {toast ? (
@@ -1142,6 +1202,6 @@ export function CheckInsContent() {
           <span>{toast.message}</span>
         </div>
       ) : null}
-    </main>
+    </>
   );
 }

@@ -435,9 +435,20 @@ export function AllReservationsContent() {
           params.set("hotelId", hotelIdParam);
         }
         const qs = params.toString();
-        const data = await apiJson<ReservationsWorkspaceResponse>(
+        let data = await apiJson<ReservationsWorkspaceResponse>(
           `/api/reservations${qs ? `?${qs}` : ""}`,
         );
+        const availableHotels = data.hotels ?? [];
+        if (hotelIdParam === "all" && availableHotels.length > 0) {
+          const defaultId = pickDefaultVConventionHotelId(availableHotels);
+          if (defaultId) {
+            const defaultParams = new URLSearchParams({ hotelId: defaultId });
+            data = await apiJson<ReservationsWorkspaceResponse>(
+              `/api/reservations?${defaultParams.toString()}`,
+            );
+            setSelectedHotelId(defaultId);
+          }
+        }
         const fetchedHotels = data.hotels ?? [];
         setHotels(fetchedHotels);
         const nextSources = data.sources ?? [];
@@ -447,12 +458,6 @@ export function AllReservationsContent() {
         );
         setSummary(data.summary);
         setReservations(data.reservations ?? []);
-        if (hotelIdParam === "all" && fetchedHotels.length > 0) {
-          const defaultId = pickDefaultVConventionHotelId(fetchedHotels);
-          if (defaultId) {
-            setSelectedHotelId(defaultId);
-          }
-        }
       } catch (err: unknown) {
         if (err instanceof ApiRequestError && err.status === 401) {
           router.replace("/login");
@@ -1080,7 +1085,9 @@ export function AllReservationsContent() {
                 ) : (
                   paginatedReservations.map((item) => {
                     const cancelDisabled =
-                      item.status === "cancelled" || item.status === "checked_out";
+                      item.status === "cancelled" ||
+                      item.status === "checked_in" ||
+                      item.status === "checked_out";
                     return (
                       <tr
                         key={item.id}
