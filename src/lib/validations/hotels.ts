@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidPhoneString, parsePhoneString } from "@/lib/utils/phone";
 
 const optionalTrimmed = (max: number) =>
   z.preprocess(
@@ -20,13 +21,10 @@ const optionalPhone = z.preprocess(
     .string()
     .max(40)
     .refine(
-      (value) => {
-        if (!/^\+?[\d\s()-]+$/.test(value)) return false;
-        const digits = value.replace(/\D/g, "");
-        return digits.length >= 10 && digits.length <= 15;
-      },
-      "Enter a valid mobile number (10 to 15 digits).",
+      (value) => isValidPhoneString(value, { allowLandline: true }),
+      "Enter a valid mobile number",
     )
+    .transform((value) => parsePhoneString(value, { allowLandline: true })?.normalized ?? value)
     .nullable()
     .optional(),
 );

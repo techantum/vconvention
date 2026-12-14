@@ -172,6 +172,7 @@ export function StayExtensionsContent() {
     if (hotelFilter !== "all") params.set("hotelId", hotelFilter);
     if (categoryFilter !== "all") params.set("categoryId", categoryFilter);
     if (searchQuery.trim()) params.set("q", searchQuery.trim());
+    params.set("activeOnly", "true");
 
     const qs = params.toString();
     return apiJson<StayExtensionsWorkspaceResponse>(`/api/stay-extensions${qs ? `?${qs}` : ""}`);
@@ -297,6 +298,7 @@ export function StayExtensionsContent() {
           <button
             type="button"
             onClick={() => {
+              setRouteState("stay-extension-prefill", {});
               setRouteState("stay-extensions", {
                 hotelId: hotelFilter !== "all" ? hotelFilter : undefined,
               });

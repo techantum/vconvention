@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   miscellaneousCharges,
@@ -15,8 +15,11 @@ import {
   type AccessContext,
 } from "@/lib/permissions/access";
 import {
-  blockOverlapsStay,
-  staysOverlap,
+  findRoomAvailabilityConflict,
+  formatRoomConflictWarning,
+  type RoomOccupiedWindow,
+} from "@/lib/reservations/availability";
+import {
   todayIsoDate,
   type RoomStatus,
 } from "@/lib/rooms/rules";
@@ -440,6 +443,121 @@ export async function listReservationsWorkspace(userId: string, query: ListReser
   };
 }
 
+type DbOrTx = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function listHotelOccupiedWindows(
+  executor: DbOrTx,
+  hotelId: string,
+  options?: {
+    roomId?: string;
+    excludeAllocationId?: string | null;
+    excludeWalkInId?: string | null;
+  },
+): Promise<RoomOccupiedWindow[]> {
+  const { roomId, excludeAllocationId, excludeWalkInId } = options ?? {};
+
+  const allocConditions = [
+    eq(roomAllocations.hotelId, hotelId),
+    inArray(roomAllocations.status, ["confirmed", "checked_in"]),
+  ];
+  if (roomId) allocConditions.push(eq(roomAllocations.roomId, roomId));
+  if (excludeAllocationId) allocConditions.push(ne(roomAllocations.id, excludeAllocationId));
+
+  const walkInConditions = [
+    eq(walkInBookings.hotelId, hotelId),
+    inArray(walkInBookings.bookingStatus, ["confirmed", "checked_in"]),
+  ];
+  if (roomId) walkInConditions.push(eq(walkInBookings.roomId, roomId));
+  if (excludeWalkInId) walkInConditions.push(ne(walkInBookings.id, excludeWalkInId));
+  if (excludeAllocationId) {
+    const excludeLinkedAlloc = or(
+      isNull(walkInBookings.allocationId),
+      ne(walkInBookings.allocationId, excludeAllocationId),
+    );
+    if (excludeLinkedAlloc) walkInConditions.push(excludeLinkedAlloc);
+  }
+
+  const blockConditions = [eq(roomBlocks.hotelId, hotelId), eq(roomBlocks.status, "active")];
+  if (roomId) blockConditions.push(eq(roomBlocks.roomId, roomId));
+
+  const [allocRows, walkInRows, blockRows] = await Promise.all([
+    executor
+      .select({
+        id: roomAllocations.id,
+        roomId: roomAllocations.roomId,
+        reservationCode: roomAllocations.reservationCode,
+        guestName: roomAllocations.guestName,
+        checkInDate: roomAllocations.checkInDate,
+        checkOutDate: roomAllocations.checkOutDate,
+      })
+      .from(roomAllocations)
+      .where(and(...allocConditions)),
+    executor
+      .select({
+        allocationId: walkInBookings.allocationId,
+        roomId: walkInBookings.roomId,
+        bookingCode: walkInBookings.bookingCode,
+        guestName: walkInBookings.guestName,
+        checkInDate: walkInBookings.checkInDate,
+        checkOutDate: walkInBookings.checkOutDate,
+      })
+      .from(walkInBookings)
+      .where(and(...walkInConditions)),
+    executor
+      .select({
+        roomId: roomBlocks.roomId,
+        reason: roomBlocks.reason,
+        startDate: roomBlocks.startDate,
+        endDate: roomBlocks.endDate,
+      })
+      .from(roomBlocks)
+      .where(and(...blockConditions)),
+  ]);
+
+  const allocById = new Map(allocRows.map((a) => [a.id, a]));
+  const windows: RoomOccupiedWindow[] = allocRows.map((row) => ({
+    kind: "booking",
+    roomId: row.roomId,
+    bookingCode: row.reservationCode,
+    guestName: row.guestName,
+    checkInDate: row.checkInDate,
+    checkOutDate: row.checkOutDate,
+  }));
+
+  for (const walkIn of walkInRows) {
+    const linkedAlloc = walkIn.allocationId ? allocById.get(walkIn.allocationId) : undefined;
+    if (
+      linkedAlloc &&
+      linkedAlloc.roomId === walkIn.roomId &&
+      linkedAlloc.checkInDate === walkIn.checkInDate &&
+      linkedAlloc.checkOutDate === walkIn.checkOutDate
+    ) {
+      continue;
+    }
+    windows.push({
+      kind: "booking",
+      roomId: walkIn.roomId,
+      bookingCode: walkIn.bookingCode,
+      guestName: walkIn.guestName,
+      checkInDate: walkIn.checkInDate,
+      checkOutDate: walkIn.checkOutDate,
+    });
+  }
+
+  for (const block of blockRows) {
+    windows.push({
+      kind: "block",
+      roomId: block.roomId,
+      bookingCode: "ROOM BLOCK",
+      guestName: block.reason.replace(/_/g, " "),
+      checkInDate: block.startDate,
+      checkOutDate: block.endDate,
+    });
+  }
+
+  return windows;
+}
+
 export async function getReservationDetailForEdit(userId: string, reservationId: string) {
   const access = await requireActiveAccess(userId);
   const scope = resolveHotelScopeForReservations(access);
@@ -451,9 +569,13 @@ export async function getReservationDetailForEdit(userId: string, reservationId:
     throw new AppError(403, "FORBIDDEN", "You do not have access to this reservation.");
   }
 
-  const [hotelCategories, hotelRooms] = await Promise.all([
+  const [hotelCategories, hotelRooms, occupiedWindows] = await Promise.all([
     listCategoriesByHotels([row.hotelId], false),
     listRoomsWithFilters({ hotelIds: [row.hotelId] }),
+    listHotelOccupiedWindows(db, row.hotelId, {
+      excludeAllocationId: row.allocationId,
+      excludeWalkInId: row.walkInId,
+    }),
   ]);
 
   return {
@@ -474,6 +596,7 @@ export async function getReservationDetailForEdit(userId: string, reservationId:
         floor: r.floor,
         status: r.status,
       })),
+    occupiedWindows,
   };
 }
 
@@ -564,49 +687,23 @@ export async function updateReservation(
         );
       }
 
-      const otherAllocations = await tx
-        .select({
-          id: roomAllocations.id,
-          reservationCode: roomAllocations.reservationCode,
-          checkInDate: roomAllocations.checkInDate,
-          checkOutDate: roomAllocations.checkOutDate,
-        })
-        .from(roomAllocations)
-        .where(
-          and(
-            eq(roomAllocations.roomId, targetRoom.id),
-            inArray(roomAllocations.status, ["confirmed", "checked_in"]),
-            existing.allocationId ? ne(roomAllocations.id, existing.allocationId) : undefined,
-          ),
-        );
+      const occupiedWindows = await listHotelOccupiedWindows(tx, existing.hotelId, {
+        roomId: targetRoom.id,
+        excludeAllocationId: existing.allocationId,
+        excludeWalkInId: existing.walkInId,
+      });
 
-      const conflictingAlloc = otherAllocations.find((alloc) =>
-        staysOverlap(alloc.checkInDate, alloc.checkOutDate, input.checkInDate, input.checkOutDate),
-      );
-      if (conflictingAlloc) {
+      const conflict = findRoomAvailabilityConflict({
+        roomId: targetRoom.id,
+        checkInDate: input.checkInDate,
+        checkOutDate: input.checkOutDate,
+        windows: occupiedWindows,
+      });
+      if (conflict) {
         throw new AppError(
           409,
-          "ROOM_ALREADY_ALLOCATED",
-          `Room ${targetRoom.room_number} is already booked (${conflictingAlloc.reservationCode}) for overlapping dates.`,
-        );
-      }
-
-      const activeBlocks = await tx
-        .select({
-          startDate: roomBlocks.startDate,
-          endDate: roomBlocks.endDate,
-        })
-        .from(roomBlocks)
-        .where(and(eq(roomBlocks.roomId, targetRoom.id), eq(roomBlocks.status, "active")));
-
-      const overlappingBlock = activeBlocks.find((blk) =>
-        blockOverlapsStay(blk.startDate, blk.endDate, input.checkInDate, input.checkOutDate),
-      );
-      if (overlappingBlock) {
-        throw new AppError(
-          409,
-          "ROOM_BLOCKED",
-          `Room ${targetRoom.room_number} is blocked (${overlappingBlock.startDate} to ${overlappingBlock.endDate}).`,
+          conflict.kind === "block" ? "ROOM_BLOCKED" : "ROOM_ALREADY_ALLOCATED",
+          formatRoomConflictWarning(conflict, targetRoom.room_number),
         );
       }
 
@@ -765,6 +862,9 @@ export async function cancelReservation(userId: string, reservationId: string) {
   }
   if (existing.status === "checked_out") {
     throw new AppError(400, "ALREADY_CHECKED_OUT", "Checked-out reservations cannot be cancelled.");
+  }
+  if (existing.status === "checked_in") {
+    throw new AppError(400, "ALREADY_CHECKED_IN", "Checked-in reservations cannot be cancelled.");
   }
 
   const cancelledRow = await db.transaction(async (tx) => {

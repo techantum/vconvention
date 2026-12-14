@@ -1,10 +1,15 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
+import { isValidPhoneString, parsePhoneString } from "@/lib/utils/phone";
 import { apiSuccess, toErrorResponse } from "@/lib/utils/api";
 import { lookupGuestByPhone } from "@/server/services/walk-in-booking-service";
 
 const guestLookupQuerySchema = z.object({
-  phone: z.string().trim().regex(/^[6-9]\d{9}$/, "Valid 10-digit mobile number required."),
+  phone: z
+    .string()
+    .trim()
+    .refine((val) => isValidPhoneString(val), "Valid mobile number required.")
+    .transform((val) => parsePhoneString(val)?.normalized ?? val),
   hotelId: z.string().uuid().optional(),
 });
 

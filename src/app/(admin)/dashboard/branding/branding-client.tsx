@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Select } from "@/components/ui/select";
-import { COUNTRY_CODES } from "@/lib/constants/country-codes";
+import { splitPhoneNumber, validateNationalMobile } from "@/lib/utils/phone";
 
 export type BrandingData = {
   companyName: string;
@@ -255,30 +256,13 @@ function normalizeHex(raw: string): string | null {
   return /^#[0-9A-Fa-f]{6}$/.test(val) ? val.toUpperCase() : null;
 }
 
-function splitPhone(raw: string | null): { countryCode: string; contactPhone: string } {
-  if (!raw) return { countryCode: "+91", contactPhone: "" };
-  const compact = raw.replace(/\s+/g, "");
-  const sortedCodes = [...COUNTRY_CODES].sort((a, b) => b.code.length - a.code.length);
-  for (const item of sortedCodes) {
-    if (compact.startsWith(item.code)) {
-      const rest = compact.slice(item.code.length).replace(/\D/g, "").slice(0, 10);
-      return { countryCode: item.code, contactPhone: rest };
-    }
-  }
-  const match = compact.match(/^(\+\d{1,4})(\d+)$/);
-  if (match) {
-    return { countryCode: match[1], contactPhone: match[2].slice(0, 10) };
-  }
-  return { countryCode: "+91", contactPhone: compact.replace(/\D/g, "").slice(0, 10) };
-}
-
 function toFormValues(data: BrandingData): FormValues {
-  const phone = splitPhone(data.contactPhone);
+  const phone = splitPhoneNumber(data.contactPhone);
   return {
     companyName: data.companyName || "VCONVENTION",
     contactEmail: data.contactEmail ?? "",
     countryCode: phone.countryCode,
-    contactPhone: phone.contactPhone,
+    contactPhone: phone.nationalNumber,
     contactAddress: data.contactAddress ?? "",
     primaryButtonColor: normalizeHex(data.primaryButtonColor) ?? "#4F46E5",
     primaryButtonTextColor: normalizeHex(data.primaryButtonTextColor) ?? "#FFFFFF",
@@ -334,6 +318,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 function validateContactField(
   key: "companyName" | "contactEmail" | "contactPhone",
   rawValue: string,
+  countryCode = "+91",
 ): string | null {
   const val = rawValue.trim();
   if (key === "companyName") {
@@ -346,14 +331,12 @@ function validateContactField(
     return EMAIL_REGEX.test(val) ? null : "Enter a valid email address (e.g., info@example.com).";
   }
   if (key === "contactPhone") {
-    if (!val) return null;
-    return /^\d{10}$/.test(val) ? null : "Phone number must be exactly 10 digits.";
+    return validateNationalMobile(countryCode, val, {
+      allowLandline: true,
+      invalidMessage: "Enter a valid mobile number",
+    });
   }
   return null;
-}
-
-function sanitizePhoneDigits(raw: string): string {
-  return raw.replace(/\D/g, "").slice(0, 10);
 }
 
 const inputClass =
@@ -380,13 +363,9 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ Settings: true });
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
-  const [countrySearch, setCountrySearch] = useState("");
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const faviconInputRef = useRef<HTMLInputElement>(null);
-  const countryDropdownRef = useRef<HTMLDivElement>(null);
-  const countrySearchInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const {
@@ -469,32 +448,6 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
   }, [faviconUrl]);
 
   useEffect(() => {
-    if (!countryDropdownOpen) return;
-    countrySearchInputRef.current?.focus();
-    function handleOutsideClick(event: MouseEvent) {
-      if (
-        countryDropdownRef.current &&
-        !countryDropdownRef.current.contains(event.target as Node)
-      ) {
-        setCountryDropdownOpen(false);
-        setCountrySearch("");
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setCountryDropdownOpen(false);
-        setCountrySearch("");
-      }
-    }
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [countryDropdownOpen]);
-
-  useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -511,14 +464,22 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
     if (key === "companyName" || key === "contactEmail" || key === "contactPhone") {
       setFieldErrors((prev) => {
         if (!prev[key]) return prev;
-        const nextErr = validateContactField(key, value);
+        const nextErr = validateContactField(
+          key,
+          value,
+          key === "contactPhone" ? form.countryCode : undefined,
+        );
         return { ...prev, [key]: nextErr ?? undefined };
       });
     }
   }
 
   function blurContactField(key: "companyName" | "contactEmail" | "contactPhone") {
-    const err = validateContactField(key, form[key]);
+    const err = validateContactField(
+      key,
+      form[key],
+      key === "contactPhone" ? form.countryCode : undefined,
+    );
     setFieldErrors((prev) => ({ ...prev, [key]: err ?? undefined }));
   }
 
@@ -532,7 +493,11 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
   async function handleSave() {
     const nextErrors: Partial<Record<keyof FormValues, string>> = {};
     for (const key of ["companyName", "contactEmail", "contactPhone"] as const) {
-      const err = validateContactField(key, form[key]);
+      const err = validateContactField(
+        key,
+        form[key],
+        key === "contactPhone" ? form.countryCode : undefined,
+      );
       if (err) nextErrors[key] = err;
     }
     if (Object.keys(nextErrors).length > 0) {
@@ -960,130 +925,29 @@ export function BrandingClient({ initialBranding }: { initialBranding: BrandingD
                 <label htmlFor="contactPhone" className="text-[13px] font-medium text-on-surface">
                   Phone
                 </label>
-                <div className="flex items-center gap-2">
-                  <div ref={countryDropdownRef} className="relative shrink-0">
-                    <button
-                      id="countryCode"
-                      type="button"
-                      data-dropdown-trigger="true"
-                      aria-label="Country code"
-                      aria-haspopup="listbox"
-                      aria-expanded={countryDropdownOpen}
-                      onClick={() => {
-                        setCountryDropdownOpen((open) => {
-                          if (open) setCountrySearch("");
-                          return !open;
-                        });
-                      }}
-                      className="flex h-10 w-[116px] items-center justify-between gap-2 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface transition-colors duration-150 hover:border-on-surface-muted/50 focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
-                    >
-                      <span className="truncate font-medium">
-                        {(() => {
-                          const match = COUNTRY_CODES.find((c) => c.code === form.countryCode);
-                          return match ? `${match.iso} ${match.code}` : form.countryCode;
-                        })()}
-                      </span>
-                      <svg
-                        className={`h-4 w-4 shrink-0 text-on-surface-muted transition-transform duration-150 ${
-                          countryDropdownOpen ? "rotate-180" : ""
-                        }`}
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-
-                    {countryDropdownOpen ? (
-                      <div className="absolute top-full left-0 z-30 mt-1.5 w-64 overflow-hidden rounded-card border border-border bg-surface-card shadow-lg">
-                        <div className="border-b border-border p-2">
-                          <input
-                            ref={countrySearchInputRef}
-                            type="text"
-                            value={countrySearch}
-                            onChange={(e) => setCountrySearch(e.target.value)}
-                            placeholder="Search country or code..."
-                            aria-label="Search country or dial code"
-                            className="h-9 w-full rounded-control border border-border bg-surface px-2.5 text-xs text-on-surface outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                          />
-                        </div>
-                        <ul
-                          role="listbox"
-                          aria-label="Select country code"
-                          className="max-h-56 overflow-y-auto p-1"
-                        >
-                          {(() => {
-                            const q = countrySearch.trim().toLowerCase();
-                            const filtered = q
-                              ? COUNTRY_CODES.filter(
-                                  (c) =>
-                                    c.name.toLowerCase().includes(q) ||
-                                    c.iso.toLowerCase().includes(q) ||
-                                    c.code.includes(q) ||
-                                    c.code.slice(1).includes(q),
-                                )
-                              : COUNTRY_CODES;
-                            if (filtered.length === 0) {
-                              return (
-                                <li className="px-3 py-2 text-center text-xs text-on-surface-muted">
-                                  No matching country
-                                </li>
-                              );
-                            }
-                            return filtered.map((c) => {
-                              const selected = c.code === form.countryCode;
-                              return (
-                                <li key={`${c.iso}-${c.code}`} role="option" aria-selected={selected}>
-                                  <button
-                                    type="button"
-                                    data-dropdown-trigger="true"
-                                    onClick={() => {
-                                      updateField("countryCode", c.code);
-                                      setCountryDropdownOpen(false);
-                                      setCountrySearch("");
-                                    }}
-                                    className={`flex w-full items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left text-sm transition-colors duration-150 ${
-                                      selected
-                                        ? "bg-primary-container font-medium text-primary"
-                                        : "text-on-surface hover:bg-surface-muted"
-                                    }`}
-                                  >
-                                    <span className="truncate">
-                                      <span className="font-medium">{c.iso}</span>{" "}
-                                      <span className="text-on-surface-muted">{c.name}</span>
-                                    </span>
-                                    <span className="shrink-0 font-medium">{c.code}</span>
-                                  </button>
-                                </li>
-                              );
-                            });
-                          })()}
-                        </ul>
-                      </div>
-                    ) : null}
-                  </div>
-                  <input
-                    id="contactPhone"
-                    name="contactPhone"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel-national"
-                    maxLength={10}
-                    pattern="^\d{10}$"
-                    placeholder="9876543210"
-                    aria-invalid={Boolean(fieldErrors.contactPhone)}
-                    aria-describedby={fieldErrors.contactPhone ? "contactPhone-error" : undefined}
-                    value={form.contactPhone}
-                    onChange={(e) => updateField("contactPhone", sanitizePhoneDigits(e.target.value))}
-                    onBlur={() => blurContactField("contactPhone")}
-                    className={fieldErrors.contactPhone ? inputErrorClass : inputClass}
-                  />
-                </div>
+                <PhoneInput
+                  id="contactPhone"
+                  countrySelectId="countryCode"
+                  name="contactPhone"
+                  countryCode={form.countryCode}
+                  nationalNumber={form.contactPhone}
+                  hasError={Boolean(fieldErrors.contactPhone)}
+                  ariaDescribedBy={fieldErrors.contactPhone ? "contactPhone-error" : undefined}
+                  placeholder="9876543210"
+                  onPhoneChange={(nextCode, nextNumber) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      countryCode: nextCode,
+                      contactPhone: nextNumber,
+                    }));
+                    setFieldErrors((prev) => {
+                      if (!prev.contactPhone) return prev;
+                      const nextErr = validateContactField("contactPhone", nextNumber, nextCode);
+                      return { ...prev, contactPhone: nextErr ?? undefined };
+                    });
+                  }}
+                  onBlur={() => blurContactField("contactPhone")}
+                />
                 {fieldErrors.contactPhone ? (
                   <p id="contactPhone-error" role="alert" className="text-xs text-error">
                     {fieldErrors.contactPhone}
