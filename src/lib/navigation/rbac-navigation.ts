@@ -131,6 +131,9 @@ export function resolveActiveNavHref(pathname: string): string {
   if (normalized.startsWith("/dashboard/dropdown-settings/")) {
     return "/dashboard/dropdown-settings";
   }
+  if (normalized.startsWith("/dashboard/employee-management/")) {
+    return "/dashboard/employee-management";
+  }
   if (normalized.startsWith("/dashboard/stay-extensions/")) {
     return "/dashboard/stay-extensions";
   }

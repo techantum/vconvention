@@ -12,6 +12,7 @@ const BEDDING_CONFIGURATION_KEY = "bedding_configuration";
 const DEFAULT_MEAL_PLAN_KEY = "default_meal_plan";
 const SHIFT_WINDOW_KEY = "shift_window";
 const ID_PROOF_TYPE_KEY = "id_proof_type";
+const EMPLOYEE_ROLE_KEY = "employee_role";
 
 async function ensureGroup(
   key: string,
@@ -139,6 +140,16 @@ const DEFAULT_GROUPS = [
       { label: "Driving License", value: "dl", sortOrder: 3 },
     ],
   },
+  {
+    key: EMPLOYEE_ROLE_KEY,
+    name: "Employee Role",
+    description: "Employee roles selectable in Employee Management.",
+    defaults: [
+      { label: "Service Manager", value: "service_manager", sortOrder: 1 },
+      { label: "Inspector", value: "inspector", sortOrder: 2 },
+      { label: "Cleaning Staff", value: "cleaning_staff", sortOrder: 3 },
+    ],
+  },
 ] as const;
 
 const DEFAULT_GROUP_ORDER = new Map<string, number>(
@@ -232,7 +243,9 @@ export async function GET(request: Request) {
                   ? "Service Manager Assignments"
                   : g.key === ID_PROOF_TYPE_KEY
                     ? "Walk-In Booking"
-                    : "Custom Dropdown",
+                    : g.key === EMPLOYEE_ROLE_KEY
+                      ? "Employee Management"
+                      : "Custom Dropdown",
       description: g.description ?? "",
       options: allRows
         .filter((row) => row.groupId === g.id && (activeOnly ? row.isActive : true))

@@ -1120,3 +1120,29 @@ export const invoices = pgTable(
     check("invoices_status_valid", sql`${table.status} IN ('draft', 'issued', 'void')`),
   ],
 );
+
+/** Hotel Management – Employees directory scoped to a Hotel Organisation. */
+export const employees = pgTable(
+  "employees",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hotelId: uuid("hotel_id")
+      .notNull()
+      .references(() => hotels.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    role: text("role").notNull(),
+    floor: text("floor").notNull(),
+    rooms: text("rooms"),
+    shift: text("shift").notNull(),
+    phone: text("phone"),
+    email: text("email"),
+    status: hotelStatus("status").default("active").notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("employees_hotel_status_idx").on(table.hotelId, table.status),
+    index("employees_hotel_created_idx").on(table.hotelId, table.createdAt),
+  ],
+);
