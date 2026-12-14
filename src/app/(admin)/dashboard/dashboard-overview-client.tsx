@@ -15,6 +15,7 @@ import {
   canViewNavResource,
   type SidebarAccessProfile,
 } from "@/lib/navigation/rbac-navigation";
+import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 type DashboardTab = "overview" | "payments-ota" | "inspections";
 
@@ -104,7 +105,9 @@ export function DashboardOverviewClient({
   const [fetchedSnapshot, setFetchedSnapshot] = useState<DashboardSnapshot | null>(null);
   const liveSnapshot = fetchedSnapshot ?? snapshot;
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
-  const [hotelId, setHotelId] = useState("all");
+  const [hotelId, setHotelId] = useState(
+    () => pickDefaultVConventionHotelId(snapshot.hotels) || "all",
+  );
   const [period, setPeriod] = useState<DashboardPeriod>("7d");
   const [search, setSearch] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -161,15 +164,20 @@ export function DashboardOverviewClient({
     };
   }, [loadSnapshot]);
 
+  const resolvedHotelId =
+    hotelId === "all" || liveSnapshot.hotels.some((hotel) => hotel.id === hotelId)
+      ? hotelId
+      : pickDefaultVConventionHotelId(liveSnapshot.hotels) || "all";
+
   const metrics = useMemo(
     () =>
       calculateDashboardMetrics(
         liveSnapshot,
         period,
-        hotelId,
+        resolvedHotelId,
         new Date(liveSnapshot.generatedAt),
       ),
-    [liveSnapshot, period, hotelId],
+    [liveSnapshot, period, resolvedHotelId],
   );
   const filteredReservations = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -235,7 +243,7 @@ export function DashboardOverviewClient({
               <Select
                 id="dashboard-hotel"
                 aria-label="Select Hotel or Organisation"
-                value={hotelId}
+                value={resolvedHotelId}
                 onChange={(event) => setHotelId(event.target.value)}
                 className="h-10 cursor-pointer pl-gutter-md pr-9"
                 iconClassName="w-4 h-4 right-3"
@@ -243,7 +251,7 @@ export function DashboardOverviewClient({
                 <option value="all">All accessible hotels</option>
                 {liveSnapshot.hotels.map((hotel) => (
                   <option key={hotel.id} value={hotel.id}>
-                    {hotel.name}
+                    {displayHotelName(hotel.name)}
                   </option>
                 ))}
               </Select>

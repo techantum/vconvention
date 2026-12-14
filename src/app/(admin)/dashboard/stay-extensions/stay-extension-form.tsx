@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Select } from "@/components/ui/select";
-import { getRouteState } from "@/lib/navigation/clean-route-state";
+import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 
 type HotelOptionDto = {
   id: string;
@@ -85,6 +85,9 @@ type StayExtensionDto = {
   previousCheckoutTime: string;
   requestedCheckoutDate: string;
   requestedCheckoutTime: string;
+  checkInDate?: string | null;
+  checkInTime?: string;
+  actualCheckInAt?: string | null;
   extraNights: number;
   nightlyRate: number;
   additionalTariff: number;
@@ -170,7 +173,18 @@ function formatDateTimeDisplay(iso: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
+    timeZone: "Asia/Kolkata",
   });
+}
+
+function formatCheckInDisplay(hist: StayExtensionDto): string {
+  if (hist.checkInDate) {
+    return `${formatDateShort(hist.checkInDate)} • ${formatTime12(hist.checkInTime || "14:00")}`;
+  }
+  if (hist.actualCheckInAt) {
+    return formatDateTimeDisplay(hist.actualCheckInAt);
+  }
+  return "—";
 }
 
 function historyStatusBadgeClass(status: "pending" | "confirmed" | "rejected"): string {
@@ -394,8 +408,55 @@ function StayExtensionFormInner({
         setRequestedCheckoutTime(ext.requestedCheckoutTime || "11:00");
         setAssignedRoomId(ext.assignedRoomId);
         setRemarks(ext.remarks ?? "");
-      } else if (!initialEditRequested && queryHotelId && ws.hotels.some((h) => h.id === queryHotelId)) {
-        setHotelId(queryHotelId);
+      } else if (!initialEditRequested) {
+        const prefill = getRouteState<{
+          hotelId?: string;
+          categoryId?: string;
+          bookingKind?: string;
+          bookingId?: string;
+          bookingCode?: string;
+          requestedCheckoutDate?: string;
+        }>("stay-extension-prefill");
+
+        const stays = ws.checkedInStays ?? [];
+        const matchedStay =
+          (prefill.bookingKind && prefill.bookingId
+            ? stays.find(
+                (s) =>
+                  s.bookingKind === prefill.bookingKind && s.bookingId === prefill.bookingId,
+              )
+            : undefined) ??
+          (prefill.bookingId ? stays.find((s) => s.bookingId === prefill.bookingId) : undefined) ??
+          (prefill.bookingCode
+            ? stays.find((s) => s.bookingCode === prefill.bookingCode)
+            : undefined);
+
+        if (matchedStay) {
+          setHotelId(matchedStay.hotelId);
+          setCategoryId(matchedStay.categoryId);
+          setSelectedBookingKey(`${matchedStay.bookingKind}:${matchedStay.bookingId}`);
+          const suggestedDate =
+            prefill.requestedCheckoutDate &&
+            prefill.requestedCheckoutDate >= matchedStay.currentCheckoutDate
+              ? prefill.requestedCheckoutDate
+              : addOneDay(matchedStay.currentCheckoutDate);
+          setRequestedCheckoutDate(suggestedDate);
+          setRequestedCheckoutTime(matchedStay.currentCheckoutTime24 || "11:00");
+          setAssignedRoomId(matchedStay.roomId);
+        } else {
+          const targetHotelId = queryHotelId || prefill.hotelId || "";
+          if (targetHotelId && (ws.hotels ?? []).some((h) => h.id === targetHotelId)) {
+            setHotelId(targetHotelId);
+          }
+          if (
+            prefill.categoryId &&
+            (ws.categories ?? []).some(
+              (c) => c.id === prefill.categoryId && (!targetHotelId || c.hotelId === targetHotelId),
+            )
+          ) {
+            setCategoryId(prefill.categoryId);
+          }
+        }
       }
     }
 
@@ -606,6 +667,7 @@ function StayExtensionFormInner({
       } catch {
         // Ignore storage restrictions
       }
+      setRouteState("stay-extension-prefill", {});
       showToast(successMessage);
       router.replace("/dashboard/stay-extensions");
     } catch (err: unknown) {
@@ -724,7 +786,7 @@ function StayExtensionFormInner({
                     ? editingExtension
                       ? `Extension record, room assignment, checkout schedule, and charge history for ${editingExtension.bookingCode} • ${editingExtension.guestName}.`
                       : "Extension record, room assignment, checkout schedule, and charge history."
-                    : "Verify room availability against future bookings, transfer to a free same-category room if needed, and record additional stay charges."}
+                    : "Verify room availability against future bookings, transfer to an available room if needed, and record additional stay charges."}
                 </p>
               </div>
 
@@ -908,7 +970,7 @@ function StayExtensionFormInner({
                           />
                         </div>
 
-                        <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-col gap-1.5 md:col-span-2">
                           <label className="font-label text-label-md text-on-surface">
                             Guest Name
                           </label>
@@ -917,6 +979,18 @@ function StayExtensionFormInner({
                             readOnly
                             value={hist.guestName}
                             className="h-10 px-gutter-md rounded-control bg-surface-muted text-on-surface border border-border font-body text-body-md focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <label className="font-label text-label-md text-on-surface">
+                            Check-In Date &amp; Time
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            value={formatCheckInDisplay(hist)}
+                            className="h-10 px-gutter-md rounded-control bg-surface-muted text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none"
                           />
                         </div>
 
@@ -1347,7 +1421,7 @@ function StayExtensionFormInner({
                     ) : previewLoading ? (
                       <option value="">Checking live room availability...</option>
                     ) : preview && preview.availableRooms.length === 0 ? (
-                      <option value="">No unreserved rooms available in this category</option>
+                      <option value="">No available rooms for the selected extension dates</option>
                     ) : (
                       <>
                         <option value="">Select available room</option>
@@ -1362,22 +1436,64 @@ function StayExtensionFormInner({
                   {renderFieldError(fieldErrors.assignedRoomId, "err-ext-assigned-room")}
 
                   {preview && !isLockedRecord ? (
-                    <p
-                      className={`font-supporting text-supporting-sm mt-1 ${
-                        preview.availabilityKey === "same-room"
-                          ? "text-on-success-container"
-                          : preview.availabilityKey === "transfer"
-                            ? "text-on-warning-container"
-                            : "text-on-error-container"
-                      }`}
-                    >
-                      {preview.sameRoomAvailable
-                        ? "Current room is free for the entire extension period."
-                        : preview.availableRooms.length > 0
-                          ? `${preview.sameRoomConflictReason ?? "Current room is reserved."} Select a free same-category room above to transfer.`
-                          : preview.sameRoomConflictReason ??
-                            "All rooms in this category are reserved during this duration."}
-                    </p>
+                    preview.sameRoomAvailable ? (
+                      <p className="font-supporting text-supporting-sm mt-1 text-on-success-container">
+                        {"Current room is free for the entire extension period."}
+                      </p>
+                    ) : (
+                      <div
+                        role="alert"
+                        className="mt-1.5 rounded-control border border-amber-300 bg-warning-container px-gutter-md py-2.5 text-on-warning-container flex flex-col gap-2"
+                      >
+                        <div className="flex items-start gap-2">
+                          <svg
+                            className="w-4 h-4 shrink-0 mt-0.5 text-amber-700"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                            <path d="M12 9v4" />
+                            <path d="M12 17h.01" />
+                          </svg>
+                          <p className="font-supporting text-supporting-sm leading-snug">
+                            {`${preview.sameRoomConflictReason ?? `Room ${selectedStay?.roomNumber ?? ""} is not available for extension.`} ${
+                              preview.availableRooms.length > 0
+                                ? "Choose an available room option below or from the dropdown:"
+                                : "No alternative rooms are available for these dates. Please choose a different checkout date."
+                            }`}
+                          </p>
+                        </div>
+                        {preview.availableRooms.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                            {preview.availableRooms.map((room) => {
+                              const isChosen = assignedRoomId === room.id;
+                              return (
+                                <button
+                                  key={room.id}
+                                  type="button"
+                                  onClick={() => {
+                                    clearFieldError("assignedRoomId");
+                                    setAssignedRoomId(room.id);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-control border font-supporting text-supporting-sm transition-colors cursor-pointer ${
+                                    isChosen
+                                      ? "border-primary bg-primary text-on-primary"
+                                      : "border-amber-300 bg-surface-card text-on-surface hover:bg-surface-muted"
+                                  }`}
+                                >
+                                  {`Room ${room.roomNumber} (${room.categoryName})`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
                   ) : null}
                 </div>
 

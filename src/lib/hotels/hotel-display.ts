@@ -8,10 +8,15 @@ export function displayHotelName(name: string | null | undefined): string {
 export function pickDefaultVConventionHotelId<
   T extends { id: string; name: string; code?: string | null },
 >(hotels: readonly T[]): string {
-  const match = hotels.find((h) => {
+  const exactMatch = hotels.find((h) => {
     const compact = h.name.toLowerCase().replace(/\s+/g, "");
     const code = (h.code ?? "").toLowerCase();
-    return compact.includes("vconvention") || code === "vch-demo";
+    return compact === "vconvention" || compact === "vconventionsamplehotel" || code === "vch-demo";
   });
-  return match?.id ?? hotels[0]?.id ?? "";
+  if (exactMatch) return exactMatch.id;
+
+  const partialMatch = hotels.find((h) =>
+    h.name.toLowerCase().replace(/\s+/g, "").includes("vconvention"),
+  );
+  return partialMatch?.id ?? hotels[0]?.id ?? "";
 }

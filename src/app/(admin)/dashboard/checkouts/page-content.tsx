@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { evaluateCheckoutSchedule } from "@/lib/checkouts/schedule";
 import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
-import { todayIsoDate } from "@/lib/rooms/rules";
+import { addDaysIso, todayIsoDate } from "@/lib/rooms/rules";
 
 type HotelOption = {
   id: string;
@@ -190,16 +191,6 @@ function currentIstTime24Client(): string {
   const hour = rawHour === "24" ? "00" : rawHour.padStart(2, "0");
   const minute = (parts.find((p) => p.type === "minute")?.value ?? "00").padStart(2, "0");
   return `${hour}:${minute}`;
-}
-
-function formatTime24To12(time24: string): string {
-  const [hRaw, mRaw] = time24.split(":");
-  const h24 = Number(hRaw);
-  const mins = (mRaw ?? "00").slice(0, 2).padStart(2, "0");
-  if (!Number.isFinite(h24)) return time24;
-  const meridiem = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${mins} ${meridiem}`;
 }
 
 type CheckoutsContentProps = {
@@ -410,44 +401,36 @@ export function CheckoutsContent({
 
   const checkoutScheduleValidation = useMemo(() => {
     if (!checkoutTarget) {
-      return { allowed: false, kind: "none" as const, message: null as string | null };
-    }
-    const nowTime12 = formatTime24To12(serverCurrentTime);
-    if (serverToday < checkoutTarget.checkOutDate) {
       return {
         allowed: false,
-        kind: "early" as const,
-        message: `Scheduled checkout date & time is ${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}, while today is ${formatDateShort(serverToday)} (${nowTime12}). This is not the scheduled checkout time. Are you sure you want to checkout?`,
+        canOverride: false,
+        kind: "none" as const,
+        message: null as string | null,
       };
     }
-    if (
-      serverToday === checkoutTarget.checkOutDate &&
-      serverCurrentTime < checkoutTarget.expectedCheckoutTime24
-    ) {
-      return {
-        allowed: false,
-        kind: "early_time" as const,
-        message: `Scheduled checkout time is ${checkoutTarget.expectedCheckoutTime12} on ${formatDateShort(checkoutTarget.checkOutDate)}, while current time is ${nowTime12}. This is not the scheduled checkout time. Are you sure you want to checkout?`,
-      };
-    }
-    if (serverToday > checkoutTarget.checkOutDate) {
-      return {
-        allowed: false,
-        kind: "past" as const,
-        message: `Scheduled checkout date & time was ${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}, while today is ${formatDateShort(serverToday)} (${nowTime12}). Are you sure you want to checkout?`,
-      };
-    }
-    return { allowed: true, kind: "match" as const, message: null as string | null };
+    return evaluateCheckoutSchedule({
+      scheduledCheckOutDate: checkoutTarget.checkOutDate,
+      hotelCheckOutTime: checkoutTarget.expectedCheckoutTime24,
+      today: serverToday,
+      nowTime24: serverCurrentTime,
+    });
   }, [checkoutTarget, serverToday, serverCurrentTime]);
 
-  const isCheckoutReadyToSubmit = checkoutScheduleValidation.allowed || scheduleConfirmed;
+  const isCheckoutReadyToSubmit =
+    checkoutScheduleValidation.allowed ||
+    (checkoutScheduleValidation.canOverride && scheduleConfirmed);
 
   async function handleConfirmCheckout() {
     if (!checkoutTarget || isSubmittingCheckout) return;
     setModalError(null);
 
     if (!isCheckoutReadyToSubmit) {
-      setModalError("Please click Yes to confirm checkout before proceeding.");
+      setModalError(
+        checkoutScheduleValidation.kind === "past"
+          ? (checkoutScheduleValidation.message ??
+            "Scheduled checkout date has passed. Extend stay or update the booking checkout date.")
+          : "Please click Yes to confirm checkout before proceeding.",
+      );
       return;
     }
 
@@ -483,7 +466,10 @@ export function CheckoutsContent({
           paymentMode,
           inspectionAction,
           nextRoomStatus,
-          confirmScheduleOverride: !checkoutScheduleValidation.allowed && scheduleConfirmed,
+          confirmScheduleOverride:
+            checkoutScheduleValidation.canOverride &&
+            !checkoutScheduleValidation.allowed &&
+            scheduleConfirmed,
           remarks: remarks.trim() || undefined,
         }),
       });
@@ -1061,29 +1047,31 @@ export function CheckoutsContent({
                   className="px-gutter-md py-3 rounded-control border border-warning/30 bg-warning-container text-on-warning-container font-supporting text-supporting-sm flex flex-col gap-2.5"
                 >
                   <p>{checkoutScheduleValidation.message}</p>
-                  <div className="flex flex-wrap items-center gap-gutter-sm">
-                    <button
-                      type="button"
-                      disabled={scheduleConfirmed || isSubmittingCheckout}
-                      onClick={() => {
-                        setModalError(null);
-                        setScheduleConfirmed(true);
-                      }}
-                      className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                      {scheduleConfirmed ? "Confirmed ✓" : "Yes, Proceed"}
-                    </button>
-                    {!scheduleConfirmed ? (
+                  {checkoutScheduleValidation.canOverride ? (
+                    <div className="flex flex-wrap items-center gap-gutter-sm">
                       <button
                         type="button"
-                        disabled={isSubmittingCheckout}
-                        onClick={() => router.push("/dashboard/checkouts")}
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm cursor-pointer"
+                        disabled={scheduleConfirmed || isSubmittingCheckout}
+                        onClick={() => {
+                          setModalError(null);
+                          setScheduleConfirmed(true);
+                        }}
+                        className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                       >
-                        No
+                        {scheduleConfirmed ? "Confirmed ✓" : "Yes, Proceed"}
                       </button>
-                    ) : null}
-                  </div>
+                      {!scheduleConfirmed ? (
+                        <button
+                          type="button"
+                          disabled={isSubmittingCheckout}
+                          onClick={() => router.push("/dashboard/checkouts")}
+                          className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm cursor-pointer"
+                        >
+                          No
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -1115,8 +1103,23 @@ export function CheckoutsContent({
                     <button
                       type="button"
                       onClick={() => {
-                        setCheckoutTarget(null);
-                        router.push("/dashboard/stay-extensions");
+                        const suggestedDate =
+                          serverToday > checkoutTarget.checkOutDate
+                            ? serverCurrentTime >= checkoutTarget.expectedCheckoutTime24
+                              ? addDaysIso(serverToday, 1)
+                              : serverToday
+                            : addDaysIso(checkoutTarget.checkOutDate, 1);
+                        setRouteState("stay-extension-prefill", {
+                          hotelId: checkoutTarget.hotelId,
+                          categoryId: checkoutTarget.categoryId,
+                          bookingKind: checkoutTarget.recordKind,
+                          bookingId: checkoutTarget.id,
+                          bookingCode: checkoutTarget.bookingCode,
+                          guestName: checkoutTarget.guestName,
+                          roomNumber: checkoutTarget.roomNumber,
+                          requestedCheckoutDate: suggestedDate,
+                        });
+                        router.push("/dashboard/stay-extensions/create");
                       }}
                       className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
                     >

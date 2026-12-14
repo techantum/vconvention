@@ -6,8 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import {
+  formatPhoneValue,
+  splitPhoneNumber,
+  validateNationalMobile,
+} from "@/lib/utils/phone";
 import { buildFloorOptions, loadHotelGroundFloor } from "../room-inventory/room-inventory-data";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
@@ -45,6 +51,7 @@ type AssignmentFormValues = {
   hotelId: string;
   floor: string;
   shift: "" | ShiftValue;
+  escalationCountryCode: string;
   escalationContact: string;
   onDuty: boolean;
 };
@@ -55,6 +62,7 @@ const EMPTY_FORM: AssignmentFormValues = {
   hotelId: "",
   floor: "",
   shift: "",
+  escalationCountryCode: "+91",
   escalationContact: "",
   onDuty: true,
 };
@@ -69,23 +77,12 @@ function isValidShiftValue(val: string): val is ShiftValue {
   return val === "morning" || val === "evening" || val === "night";
 }
 
-const INDIAN_MOBILE_REGEX = /^[6-9]\d{9}$/;
-
-function normalizeIndianMobileInput(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) {
-    return digits.slice(2);
-  }
-  return digits.slice(0, 10);
-}
-
-function validateIndianMobile(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  if (!INDIAN_MOBILE_REGEX.test(trimmed)) {
-    return "Enter a valid 10-digit Indian mobile number starting with 6-9.";
-  }
-  return "";
+function validateEscalationMobile(countryCode: string, value: string): string {
+  return (
+    validateNationalMobile(countryCode, value, {
+      invalidMessage: "Enter a valid mobile number",
+    }) ?? ""
+  );
 }
 
 function cleanLegacyFloor(floor: string): string {
@@ -213,9 +210,13 @@ export function AddEditServiceAssignmentClient({
           ? "All Floors"
           : parseFloorList(assignment.floor).join(", "),
       shift: assignment.shift,
-      escalationContact: assignment.escalationContact
-        ? normalizeIndianMobileInput(assignment.escalationContact)
-        : "",
+      ...(() => {
+        const split = splitPhoneNumber(assignment.escalationContact);
+        return {
+          escalationCountryCode: split.countryCode,
+          escalationContact: split.nationalNumber,
+        };
+      })(),
       onDuty: assignment.onDuty,
     });
   }, []);
@@ -245,7 +246,7 @@ export function AddEditServiceAssignmentClient({
       showToast("Please fill in all required fields.", "error");
       return;
     }
-    const mobileErr = validateIndianMobile(form.escalationContact);
+    const mobileErr = validateEscalationMobile(form.escalationCountryCode, form.escalationContact);
     setEscalationError(mobileErr);
     if (mobileErr) {
       showToast(mobileErr, "error");
@@ -272,7 +273,7 @@ export function AddEditServiceAssignmentClient({
                 ? "All Floors"
                 : parseFloorList(form.floor).join(", "),
             shift: form.shift,
-            escalationContact: form.escalationContact.trim() || null,
+            escalationContact: formatPhoneValue(form.escalationCountryCode, form.escalationContact) || null,
             onDuty: form.onDuty,
           }),
         },
@@ -717,27 +718,26 @@ export function AddEditServiceAssignmentClient({
                   <label htmlFor="sm-phone" className="font-label text-label-md text-on-surface">
                     Escalation Contact
                   </label>
-                  <input
+                  <PhoneInput
                     id="sm-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
-                    value={form.escalationContact}
-                    onChange={(event) => {
-                      const digitsOnly = event.currentTarget.value.replace(/\D/g, "").slice(0, 10);
-                      setFormValue("escalationContact", digitsOnly);
+                    countryCode={form.escalationCountryCode}
+                    nationalNumber={form.escalationContact}
+                    hasError={Boolean(escalationError)}
+                    onPhoneChange={(nextCode, nextNumber) => {
+                      setForm((current) => ({
+                        ...current,
+                        escalationCountryCode: nextCode,
+                        escalationContact: nextNumber,
+                      }));
                       if (escalationError) {
-                        setEscalationError(validateIndianMobile(digitsOnly));
+                        setEscalationError(validateEscalationMobile(nextCode, nextNumber));
                       }
                     }}
-                    onBlur={() => setEscalationError(validateIndianMobile(form.escalationContact))}
-                    placeholder="Enter 10-digit mobile number (starts with 6-9)"
-                    aria-invalid={Boolean(escalationError)}
-                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface placeholder:text-on-surface-muted border font-body text-body-md tabular-nums focus:outline-none focus:ring-2 ${
-                      escalationError
-                        ? "border-error focus:border-error focus:ring-error/20"
-                        : "border-border focus:border-primary focus:ring-primary/20"
-                    }`}
+                    onBlur={() =>
+                      setEscalationError(
+                        validateEscalationMobile(form.escalationCountryCode, form.escalationContact),
+                      )
+                    }
                   />
                   {escalationError ? (
                     <p role="alert" className="font-supporting text-supporting-sm text-error">

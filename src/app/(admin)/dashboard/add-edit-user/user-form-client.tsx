@@ -4,8 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { getErrorMessage, readApiData } from "../user-management-api";
-import { isValidMobileNumber, isValidPassword } from "@/lib/validations/management";
+import { isValidPassword } from "@/lib/validations/management";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import {
+  formatPhoneValue,
+  splitPhoneNumber,
+  validateNationalMobile,
+} from "@/lib/utils/phone";
 
 type RoleOption = {
   id: string;
@@ -47,6 +53,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
   const [hotels, setHotels] = useState<HotelOption[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
   const [roleId, setRoleId] = useState("");
   const [currentAssignedRoleId, setCurrentAssignedRoleId] = useState("");
@@ -103,9 +110,11 @@ export function UserFormClient({ userId }: UserFormClientProps) {
           const managedUser = userData.user;
           nextCurrentAssignedRoleId = managedUser.assignment?.roleId ?? "";
           if (active) {
+            const splitPhone = splitPhoneNumber(managedUser.phone);
             setName(managedUser.name);
             setEmail(managedUser.email);
-            setPhone(managedUser.phone ?? "");
+            setPhoneCountryCode(splitPhone.countryCode);
+            setPhone(splitPhone.nationalNumber);
             setStatus(managedUser.status);
             setHotelId(managedUser.assignment?.hotelId ?? "");
             setIsSuperAdminAccount(managedUser.assignment?.roleKey === "super_admin");
@@ -113,6 +122,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
         } else if (active) {
           setName("");
           setEmail("");
+          setPhoneCountryCode("+91");
           setPhone("");
           setStatus("active");
           setPassword("");
@@ -197,8 +207,11 @@ export function UserFormClient({ userId }: UserFormClientProps) {
       setOrganisationError("Please select an organisation.");
       hasFieldError = true;
     }
-    if (phone.trim() && !isValidMobileNumber(phone.trim())) {
-      setPhoneError("Please enter a valid mobile number.");
+    const nextPhoneError = validateNationalMobile(phoneCountryCode, phone, {
+      invalidMessage: "Please enter a valid mobile number.",
+    });
+    if (nextPhoneError) {
+      setPhoneError(nextPhoneError);
       hasFieldError = true;
     }
     if (!userId) {
@@ -225,7 +238,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
       status?: string;
     } = {
       name: name.trim(),
-      phone: phone.trim() || null,
+      phone: formatPhoneValue(phoneCountryCode, phone) || null,
       roleId: selectedRole.id,
       hotelId: selectedRole.isGlobal ? null : hotelId,
     };
@@ -502,18 +515,16 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                 <label htmlFor="user-phone" className={labelClassName}>
                   Phone Number
                 </label>
-                <input
+                <PhoneInput
                   id="user-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  aria-invalid={Boolean(phoneError)}
-                  value={phone}
-                  onChange={(event) => {
-                    setPhone(event.target.value.replace(/\D/g, "").slice(0, 10));
+                  countryCode={phoneCountryCode}
+                  nationalNumber={phone}
+                  hasError={Boolean(phoneError)}
+                  onPhoneChange={(nextCode, nextNumber) => {
+                    setPhoneCountryCode(nextCode);
+                    setPhone(nextNumber);
                     setPhoneError("");
                   }}
-                  className={fieldClassName}
                 />
                 {phoneError ? (
                   <p className="text-xs text-red-600">{phoneError}</p>

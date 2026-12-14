@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseIsoDate, type AllocationSource, type AllocationStatus } from "@/lib/rooms/rules";
+import { parsePhoneString } from "@/lib/utils/phone";
 import {
   isValidGuestEmail,
   isValidGuestName,
@@ -75,18 +76,11 @@ export const updateReservationSchema = z
     guestPhone: z
       .string()
       .trim()
-      .max(20, "Phone number is too long.")
-      .refine(
-        (val) => {
-          if (!val) return true;
-          const digits = val.replace(/^\+91/, "").replace(/[\s-]/g, "");
-          return isValidGuestPhone(digits);
-        },
-        {
-          message: "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.",
-        },
-      )
-      .transform((val) => (val ? val.replace(/^\+91/, "").replace(/[\s-]/g, "") : "")),
+      .max(30, "Phone number is too long.")
+      .refine((val) => !val || isValidGuestPhone(val), {
+        message: "Enter a valid mobile number",
+      })
+      .transform((val) => (val ? (parsePhoneString(val)?.normalized ?? val.trim()) : "")),
     guestEmail: z
       .string()
       .trim()

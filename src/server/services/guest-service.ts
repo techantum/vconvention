@@ -5,6 +5,7 @@ import {
 } from "@/lib/permissions/access";
 import { todayIsoDate } from "@/lib/rooms/rules";
 import { AppError } from "@/lib/utils/api";
+import { phonesMatch } from "@/lib/utils/phone";
 import {
   maskIdNumber,
   normalizeIndianPhone,
@@ -422,7 +423,7 @@ export async function createGuestProfile(userId: string, input: UpsertGuestInput
     hotelId: resolvedHotelId,
   });
   if (conflict) {
-    const fieldLabel = conflict.phone === input.phone ? "mobile number" : "email address";
+    const fieldLabel = phonesMatch(conflict.phone, input.phone) ? "mobile number" : "email address";
     throw new AppError(
       409,
       "DUPLICATE_GUEST",
@@ -500,7 +501,7 @@ export async function updateGuestProfile(
     excludeId: guestId,
   });
   if (conflict) {
-    const fieldLabel = conflict.phone === input.phone ? "mobile number" : "email address";
+    const fieldLabel = phonesMatch(conflict.phone, input.phone) ? "mobile number" : "email address";
     throw new AppError(
       409,
       "DUPLICATE_GUEST",

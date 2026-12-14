@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { guests, roomCategories, walkInBookings } from "@/lib/db/domain-schema";
+import { phoneLookupVariants } from "@/lib/utils/phone";
 import type { DbOrTx } from "@/server/repositories/room-repository";
 
 export type GuestInsert = typeof guests.$inferInsert;
@@ -40,9 +41,14 @@ export async function findGuestConflict(
   options?: { hotelId?: string | null; excludeId?: string },
   executor: DbOrTx = db,
 ) {
+  const phoneVariants = phoneLookupVariants(phone);
+  const phoneMatch =
+    phoneVariants.length > 1
+      ? inArray(guests.phone, phoneVariants)
+      : eq(guests.phone, phoneVariants[0] ?? phone);
   const matchCondition = email.trim()
-    ? or(eq(guests.phone, phone), eq(guests.email, email))
-    : eq(guests.phone, phone);
+    ? or(phoneMatch, eq(guests.email, email))
+    : phoneMatch;
   const conditions: SQL[] = [matchCondition!];
 
   if (options?.hotelId) {

@@ -4,10 +4,17 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Toast } from "@/components/ui/toast";
+import {
+  formatPhoneValue,
+  splitPhoneNumber,
+  validateNationalMobile,
+} from "@/lib/utils/phone";
 import { SmartSelect, type SmartSelectOption } from "../all-reservations/page-content";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { displayHotelName } from "@/lib/hotels/hotel-display";
+import { getRouteState } from "@/lib/navigation/clean-route-state";
 import {
   findRoomAvailabilityConflict,
   formatRoomConflictWarning,
@@ -157,11 +164,13 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
 
   const [loading, setLoading] = useState(true);
   const [reservation, setReservation] = useState<ReservationDetailDto | null>(null);
+  const [hintedHotelName, setHintedHotelName] = useState("");
   const [categories, setCategories] = useState<CategoryOptionDto[]>([]);
   const [rooms, setRooms] = useState<RoomOptionDto[]>([]);
   const [occupiedWindows, setOccupiedWindows] = useState<RoomOccupiedWindow[]>([]);
 
   const [guestName, setGuestName] = useState("");
+  const [guestCountryCode, setGuestCountryCode] = useState("+91");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [idProofType, setIdProofType] = useState("");
@@ -247,10 +256,10 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
       setRooms(detail.rooms ?? []);
       setOccupiedWindows(detail.occupiedWindows ?? []);
 
+      const splitPhone = splitPhoneNumber(res.guestPhone);
       setGuestName(res.guestName);
-      setGuestPhone(
-        res.guestPhone ? res.guestPhone.replace(/^\+91/, "").replace(/\D/g, "").slice(0, 10) : "",
-      );
+      setGuestCountryCode(splitPhone.countryCode);
+      setGuestPhone(splitPhone.nationalNumber);
       setGuestEmail(res.guestEmail ?? "");
       setIdProofType(res.idProofType ?? "");
       setSpecialRequests(res.specialRequests ?? "");
@@ -286,6 +295,22 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
 
   useEffect(() => {
     let active = true;
+    const hint = getRouteState<{ reservationId?: string; hotelName?: string }>(
+      "edit-reservation-hotel",
+    );
+    const matchesTarget = !requestedId || !hint.reservationId || hint.reservationId === requestedId;
+    if (matchesTarget && hint.hotelName) {
+      void Promise.resolve().then(() => {
+        if (active) setHintedHotelName(hint.hotelName ?? "");
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [requestedId]);
+
+  useEffect(() => {
+    let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
       return loadReservation();
@@ -294,6 +319,10 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
       active = false;
     };
   }, [loadReservation]);
+
+  const activeHotelName = reservation?.hotelName
+    ? displayHotelName(reservation.hotelName)
+    : hintedHotelName;
 
   const categoryOptions = useMemo<SmartSelectOption[]>(() => {
     return categories.map((c) => ({ value: c.id, label: c.name }));
@@ -379,13 +408,11 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
         return null;
       }
       case "guestPhone": {
-        const cleaned = guestPhone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
-        if (!cleaned) {
-          return reservation?.walkInId ? "Mobile number is required." : null;
-        }
-        if (!/^\d{10}$/.test(cleaned)) return "Mobile number must be exactly 10 digits.";
-        if (!/^[6-9]\d{9}$/.test(cleaned)) return "Mobile number must start with 6, 7, 8, or 9.";
-        return null;
+        return validateNationalMobile(guestCountryCode, guestPhone, {
+          required: Boolean(reservation?.walkInId),
+          requiredMessage: "Mobile number is required.",
+          invalidMessage: "Enter a valid mobile number",
+        });
       }
       case "guestEmail": {
         const trimmed = guestEmail.trim();
@@ -476,7 +503,6 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
     setErrorBanner(null);
     setIsSaving(true);
     try {
-      const cleanedPhone = guestPhone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
       const res = await apiJson<{ reservation: ReservationDetailDto }>(
         `/api/reservations/${encodeURIComponent(reservation.id)}`,
         {
@@ -484,7 +510,7 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             guestName: guestName.trim(),
-            guestPhone: cleanedPhone,
+            guestPhone: formatPhoneValue(guestCountryCode, guestPhone),
             guestEmail: guestEmail.trim(),
             adults: Number(adults) || 1,
             children: Number(children) || 0,
@@ -579,9 +605,9 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
               data-design-text-token="body-md"
               className="font-body text-body-md text-on-surface-muted"
             >
-              {reservation
-                ? `Create or modify booking dates, room allocation, guest details, and payment status at ${displayHotelName(reservation.hotelName)}.`
-                : "Create or modify booking dates, room allocation, guest details, and payment status."}
+              {`Create or modify booking dates, room allocation, guest details, and payment status${
+                activeHotelName ? ` at ${activeHotelName}` : ""
+              }.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-gutter-sm lg:shrink-0">
@@ -720,7 +746,7 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
                 type="text"
                 readOnly
                 disabled
-                value={reservation?.hotelName ?? ""}
+                value={activeHotelName}
                 className="h-10 px-gutter-md rounded-control bg-surface-muted text-on-surface-muted border border-border font-body text-body-md cursor-not-allowed"
               />
             </div>
@@ -956,20 +982,18 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
               >
                 {"Mobile Number"} {reservation?.walkInId ? <span className="text-error">*</span> : null}
               </label>
-              <input
+              <PhoneInput
                 id="res-phone"
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
                 disabled={!reservation}
-                placeholder="Enter 10-digit mobile number (starts with 6-9)"
-                value={guestPhone}
-                onChange={(e) => {
-                  setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                countryCode={guestCountryCode}
+                nationalNumber={guestPhone}
+                hasError={Boolean(fieldErrors.guestPhone)}
+                onPhoneChange={(nextCode, nextNumber) => {
+                  setGuestCountryCode(nextCode);
+                  setGuestPhone(nextNumber);
                   clearFieldError("guestPhone");
                 }}
                 onBlur={() => handleFieldBlur("guestPhone")}
-                className={inputClass(Boolean(fieldErrors.guestPhone), "tabular-nums")}
               />
               {fieldErrors.guestPhone ? (
                 <p role="alert" className="font-supporting text-supporting-sm text-error">

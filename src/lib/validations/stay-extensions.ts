@@ -21,12 +21,18 @@ export const listStayExtensionsQuerySchema = z.object({
   hotelId: z.string().trim().optional().default("all"),
   categoryId: z.string().trim().optional().default("all"),
   status: z.string().trim().optional().default("all"),
+  activeOnly: z.boolean().optional().default(false),
   fromDate: z.string().trim().optional().default(""),
   toDate: z.string().trim().optional().default(""),
   q: z.string().trim().max(120).optional().default(""),
 });
 
-export type ListStayExtensionsQuery = z.infer<typeof listStayExtensionsQuerySchema>;
+export type ListStayExtensionsQuery = Omit<
+  z.infer<typeof listStayExtensionsQuerySchema>,
+  "activeOnly"
+> & {
+  activeOnly?: boolean;
+};
 
 export const createStayExtensionSchema = z.object({
   hotelId: z.string().uuid("Please select a hotel / organization."),

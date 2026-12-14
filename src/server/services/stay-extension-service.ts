@@ -96,6 +96,9 @@ export type StayExtensionDto = {
   previousCheckoutTime: string;
   requestedCheckoutDate: string;
   requestedCheckoutTime: string;
+  checkInDate: string | null;
+  checkInTime: string;
+  actualCheckInAt: string | null;
   extraNights: number;
   nightlyRate: number;
   additionalTariff: number;
@@ -199,6 +202,32 @@ function normalizeTimeValue(raw: string | null | undefined): { time24: string; t
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   const time12 = `${h12}:${mins} ${meridiem}`;
   return { time24, time12 };
+}
+
+function extractIstDateAndTime(ts: Date): { date: string; time24: string } {
+  const dateParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(ts);
+  const year = dateParts.find((p) => p.type === "year")?.value ?? "";
+  const month = dateParts.find((p) => p.type === "month")?.value ?? "";
+  const day = dateParts.find((p) => p.type === "day")?.value ?? "";
+
+  const timeParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(ts);
+  const rawHour = timeParts.find((p) => p.type === "hour")?.value ?? "00";
+  const hour = rawHour === "24" ? "00" : rawHour.padStart(2, "0");
+  const minute = (timeParts.find((p) => p.type === "minute")?.value ?? "00").padStart(2, "0");
+  return {
+    date: `${year}-${month}-${day}`,
+    time24: `${hour}:${minute}`,
+  };
 }
 
 function extractRevisedTimeFromNotes(
@@ -364,14 +393,15 @@ function buildLiveAvailabilityForStay(
   availabilityKey: "same-room" | "transfer" | "unavailable";
   availabilityLabel: string;
 } {
-  const categoryRooms = roomsList.filter(
-    (r) => r.hotelId === stay.hotelId && r.categoryId === stay.categoryId,
-  );
+  const hotelRooms = roomsList.filter((r) => r.hotelId === stay.hotelId);
+  const categoryRooms = hotelRooms.filter((r) => r.categoryId === stay.categoryId);
+  const otherCategoryRooms = hotelRooms.filter((r) => r.categoryId !== stay.categoryId);
   const originalRoom = categoryRooms.find((r) => r.id === stay.roomId);
 
   let sameRoomAvailable = false;
   let sameRoomConflictReason: string | null = null;
-  const freeRooms: FreeExtensionRoomDto[] = [];
+  const freeSameCategoryRooms: FreeExtensionRoomDto[] = [];
+  const freeOtherCategoryRooms: FreeExtensionRoomDto[] = [];
 
   for (const room of categoryRooms) {
     const check = checkRoomFreeForWindow(
@@ -389,7 +419,7 @@ function buildLiveAvailabilityForStay(
     }
     if (check.free) {
       const isSame = room.id === stay.roomId;
-      freeRooms.push({
+      freeSameCategoryRooms.push({
         id: room.id,
         hotelId: room.hotelId,
         categoryId: room.categoryId,
@@ -405,10 +435,42 @@ function buildLiveAvailabilityForStay(
     }
   }
 
-  freeRooms.sort((a, b) => {
+  freeSameCategoryRooms.sort((a, b) => {
     if (a.isSameRoom !== b.isSameRoom) return a.isSameRoom ? -1 : 1;
     return a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true });
   });
+
+  if (!sameRoomAvailable) {
+    for (const room of otherCategoryRooms) {
+      const check = checkRoomFreeForWindow(
+        room,
+        stay.roomId,
+        stay.allocationId,
+        stay.currentCheckoutDate,
+        requestedCheckoutDate,
+        activeAllocations,
+        activeBlocks,
+      );
+      if (check.free) {
+        freeOtherCategoryRooms.push({
+          id: room.id,
+          hotelId: room.hotelId,
+          categoryId: room.categoryId,
+          categoryName: room.categoryName,
+          roomNumber: room.roomNumber,
+          floor: room.floor,
+          status: room.status,
+          isSameRoom: false,
+          label: `Room ${room.roomNumber} — ${room.categoryName} (Floor ${room.floor} • Available Transfer)`,
+        });
+      }
+    }
+    freeOtherCategoryRooms.sort((a, b) =>
+      a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }),
+    );
+  }
+
+  const freeRooms = [...freeSameCategoryRooms, ...freeOtherCategoryRooms];
 
   if (sameRoomAvailable) {
     return {
@@ -433,7 +495,7 @@ function buildLiveAvailabilityForStay(
   return {
     sameRoomAvailable: false,
     sameRoomConflictReason:
-      sameRoomConflictReason ?? "No rooms are free in this category for the requested duration.",
+      sameRoomConflictReason ?? "No rooms are free for the requested duration.",
     availableRooms: [],
     availabilityKey: "unavailable",
     availabilityLabel: "Conflict / Unavailable",
@@ -595,6 +657,14 @@ export async function listStayExtensionsWorkspace(
     const statusTone =
       status === "confirmed" ? "success" : status === "rejected" ? "error" : "warning";
 
+    const actualCheckInObj = ext.walkInActualCheckInAt ?? ext.allocActualCheckInAt ?? null;
+    const actualCheckInParts = actualCheckInObj ? extractIstDateAndTime(actualCheckInObj) : null;
+    const resolvedCheckInDate =
+      actualCheckInParts?.date ?? ext.walkInCheckInDate ?? ext.allocCheckInDate ?? null;
+    const resolvedCheckInTime = actualCheckInParts
+      ? actualCheckInParts.time24
+      : normalizeTimeValue(ext.hotelCheckInTime ?? "14:00").time24;
+
     return {
       id: ext.id,
       hotelId: ext.hotelId,
@@ -613,6 +683,9 @@ export async function listStayExtensionsWorkspace(
       previousCheckoutTime: ext.previousCheckoutTime,
       requestedCheckoutDate: ext.requestedCheckoutDate,
       requestedCheckoutTime: ext.requestedCheckoutTime,
+      checkInDate: resolvedCheckInDate,
+      checkInTime: resolvedCheckInTime,
+      actualCheckInAt: actualCheckInObj ? actualCheckInObj.toISOString() : null,
       extraNights: ext.extraNights,
       nightlyRate: Number(ext.nightlyRate) || 0,
       additionalTariff: Number(ext.additionalTariff) || 0,
@@ -636,10 +709,16 @@ export async function listStayExtensionsWorkspace(
   });
 
   const qLower = query.q.trim().toLowerCase();
+  const todayIst =
+    extractIstDateAndTime(new Date()).date;
   const filteredExtensions = extensions.filter((item) => {
     if (query.hotelId !== "all" && item.hotelId !== query.hotelId) return false;
     if (query.categoryId !== "all" && item.categoryId !== query.categoryId) return false;
     if (query.status !== "all" && item.status !== query.status) return false;
+    if (query.activeOnly) {
+      if (item.status === "rejected") return false;
+      if (item.requestedCheckoutDate <= todayIst) return false;
+    }
     if (query.fromDate && item.requestedCheckoutDate < query.fromDate) return false;
     if (query.toDate && item.requestedCheckoutDate > query.toDate) return false;
     if (qLower) {
@@ -980,13 +1059,12 @@ export async function createStayExtensionRequest(userId: string, input: CreateSt
     if (
       !lockedAssignedRoom ||
       lockedAssignedRoom.hotel_id !== input.hotelId ||
-      lockedAssignedRoom.category_id !== input.categoryId ||
       !lockedAssignedRoom.is_active
     ) {
       throw new AppError(
         404,
         "ROOM_NOT_FOUND",
-        "Selected extension room was not found in this hotel and category.",
+        "Selected extension room was not found in this hotel.",
       );
     }
 
@@ -1109,6 +1187,7 @@ export async function createStayExtensionRequest(userId: string, input: CreateSt
           .update(walkInBookings)
           .set({
             roomId: lockedAssignedRoom.id,
+            categoryId: lockedAssignedRoom.category_id,
             checkOutDate: input.requestedCheckoutDate,
             roomTariff: (currentWalkInTariff + charges.tariff).toFixed(2),
             gstAmount: (currentWalkInGst + charges.gst).toFixed(2),
@@ -1142,6 +1221,7 @@ export async function createStayExtensionRequest(userId: string, input: CreateSt
           .update(roomAllocations)
           .set({
             roomId: lockedAssignedRoom.id,
+            categoryId: lockedAssignedRoom.category_id,
             checkOutDate: input.requestedCheckoutDate,
             notes: nextNotes,
             updatedAt: now,
@@ -1373,7 +1453,6 @@ export async function decideOrUpdateStayExtension(
     if (
       !lockedAssignedRoom ||
       lockedAssignedRoom.hotel_id !== ext.hotelId ||
-      lockedAssignedRoom.category_id !== ext.categoryId ||
       !lockedAssignedRoom.is_active
     ) {
       throw new AppError(404, "ROOM_NOT_FOUND", "Selected extension room was not found.");
@@ -1485,6 +1564,7 @@ export async function decideOrUpdateStayExtension(
           .update(walkInBookings)
           .set({
             roomId: lockedAssignedRoom.id,
+            categoryId: lockedAssignedRoom.category_id,
             checkOutDate: nextReqDate,
             roomTariff: Math.max(0, currentWalkInTariff - prevTariff + charges.tariff).toFixed(2),
             gstAmount: Math.max(0, currentWalkInGst - prevGst + charges.gst).toFixed(2),
@@ -1546,6 +1626,7 @@ export async function decideOrUpdateStayExtension(
           .update(roomAllocations)
           .set({
             roomId: lockedAssignedRoom.id,
+            categoryId: lockedAssignedRoom.category_id,
             checkOutDate: nextReqDate,
             notes: nextNotes,
             updatedAt: now,

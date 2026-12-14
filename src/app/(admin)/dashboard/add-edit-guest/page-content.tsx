@@ -3,7 +3,13 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Select } from "@/components/ui/select";
+import {
+  formatPhoneValue,
+  splitPhoneNumber,
+  validateNationalMobile,
+} from "@/lib/utils/phone";
 
 type GuestSegment = "vip" | "corporate" | "repeat" | "regular";
 type GuestStatus = "active" | "disabled";
@@ -131,6 +137,7 @@ export function AddEditGuestContent({
   const [isLookingUpPhone, setIsLookingUpPhone] = useState(false);
 
   const [fullName, setFullName] = useState("");
+  const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [idProofType, setIdProofType] = useState("");
@@ -162,13 +169,12 @@ export function AddEditGuestContent({
 
   useEffect(() => {
     if (!isAddMode) return;
-    const cleaned = phone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
-    if (!/^[6-9]\d{9}$/.test(cleaned)) {
+    if (validateNationalMobile(phoneCountryCode, phone) !== null) {
       return;
     }
 
     let cancelled = false;
-    const params = new URLSearchParams({ phone: cleaned });
+    const params = new URLSearchParams({ phone: formatPhoneValue(phoneCountryCode, phone) });
     if (hotelId) params.set("hotelId", hotelId);
 
     const timer = window.setTimeout(() => {
@@ -219,7 +225,7 @@ export function AddEditGuestContent({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [hotelId, isAddMode, phone]);
+  }, [hotelId, isAddMode, phone, phoneCountryCode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -289,6 +295,7 @@ export function AddEditGuestContent({
   const resetFormForAdd = useCallback(() => {
     setGuest(null);
     setFullName("");
+    setPhoneCountryCode("+91");
     setPhone("");
     setEmail("");
     setIdProofType("");
@@ -315,8 +322,10 @@ export function AddEditGuestContent({
         const g = data.guest;
         setGuest(g);
         if (g.hotelId) setHotelId(g.hotelId);
+        const splitPhone = splitPhoneNumber(g.phone);
         setFullName(g.fullName);
-        setPhone(g.phone);
+        setPhoneCountryCode(splitPhone.countryCode);
+        setPhone(splitPhone.nationalNumber);
         setEmail(g.email);
         setIdProofType(g.idProofType);
         setIdNumber(g.idNumber ?? "");
@@ -363,13 +372,11 @@ export function AddEditGuestContent({
         return null;
       }
       case "phone": {
-        const cleaned = phone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
-        if (!cleaned) return "Mobile number is required.";
-        if (!/^\d{10}$/.test(cleaned)) return "Enter a valid mobile number";
-        if (!/^[6-9]\d{9}$/.test(cleaned)) {
-          return "Enter a valid mobile number";
-        }
-        return null;
+        return validateNationalMobile(phoneCountryCode, phone, {
+          required: true,
+          requiredMessage: "Mobile number is required.",
+          invalidMessage: "Enter a valid mobile number",
+        });
       }
       case "email": {
         const trimmed = email.trim();
@@ -422,11 +429,10 @@ export function AddEditGuestContent({
     setErrorBanner(null);
     setIsSaving(true);
     try {
-      const cleanedPhone = phone.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
       const payload = {
         hotelId: hotelId || null,
         fullName: fullName.trim(),
-        phone: cleanedPhone,
+        phone: formatPhoneValue(phoneCountryCode, phone),
         email: email.trim().toLowerCase(),
         segment: guest?.segment ?? "regular",
         idProofType,
@@ -679,25 +685,22 @@ export function AddEditGuestContent({
               >
                 {"Mobile Number"} <span className="text-error">*</span>
               </label>
-              <input
+              <PhoneInput
                 id="gst-phone"
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
                 disabled={loading || (!isAddMode && !guest)}
-                placeholder="Enter 10-digit mobile number (starts with 6-9)"
-                value={phone}
-                onChange={(e) => {
-                  const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 10);
-                  setPhone(digitsOnly);
-                  if (digitsOnly.length < 10) {
+                countryCode={phoneCountryCode}
+                nationalNumber={phone}
+                hasError={Boolean(fieldErrors.phone)}
+                onPhoneChange={(nextCode, nextNumber) => {
+                  setPhoneCountryCode(nextCode);
+                  setPhone(nextNumber);
+                  if (validateNationalMobile(nextCode, nextNumber) !== null) {
                     setLookupNotice(null);
                     setIsLookingUpPhone(false);
                   }
                   clearFieldError("phone");
                 }}
                 onBlur={() => handleFieldBlur("phone")}
-                className={inputClass(Boolean(fieldErrors.phone), "tabular-nums")}
               />
               {isLookingUpPhone ? (
                 <p className="font-supporting text-supporting-sm text-on-surface-muted">

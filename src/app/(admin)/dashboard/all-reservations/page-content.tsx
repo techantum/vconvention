@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 
 export type SmartSelectOption = {
   value: string;
@@ -1154,6 +1155,17 @@ export function AllReservationsContent() {
                                 variant="secondary"
                                 size="sm"
                                 href={`/dashboard/edit-reservation?id=${encodeURIComponent(item.id)}`}
+                                onClick={() => {
+                                  const selectedHotelName =
+                                    item.hotelName ||
+                                    hotels.find((h) => h.id === selectedHotelId)?.name;
+                                  setRouteState("edit-reservation-hotel", {
+                                    reservationId: item.id,
+                                    hotelName: selectedHotelName
+                                      ? displayHotelName(selectedHotelName)
+                                      : "",
+                                  });
+                                }}
                               >
                                 {"Edit"}
                               </Button>

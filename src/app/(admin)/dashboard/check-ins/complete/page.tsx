@@ -1,5 +1,8 @@
+import { Suspense } from "react";
 import { ReservationPageShell } from "../../reservation-page-shell";
 import { CheckInsContent } from "../page-content";
+
+export const instant = false;
 
 type CompleteCheckInPageProps = {
   searchParams: Promise<{
@@ -13,7 +16,7 @@ function firstValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
-export default async function CompleteCheckInPage({ searchParams }: CompleteCheckInPageProps) {
+async function CompleteCheckInBody({ searchParams }: CompleteCheckInPageProps) {
   const params = await searchParams;
 
   return (
@@ -25,5 +28,25 @@ export default async function CompleteCheckInPage({ searchParams }: CompleteChec
         actionHotelId={firstValue(params.hotelId)}
       />
     </ReservationPageShell>
+  );
+}
+
+function CompleteCheckInLoading() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-screen items-center justify-center bg-surface text-sm text-on-surface-muted"
+    >
+      Loading check-in form...
+    </div>
+  );
+}
+
+export default function CompleteCheckInPage({ searchParams }: CompleteCheckInPageProps) {
+  return (
+    <Suspense fallback={<CompleteCheckInLoading />}>
+      <CompleteCheckInBody searchParams={searchParams} />
+    </Suspense>
   );
 }
