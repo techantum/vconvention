@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import { formatPhoneDisplay } from "@/lib/utils/phone";
 
 type FilterOption = {
   value: string;
@@ -88,11 +89,7 @@ async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 function formatIndianPhone(raw: string): string {
-  const cleaned = raw.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
-  if (/^\d{10}$/.test(cleaned)) {
-    return `+91 ${cleaned.slice(0, 5)} ${cleaned.slice(5)}`;
-  }
-  return raw || "—";
+  return formatPhoneDisplay(raw);
 }
 
 function formatIdProofTypeLabel(idProofType: string): string {

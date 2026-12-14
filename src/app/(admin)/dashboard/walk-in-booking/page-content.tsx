@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import { formatPhoneValue, validateNationalMobile } from "@/lib/utils/phone";
 import {
   formatIdNumberInput,
   validateIdNumberForType,
@@ -14,7 +16,6 @@ import {
 import {
   isValidGuestEmail,
   isValidGuestName,
-  isValidGuestPhone,
   parseCurrencyAmount,
   type WalkInActionMode,
   type WalkInPaymentMode,
@@ -354,6 +355,7 @@ export function WalkInBookingContent() {
 
   const [guestName, setGuestName] = useState("");
   const [additionalGuestNames, setAdditionalGuestNames] = useState<string[]>([]);
+  const [guestCountryCode, setGuestCountryCode] = useState("+91");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [idProofType, setIdProofType] = useState("");
@@ -442,13 +444,13 @@ export function WalkInBookingContent() {
   }, []);
 
   useEffect(() => {
-    const digits = guestPhone.trim();
-    if (!isValidGuestPhone(digits)) {
+    if (validateNationalMobile(guestCountryCode, guestPhone) !== null) {
       return;
     }
 
+    const fullPhone = formatPhoneValue(guestCountryCode, guestPhone);
     const controller = new AbortController();
-    const params = new URLSearchParams({ phone: digits });
+    const params = new URLSearchParams({ phone: fullPhone });
     if (hotelId) {
       params.set("hotelId", hotelId);
     }
@@ -512,7 +514,7 @@ export function WalkInBookingContent() {
         });
 
         lastAutoFilledGuestRef.current = {
-          phone: digits,
+          phone: fullPhone,
           name: matched.guestName,
           email: matched.guestEmail,
           idProofType: resolvedIdProofType,
@@ -524,7 +526,7 @@ export function WalkInBookingContent() {
       });
 
     return () => controller.abort();
-  }, [guestPhone, hotelId]);
+  }, [guestCountryCode, guestPhone, hotelId]);
 
   const clearFieldError = useCallback((field: WalkInFieldName) => {
     setFieldErrors((prev) => {
@@ -922,6 +924,7 @@ export function WalkInBookingContent() {
     setAdults("");
     setChildren("");
     setGuestName("");
+    setGuestCountryCode("+91");
     setGuestPhone("");
     setGuestEmail("");
     setIdProofType("");
@@ -988,17 +991,13 @@ export function WalkInBookingContent() {
       );
     }
 
-    const trimmedPhone = guestPhone.trim();
-    if (!trimmedPhone) {
-      addErr("guestPhone", "Mobile number is required.", phoneRef.current);
-    } else if (!/^\d{10}$/.test(trimmedPhone)) {
-      addErr("guestPhone", "Enter a valid mobile number", phoneRef.current);
-    } else if (!isValidGuestPhone(trimmedPhone)) {
-      addErr(
-        "guestPhone",
-        "Enter a valid mobile number",
-        phoneRef.current,
-      );
+    const phoneErr = validateNationalMobile(guestCountryCode, guestPhone, {
+      required: true,
+      requiredMessage: "Mobile number is required.",
+      invalidMessage: "Enter a valid mobile number",
+    });
+    if (phoneErr) {
+      addErr("guestPhone", phoneErr, phoneRef.current);
     }
 
     const trimmedEmail = guestEmail.trim();
@@ -1076,7 +1075,7 @@ export function WalkInBookingContent() {
           adults: Number.parseInt(adults, 10) || 1,
           children: Number.parseInt(children, 10) || 0,
           guestName: guestName.trim(),
-          guestPhone: guestPhone.trim(),
+          guestPhone: formatPhoneValue(guestCountryCode, guestPhone),
           guestEmail: guestEmail.trim(),
           idProofType,
           idNumber: idNumber.trim() || null,
@@ -1138,6 +1137,7 @@ export function WalkInBookingContent() {
       setChildren("");
       setGuestName("");
       setAdditionalGuestNames([]);
+      setGuestCountryCode("+91");
       setGuestPhone("");
       setGuestEmail("");
       lastAutoFilledGuestRef.current = null;
@@ -1651,36 +1651,32 @@ export function WalkInBookingContent() {
                 >
                   Mobile Number <span className="text-error">*</span>
                 </label>
-                <input
-                  ref={phoneRef}
+                <PhoneInput
+                  inputRef={phoneRef}
                   id="guest-phone"
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  placeholder="Enter 10-digit mobile number (starts with 6-9)"
-                  aria-invalid={Boolean(fieldErrors.guestPhone)}
-                  value={guestPhone}
-                  onChange={(e) => {
+                  countryCode={guestCountryCode}
+                  nationalNumber={guestPhone}
+                  hasError={Boolean(fieldErrors.guestPhone)}
+                  onPhoneChange={(nextCode, nextNumber) => {
                     clearFieldError("guestPhone");
-                    setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                    setGuestCountryCode(nextCode);
+                    setGuestPhone(nextNumber);
                   }}
                   onBlur={() => {
-                    const digits = guestPhone.trim();
-                    if (digits && !/^[6-9]/.test(digits)) {
+                    const err = guestPhone.trim()
+                      ? validateNationalMobile(guestCountryCode, guestPhone, {
+                          invalidMessage: "Enter a valid mobile number",
+                        })
+                      : null;
+                    if (err) {
                       setFieldErrors((prev) => ({
                         ...prev,
-                        guestPhone: "Enter a valid mobile number",
-                      }));
-                    } else if (digits && digits.length !== 10) {
-                      setFieldErrors((prev) => ({
-                        ...prev,
-                        guestPhone: "Enter a valid mobile number",
+                        guestPhone: err,
                       }));
                     } else {
                       clearFieldError("guestPhone");
                     }
                   }}
-                  className={fieldClass(INPUT_BASE_CLASS, Boolean(fieldErrors.guestPhone))}
                 />
                 {renderFieldError(fieldErrors.guestPhone, "err-walkin-phone")}
               </div>

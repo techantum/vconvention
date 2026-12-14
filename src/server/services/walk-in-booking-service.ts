@@ -25,6 +25,7 @@ import {
   type RoomStatus,
 } from "@/lib/rooms/rules";
 import { AppError } from "@/lib/utils/api";
+import { phoneLookupVariants } from "@/lib/utils/phone";
 import { maskIdNumber, validateIdNumberForType } from "@/lib/validations/guests";
 import type { CreateWalkInBookingInput } from "@/lib/validations/walk-in-bookings";
 import { listHotels } from "@/server/repositories/hotel-repository";
@@ -530,6 +531,7 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
       tx,
     );
 
+    const inputPhoneVariants = phoneLookupVariants(input.guestPhone);
     const [existingGuest] = await tx
       .select({
         id: guests.id,
@@ -537,7 +539,14 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
         idNumber: guests.idNumber,
       })
       .from(guests)
-      .where(and(eq(guests.hotelId, input.hotelId), eq(guests.phone, input.guestPhone)))
+      .where(
+        and(
+          eq(guests.hotelId, input.hotelId),
+          inputPhoneVariants.length > 1
+            ? inArray(guests.phone, inputPhoneVariants)
+            : eq(guests.phone, inputPhoneVariants[0] ?? input.guestPhone),
+        ),
+      )
       .limit(1);
 
     if (!existingGuest) {
@@ -656,6 +665,16 @@ export async function lookupGuestByPhone(
 ): Promise<GuestLookupMatch | null> {
   await requireActiveAccess(userId);
 
+  const phoneVariants = phoneLookupVariants(phone);
+  const bookingPhoneFilter =
+    phoneVariants.length > 1
+      ? inArray(walkInBookings.guestPhone, phoneVariants)
+      : eq(walkInBookings.guestPhone, phoneVariants[0] ?? phone);
+  const guestPhoneFilter =
+    phoneVariants.length > 1
+      ? inArray(guests.phone, phoneVariants)
+      : eq(guests.phone, phoneVariants[0] ?? phone);
+
   // Search across ALL hotels so a guest registered at another property can be
   // automatically pre-filled when entering their mobile number, preferring a
   // match in the currently selected hotel when one exists.
@@ -672,7 +691,7 @@ export async function lookupGuestByPhone(
       })
       .from(walkInBookings)
       .leftJoin(hotels, eq(walkInBookings.hotelId, hotels.id))
-      .where(eq(walkInBookings.guestPhone, phone))
+      .where(bookingPhoneFilter)
       .orderBy(desc(walkInBookings.createdAt))
       .limit(10),
     db
@@ -689,7 +708,7 @@ export async function lookupGuestByPhone(
       })
       .from(guests)
       .leftJoin(hotels, eq(guests.hotelId, hotels.id))
-      .where(eq(guests.phone, phone))
+      .where(guestPhoneFilter)
       .orderBy(desc(guests.updatedAt))
       .limit(10),
   ]);

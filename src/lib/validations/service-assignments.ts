@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidPhoneString, parsePhoneString } from "@/lib/utils/phone";
 
 export const serviceAssignmentIdSchema = z.uuid("Invalid service assignment ID.");
 
@@ -27,9 +28,10 @@ export const serviceAssignmentPayloadSchema = z
       .max(40)
       .nullable()
       .transform((val) => (val && val.length > 0 ? val : null))
-      .refine((val) => val === null || /^(?:\+91[\s-]?)?[6-9]\d{9}$/.test(val), {
-        message: "Enter a valid 10-digit Indian mobile number starting with 6-9.",
-      }),
+      .refine((val) => val === null || isValidPhoneString(val), {
+        message: "Enter a valid mobile number",
+      })
+      .transform((val) => (val ? (parsePhoneString(val)?.normalized ?? val) : null)),
     onDuty: z.boolean(),
   })
   .strict();

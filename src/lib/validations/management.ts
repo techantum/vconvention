@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidPhoneString, parsePhoneString } from "@/lib/utils/phone";
 import {
   allPermissionDefinitions,
   EXTENDED_ACTION_RESOURCES,
@@ -10,7 +11,7 @@ import {
 const maxRolePermissions = allPermissionDefinitions().length;
 
 export function isValidMobileNumber(value: string) {
-  return /^[6-9]\d{9}$/.test(value);
+  return isValidPhoneString(value);
 }
 
 export function isValidPassword(value: string) {
@@ -44,6 +45,7 @@ export const createUserSchema = z
       .string()
       .trim()
       .refine((value) => value === "" || isValidMobileNumber(value), "Please enter a valid mobile number.")
+      .transform((value) => (value ? (parsePhoneString(value)?.normalized ?? value) : value))
       .optional()
       .nullable(),
     password: z.string().refine(isValidPassword, "Password must be at least 8 characters and include one uppercase letter, one number, one symbol, and no spaces."),
@@ -59,6 +61,7 @@ export const updateUserSchema = z
       .string()
       .trim()
       .refine((value) => value === "" || isValidMobileNumber(value), "Please enter a valid mobile number.")
+      .transform((value) => (value ? (parsePhoneString(value)?.normalized ?? value) : value))
       .optional()
       .nullable(),
     status: z.enum(["active", "suspended"]).optional(),

@@ -77,6 +77,11 @@ export type ExtensionRecordRow = {
   previousCheckoutTime: string;
   requestedCheckoutDate: string;
   requestedCheckoutTime: string;
+  hotelCheckInTime: string | null;
+  walkInCheckInDate: string | null;
+  walkInActualCheckInAt: Date | null;
+  allocCheckInDate: string | null;
+  allocActualCheckInAt: Date | null;
   extraNights: number;
   nightlyRate: string;
   additionalTariff: string;
@@ -245,6 +250,11 @@ export async function listStayExtensionSourceData(
         previousCheckoutTime: stayExtensions.previousCheckoutTime,
         requestedCheckoutDate: stayExtensions.requestedCheckoutDate,
         requestedCheckoutTime: stayExtensions.requestedCheckoutTime,
+        hotelCheckInTime: hotels.checkInTime,
+        walkInCheckInDate: walkInBookings.checkInDate,
+        walkInActualCheckInAt: walkInBookings.actualCheckInAt,
+        allocCheckInDate: roomAllocations.checkInDate,
+        allocActualCheckInAt: roomAllocations.actualCheckInAt,
         extraNights: stayExtensions.extraNights,
         nightlyRate: stayExtensions.nightlyRate,
         additionalTariff: stayExtensions.additionalTariff,
@@ -268,6 +278,8 @@ export async function listStayExtensionSourceData(
       .from(stayExtensions)
       .innerJoin(hotels, eq(stayExtensions.hotelId, hotels.id))
       .innerJoin(roomCategories, eq(stayExtensions.categoryId, roomCategories.id))
+      .leftJoin(walkInBookings, eq(stayExtensions.walkInBookingId, walkInBookings.id))
+      .leftJoin(roomAllocations, eq(stayExtensions.allocationId, roomAllocations.id))
       .where(inArray(stayExtensions.hotelId, hotelIds))
       .orderBy(desc(stayExtensions.createdAt)),
 

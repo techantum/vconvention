@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseIsoDate } from "@/lib/rooms/rules";
+import { isValidPhoneString, parsePhoneString } from "@/lib/utils/phone";
 
 export const WALK_IN_ID_PROOF_TYPES = ["aadhaar", "passport", "dl"] as const;
 export type WalkInIdProofType = (typeof WALK_IN_ID_PROOF_TYPES)[number];
@@ -20,7 +21,7 @@ const isoDateString = z
   });
 
 export function isValidGuestPhone(value: string): boolean {
-  return /^[6-9]\d{9}$/.test(value.trim());
+  return isValidPhoneString(value);
 }
 
 export function isValidGuestName(value: string): boolean {
@@ -80,8 +81,10 @@ export const createWalkInBookingSchema = z
       .string()
       .trim()
       .min(1, "Mobile number is required.")
-      .regex(/^\d{10}$/, "Enter a valid mobile number")
-      .regex(/^[6-9]\d{9}$/, "Enter a valid mobile number"),
+      .refine((val) => isValidPhoneString(val), {
+        message: "Enter a valid mobile number",
+      })
+      .transform((val) => parsePhoneString(val)?.normalized ?? val.trim()),
     guestEmail: z
       .string()
       .trim()

@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
-import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { evaluateCheckoutSchedule } from "@/lib/checkouts/schedule";
+import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
-import { todayIsoDate } from "@/lib/rooms/rules";
+import { addDaysIso, todayIsoDate } from "@/lib/rooms/rules";
 
 type HotelOption = {
   id: string;
@@ -192,17 +193,19 @@ function currentIstTime24Client(): string {
   return `${hour}:${minute}`;
 }
 
-function formatTime24To12(time24: string): string {
-  const [hRaw, mRaw] = time24.split(":");
-  const h24 = Number(hRaw);
-  const mins = (mRaw ?? "00").slice(0, 2).padStart(2, "0");
-  if (!Number.isFinite(h24)) return time24;
-  const meridiem = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${mins} ${meridiem}`;
-}
+type CheckoutsContentProps = {
+  pageMode?: "list" | "form";
+  actionId?: string;
+  actionRecordKind?: string;
+  actionHotelId?: string;
+};
 
-export function CheckoutsContent() {
+export function CheckoutsContent({
+  pageMode = "list",
+  actionId = "",
+  actionRecordKind = "",
+  actionHotelId = "",
+}: CheckoutsContentProps = {}) {
   const router = useRouter();
 
   const [serverToday, setServerToday] = useState(() => todayIsoDate());
@@ -211,7 +214,7 @@ export function CheckoutsContent() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [departures, setDepartures] = useState<CheckoutStayDto[]>([]);
 
-  const [hotelFilter, setHotelFilter] = useState("");
+  const [hotelFilter, setHotelFilter] = useState(actionHotelId);
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [inspectionFilter, setInspectionFilter] = useState("all");
   const [folioFilter, setFolioFilter] = useState("all");
@@ -245,6 +248,28 @@ export function CheckoutsContent() {
     const timer = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (pageMode !== "list") return;
+    const message = getRouteState<{ message?: string }>("checkout-action-toast").message;
+    if (!message) return;
+    setRouteState("checkout-action-toast", {});
+    const timer = setTimeout(() => showToast(message), 0);
+    return () => clearTimeout(timer);
+  }, [pageMode, showToast]);
+
+  const prepareCheckoutForm = useCallback((stay: CheckoutStayDto) => {
+    setCheckoutTarget(stay);
+    setModalError(null);
+    const preferredMode =
+      stay.paymentMode === "edc" || stay.paymentMode === "cash" ? stay.paymentMode : "upi";
+    setPaymentMode(preferredMode);
+    setCollectedAmount(stay.pendingBalance > 0 ? String(Math.round(stay.pendingBalance)) : "0");
+    setInspectionAction(stay.inspectionKey === "cleared" ? "keep" : "mark_passed");
+    setNextRoomStatus("cleaning");
+    setRemarks("");
+    setScheduleConfirmed(false);
+  }, []);
 
   const fetchCheckouts = useCallback(async () => {
     const params = new URLSearchParams();
@@ -280,7 +305,7 @@ export function CheckoutsContent() {
     } finally {
       setLoading(false);
     }
-  }, [fetchCheckouts, router]);
+  }, [fetchCheckouts, router, hotelFilter]);
 
   useEffect(() => {
     let cancelled = false;
@@ -293,6 +318,16 @@ export function CheckoutsContent() {
         setHotels(data.hotels);
         setCategories(data.categories);
         setDepartures(data.departures);
+        if (pageMode === "form" && actionId) {
+          const target = data.departures.find(
+            (stay) => stay.id === actionId && stay.recordKind === actionRecordKind,
+          );
+          if (target) {
+            prepareCheckoutForm(target);
+          } else {
+            setErrorBanner("Checkout record not found.");
+          }
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -308,7 +343,7 @@ export function CheckoutsContent() {
     return () => {
       cancelled = true;
     };
-  }, [fetchCheckouts, router]);
+  }, [fetchCheckouts, router, pageMode, actionId, actionRecordKind, prepareCheckoutForm]);
 
   const hotelNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -364,59 +399,38 @@ export function CheckoutsContent() {
     return departures.slice(start, start + pageSize);
   }, [departures, safePage, pageSize]);
 
-  function openCheckoutModal(stay: CheckoutStayDto) {
-    setCheckoutTarget(stay);
-    setModalError(null);
-    const preferredMode =
-      stay.paymentMode === "edc" || stay.paymentMode === "cash" ? stay.paymentMode : "upi";
-    setPaymentMode(preferredMode);
-    setCollectedAmount(stay.pendingBalance > 0 ? String(Math.round(stay.pendingBalance)) : "0");
-    setInspectionAction(stay.inspectionKey === "cleared" ? "keep" : "mark_passed");
-    setNextRoomStatus("cleaning");
-    setRemarks("");
-    setScheduleConfirmed(false);
-  }
-
   const checkoutScheduleValidation = useMemo(() => {
     if (!checkoutTarget) {
-      return { allowed: false, kind: "none" as const, message: null as string | null };
-    }
-    const nowTime12 = formatTime24To12(serverCurrentTime);
-    if (serverToday < checkoutTarget.checkOutDate) {
       return {
         allowed: false,
-        kind: "early" as const,
-        message: `Scheduled checkout date & time is ${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}, while today is ${formatDateShort(serverToday)} (${nowTime12}). This is not the scheduled checkout time. Are you sure you want to checkout?`,
+        canOverride: false,
+        kind: "none" as const,
+        message: null as string | null,
       };
     }
-    if (
-      serverToday === checkoutTarget.checkOutDate &&
-      serverCurrentTime < checkoutTarget.expectedCheckoutTime24
-    ) {
-      return {
-        allowed: false,
-        kind: "early_time" as const,
-        message: `Scheduled checkout time is ${checkoutTarget.expectedCheckoutTime12} on ${formatDateShort(checkoutTarget.checkOutDate)}, while current time is ${nowTime12}. This is not the scheduled checkout time. Are you sure you want to checkout?`,
-      };
-    }
-    if (serverToday > checkoutTarget.checkOutDate) {
-      return {
-        allowed: false,
-        kind: "past" as const,
-        message: `Scheduled checkout date & time was ${formatDateShort(checkoutTarget.checkOutDate)} • ${checkoutTarget.expectedCheckoutTime12}, while today is ${formatDateShort(serverToday)} (${nowTime12}). Are you sure you want to checkout?`,
-      };
-    }
-    return { allowed: true, kind: "match" as const, message: null as string | null };
+    return evaluateCheckoutSchedule({
+      scheduledCheckOutDate: checkoutTarget.checkOutDate,
+      hotelCheckOutTime: checkoutTarget.expectedCheckoutTime24,
+      today: serverToday,
+      nowTime24: serverCurrentTime,
+    });
   }, [checkoutTarget, serverToday, serverCurrentTime]);
 
-  const isCheckoutReadyToSubmit = checkoutScheduleValidation.allowed || scheduleConfirmed;
+  const isCheckoutReadyToSubmit =
+    checkoutScheduleValidation.allowed ||
+    (checkoutScheduleValidation.canOverride && scheduleConfirmed);
 
   async function handleConfirmCheckout() {
     if (!checkoutTarget || isSubmittingCheckout) return;
     setModalError(null);
 
     if (!isCheckoutReadyToSubmit) {
-      setModalError("Please click Yes to confirm checkout before proceeding.");
+      setModalError(
+        checkoutScheduleValidation.kind === "past"
+          ? (checkoutScheduleValidation.message ??
+            "Scheduled checkout date has passed. Extend stay or update the booking checkout date.")
+          : "Please click Yes to confirm checkout before proceeding.",
+      );
       return;
     }
 
@@ -452,7 +466,10 @@ export function CheckoutsContent() {
           paymentMode,
           inspectionAction,
           nextRoomStatus,
-          confirmScheduleOverride: !checkoutScheduleValidation.allowed && scheduleConfirmed,
+          confirmScheduleOverride:
+            checkoutScheduleValidation.canOverride &&
+            !checkoutScheduleValidation.allowed &&
+            scheduleConfirmed,
           remarks: remarks.trim() || undefined,
         }),
       });
@@ -461,11 +478,10 @@ export function CheckoutsContent() {
         res.checkedOut.nextRoomStatus === "cleaning"
           ? "marked for cleaning & inspection"
           : "marked for maintenance";
-      setCheckoutTarget(null);
-      await loadWorkspace();
-      showToast(
-        `${res.checkedOut.guestName} (${res.checkedOut.bookingCode}) checked out • Room ${res.checkedOut.roomNumber} ${statusText}.`,
-      );
+      setRouteState("checkout-action-toast", {
+        message: `${res.checkedOut.guestName} (${res.checkedOut.bookingCode}) checked out • Room ${res.checkedOut.roomNumber} ${statusText}.`,
+      });
+      router.push("/dashboard/checkouts");
     } catch (err: unknown) {
       if (err instanceof ApiRequestError && err.status === 401) {
         router.replace("/login");
@@ -478,7 +494,14 @@ export function CheckoutsContent() {
   }
 
   return (
-    <main className="flex-1 p-gutter-xl pb-24 flex flex-col gap-gutter-xl">
+    <>
+      <main
+      className={
+        pageMode === "form"
+          ? "hidden"
+          : "flex-1 p-gutter-xl pb-24 flex flex-col gap-gutter-xl"
+      }
+    >
       <div className="sticky top-16 z-10 -mx-gutter-xl -mt-gutter-xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-lg border-b border-border bg-surface/95 px-gutter-xl py-gutter-md backdrop-blur-sm">
         <div className="flex flex-col gap-gutter-xs">
           <h1 data-design-text-token="page-title" className="font-title text-page-title text-on-surface">
@@ -782,7 +805,14 @@ export function CheckoutsContent() {
                         ) : item.actionMode === "settle_and_checkout" ? (
                           <button
                             type="button"
-                            onClick={() => openCheckoutModal(item)}
+                            onClick={() => {
+                              const params = new URLSearchParams({
+                                id: item.id,
+                                recordKind: item.recordKind,
+                                hotelId: item.hotelId,
+                              });
+                              router.push(`/dashboard/checkouts/complete?${params.toString()}`);
+                            }}
                             className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                           >
                             {"Settle & Checkout"}
@@ -790,7 +820,14 @@ export function CheckoutsContent() {
                         ) : (
                           <button
                             type="button"
-                            onClick={() => openCheckoutModal(item)}
+                            onClick={() => {
+                              const params = new URLSearchParams({
+                                id: item.id,
+                                recordKind: item.recordKind,
+                                hotelId: item.hotelId,
+                              });
+                              router.push(`/dashboard/checkouts/complete?${params.toString()}`);
+                            }}
                             className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-supporting text-supporting-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 cursor-pointer"
                           >
                             {"Complete Checkout"}
@@ -818,51 +855,32 @@ export function CheckoutsContent() {
           itemLabel="stays"
         />
       </section>
+      </main>
 
-      {checkoutTarget ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="checkout-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
-        >
-          <div className="bg-surface-card border border-border rounded-card shadow-lg w-full max-w-lg overflow-hidden">
-            <div className="px-gutter-xl py-gutter-lg border-b border-border flex items-center justify-between">
-              <div>
-                <h2
-                  id="checkout-modal-title"
-                  className="font-section text-section-heading text-on-surface"
-                >
-                  {checkoutTarget.actionMode === "settle_and_checkout"
-                    ? "Settle Payment & Complete Checkout"
-                    : "Complete Guest Checkout"}
-                </h2>
-                <p className="font-supporting text-supporting-sm text-on-surface-muted">
-                  {`${checkoutTarget.bookingCode} • ${checkoutTarget.guestName} (Room ${checkoutTarget.roomNumber})`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutTarget(null)}
-                aria-label="Close checkout dialog"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-control text-on-surface-muted hover:bg-surface-muted cursor-pointer"
-              >
-                <svg
-                  className="w-4 h-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+      {pageMode === "form" && checkoutTarget ? (
+        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+            <div>
+              <h1 className="font-title text-page-title text-on-surface">
+                {checkoutTarget.actionMode === "settle_and_checkout"
+                  ? "Settle Payment & Complete Checkout"
+                  : "Complete Guest Checkout"}
+              </h1>
+              <p className="mt-1 font-body text-body-md text-on-surface-muted">
+                {`${checkoutTarget.bookingCode} • ${checkoutTarget.guestName} • Room ${checkoutTarget.roomNumber} • ${checkoutTarget.hotelName}`}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/checkouts")}
+              className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+            >
+              Back to Checkouts
+            </button>
+          </div>
 
-            <div className="p-gutter-xl flex flex-col gap-gutter-lg max-h-[75vh] overflow-y-auto">
+          <section className="bg-surface-card border border-border rounded-card overflow-hidden">
+            <div className="p-gutter-xl flex flex-col gap-gutter-lg">
               <div className="p-gutter-md rounded-control bg-surface border border-border flex flex-col gap-2 text-body-md">
                 <div className="flex items-center justify-between">
                   <span className="text-on-surface-muted">Room Tariff &amp; Taxes</span>
@@ -1029,29 +1047,31 @@ export function CheckoutsContent() {
                   className="px-gutter-md py-3 rounded-control border border-warning/30 bg-warning-container text-on-warning-container font-supporting text-supporting-sm flex flex-col gap-2.5"
                 >
                   <p>{checkoutScheduleValidation.message}</p>
-                  <div className="flex flex-wrap items-center gap-gutter-sm">
-                    <button
-                      type="button"
-                      disabled={scheduleConfirmed || isSubmittingCheckout}
-                      onClick={() => {
-                        setModalError(null);
-                        setScheduleConfirmed(true);
-                      }}
-                      className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                      {scheduleConfirmed ? "Confirmed ✓" : "Yes, Proceed"}
-                    </button>
-                    {!scheduleConfirmed ? (
+                  {checkoutScheduleValidation.canOverride ? (
+                    <div className="flex flex-wrap items-center gap-gutter-sm">
                       <button
                         type="button"
-                        disabled={isSubmittingCheckout}
-                        onClick={() => setCheckoutTarget(null)}
-                        className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm cursor-pointer"
+                        disabled={scheduleConfirmed || isSubmittingCheckout}
+                        onClick={() => {
+                          setModalError(null);
+                          setScheduleConfirmed(true);
+                        }}
+                        className="h-8 px-gutter-md rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-supporting-sm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                       >
-                        No
+                        {scheduleConfirmed ? "Confirmed ✓" : "Yes, Proceed"}
                       </button>
-                    ) : null}
-                  </div>
+                      {!scheduleConfirmed ? (
+                        <button
+                          type="button"
+                          disabled={isSubmittingCheckout}
+                          onClick={() => router.push("/dashboard/checkouts")}
+                          className="h-8 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-supporting-sm cursor-pointer"
+                        >
+                          No
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -1069,7 +1089,7 @@ export function CheckoutsContent() {
               <button
                 type="button"
                 disabled={isSubmittingCheckout}
-                onClick={() => setCheckoutTarget(null)}
+                onClick={() => router.push("/dashboard/checkouts")}
                 className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
               >
                 Cancel
@@ -1083,8 +1103,23 @@ export function CheckoutsContent() {
                     <button
                       type="button"
                       onClick={() => {
-                        setCheckoutTarget(null);
-                        router.push("/dashboard/stay-extensions");
+                        const suggestedDate =
+                          serverToday > checkoutTarget.checkOutDate
+                            ? serverCurrentTime >= checkoutTarget.expectedCheckoutTime24
+                              ? addDaysIso(serverToday, 1)
+                              : serverToday
+                            : addDaysIso(checkoutTarget.checkOutDate, 1);
+                        setRouteState("stay-extension-prefill", {
+                          hotelId: checkoutTarget.hotelId,
+                          categoryId: checkoutTarget.categoryId,
+                          bookingKind: checkoutTarget.recordKind,
+                          bookingId: checkoutTarget.id,
+                          bookingCode: checkoutTarget.bookingCode,
+                          guestName: checkoutTarget.guestName,
+                          roomNumber: checkoutTarget.roomNumber,
+                          requestedCheckoutDate: suggestedDate,
+                        });
+                        router.push("/dashboard/stay-extensions/create");
                       }}
                       className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
                     >
@@ -1122,8 +1157,28 @@ export function CheckoutsContent() {
                     : "Confirm Checkout"}
               </button>
             </div>
+          </section>
+        </main>
+      ) : null}
+
+      {pageMode === "form" && !checkoutTarget ? (
+        <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+            <div>
+              <h1 className="font-title text-page-title text-on-surface">Complete Guest Checkout</h1>
+              <p className="mt-1 font-body text-body-md text-on-surface-muted">
+                {loading ? "Loading the selected stay..." : errorBanner ?? "Checkout record not found."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard/checkouts")}
+              className="h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md cursor-pointer"
+            >
+              Back to Checkouts
+            </button>
           </div>
-        </div>
+        </main>
       ) : null}
 
       {toast ? (
@@ -1165,6 +1220,6 @@ export function CheckoutsContent() {
           <span>{toast.message}</span>
         </div>
       ) : null}
-    </main>
+    </>
   );
 }

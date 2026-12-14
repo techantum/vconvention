@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  normalizePhoneForKey,
+  parsePhoneString,
+} from "@/lib/utils/phone";
+import {
   isValidGuestEmail,
   isValidGuestName,
   isValidGuestPhone,
@@ -24,7 +28,7 @@ export const GUEST_KYC_FILTERS = ["all", "verified", "pending"] as const;
 export type GuestKycFilter = (typeof GUEST_KYC_FILTERS)[number];
 
 export function normalizeIndianPhone(value: string): string {
-  return value.trim().replace(/^\+91/, "").replace(/[\s-]/g, "");
+  return normalizePhoneForKey(value);
 }
 
 export function formatIdNumberInput(idProofType: string, rawValue: string): string {
@@ -164,13 +168,10 @@ export const upsertGuestSchema = z
       .string()
       .trim()
       .min(1, "Mobile number is required.")
-      .transform(normalizeIndianPhone)
-      .refine((val) => /^\d{10}$/.test(val), {
-        message: "Enter a valid mobile number",
-      })
       .refine((val) => isValidGuestPhone(val), {
         message: "Enter a valid mobile number",
-      }),
+      })
+      .transform((val) => parsePhoneString(val)?.normalized ?? val.trim()),
     email: z
       .string()
       .trim()

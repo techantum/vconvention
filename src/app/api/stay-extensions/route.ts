@@ -41,6 +41,7 @@ export async function GET(request: Request) {
       hotelId: searchParams.get("hotelId") ?? "all",
       categoryId: searchParams.get("categoryId") ?? "all",
       status: searchParams.get("status") ?? "all",
+      activeOnly: searchParams.get("activeOnly") === "true",
       fromDate: searchParams.get("fromDate") ?? "",
       toDate: searchParams.get("toDate") ?? "",
       q: searchParams.get("q") ?? "",

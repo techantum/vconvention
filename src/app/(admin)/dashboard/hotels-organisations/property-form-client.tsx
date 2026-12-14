@@ -3,6 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { PhoneInput } from "@/components/ui/phone-input";
+import {
+  formatPhoneValue,
+  splitPhoneNumber,
+  validateNationalMobile,
+} from "@/lib/utils/phone";
 import {
   loadHotelGroundFloor,
   saveHotelGroundFloor,
@@ -18,17 +24,11 @@ function validateEmail(value: string): string | null {
   return null;
 }
 
-function validatePhone(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (!/^\+?[\d\s()-]+$/.test(trimmed)) {
-    return "Enter a valid mobile number (10 to 15 digits).";
-  }
-  const digits = trimmed.replace(/\D/g, "");
-  if (digits.length < 10 || digits.length > 15) {
-    return "Enter a valid mobile number (10 to 15 digits).";
-  }
-  return null;
+function validatePhone(countryCode: string, nationalNumber: string): string | null {
+  return validateNationalMobile(countryCode, nationalNumber, {
+    allowLandline: true,
+    invalidMessage: "Enter a valid mobile number",
+  });
 }
 
 export function PropertyFormClient({
@@ -47,7 +47,12 @@ export function PropertyFormClient({
   const [name, setName] = useState(initialHotel?.name ?? "");
   const code = initialHotel?.code ?? suggestedCode ?? "ORG 01";
   const [email, setEmail] = useState(initialHotel?.email ?? "");
-  const [phone, setPhone] = useState(initialHotel?.phone ?? "");
+  const [countryCode, setCountryCode] = useState(
+    () => splitPhoneNumber(initialHotel?.phone).countryCode,
+  );
+  const [phone, setPhone] = useState(
+    () => splitPhoneNumber(initialHotel?.phone).nationalNumber,
+  );
   const [address, setAddress] = useState(initialHotel?.address ?? "");
   const [logoUrl, setLogoUrl] = useState<string | null>(initialHotel?.logoUrl ?? null);
   const [logoError, setLogoError] = useState(false);
@@ -147,7 +152,7 @@ export function PropertyFormClient({
     setError(null);
 
     const nextEmailError = validateEmail(email);
-    const nextPhoneError = validatePhone(phone);
+    const nextPhoneError = validatePhone(countryCode, phone);
     setEmailError(nextEmailError);
     setPhoneError(nextPhoneError);
     if (nextEmailError || nextPhoneError) {
@@ -160,7 +165,7 @@ export function PropertyFormClient({
       name: name.trim(),
       ...(initialHotel ? {} : { code: code.trim().toUpperCase() }),
       email: email.trim(),
-      phone: phone.trim() || null,
+      phone: formatPhoneValue(countryCode, phone) || null,
       address: address.trim() || null,
       logoUrl,
       totalFloors: (() => {
@@ -338,28 +343,19 @@ export function PropertyFormClient({
               <label htmlFor="property-phone" className="text-[13px] leading-[18px] font-medium text-on-surface">
                 Phone
               </label>
-              <input
+              <PhoneInput
                 id="property-phone"
                 name="phone"
-                type="tel"
-                inputMode="tel"
-                maxLength={40}
-                value={phone}
-                onChange={(e) => {
-                  const raw = e.target.value.replace(/[^0-9+\s()-]/g, "");
-                  const next = raw.startsWith("+")
-                    ? `+${raw.slice(1).replace(/\+/g, "")}`
-                    : raw.replace(/\+/g, "");
-                  setPhone(next);
-                  if (phoneError) setPhoneError(validatePhone(next));
-                }}
-                onBlur={() => setPhoneError(validatePhone(phone))}
-                aria-invalid={Boolean(phoneError)}
+                countryCode={countryCode}
+                nationalNumber={phone}
+                hasError={Boolean(phoneError)}
                 placeholder="Enter phone number"
-                className={`h-10 rounded-control border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:ring-2 focus:outline-none ${phoneError
-                    ? "border-error focus:border-error focus:ring-error/20"
-                    : "border-border focus:border-primary focus:ring-primary/20"
-                  }`}
+                onPhoneChange={(nextCode, nextNumber) => {
+                  setCountryCode(nextCode);
+                  setPhone(nextNumber);
+                  if (phoneError) setPhoneError(validatePhone(nextCode, nextNumber));
+                }}
+                onBlur={() => setPhoneError(validatePhone(countryCode, phone))}
               />
               {phoneError ? <p className="text-xs text-error">{phoneError}</p> : null}
             </div>

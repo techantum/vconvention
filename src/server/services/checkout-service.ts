@@ -18,6 +18,11 @@ import {
   hotelIdsForPermission,
   type AccessContext,
 } from "@/lib/permissions/access";
+import {
+  evaluateCheckoutSchedule,
+  formatCheckoutDateShort,
+  normalizeCheckoutTime,
+} from "@/lib/checkouts/schedule";
 import { parseIsoDate, todayIsoDate } from "@/lib/rooms/rules";
 import { AppError } from "@/lib/utils/api";
 import type { CompleteCheckoutInput, ListCheckoutsQuery } from "@/lib/validations/checkouts";
@@ -159,51 +164,6 @@ function currentIstTime24(now: Date = new Date()): string {
   return `${hour}:${minute}`;
 }
 
-function normalizeCheckoutTime(rawTime: string | null | undefined): {
-  time24: string;
-  time12: string;
-} {
-  let h24 = 11;
-  let mins = "00";
-
-  if (rawTime && rawTime.trim()) {
-    const clean = rawTime.trim();
-    const amPmMatch = clean.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-    if (amPmMatch) {
-      let hours = Number(amPmMatch[1]);
-      mins = amPmMatch[2]!;
-      const meridiem = amPmMatch[3]!.toUpperCase();
-      if (meridiem === "PM" && hours < 12) hours += 12;
-      if (meridiem === "AM" && hours === 12) hours = 0;
-      if (Number.isFinite(hours) && hours >= 0 && hours <= 23) h24 = hours;
-    } else if (/^\d{1,2}:\d{2}/.test(clean)) {
-      const [hRaw, mRaw] = clean.split(":");
-      const parsedH = Number(hRaw);
-      if (Number.isFinite(parsedH) && parsedH >= 0 && parsedH <= 23) {
-        h24 = parsedH;
-        mins = (mRaw ?? "00").slice(0, 2).padStart(2, "0");
-      }
-    }
-  }
-
-  const time24 = `${String(h24).padStart(2, "0")}:${mins}`;
-  const meridiem = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  const time12 = `${h12}:${mins} ${meridiem}`;
-  return { time24, time12 };
-}
-
-function formatCheckoutDateLabel(isoDate: string): string {
-  const parsed = new Date(`${isoDate}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 function formatCheckoutTimeLabel(
   rawTime: string | null | undefined,
   checkOutDate: string,
@@ -213,7 +173,7 @@ function formatCheckoutTimeLabel(
   if (checkOutDate === today) {
     return `Today • ${time12}`;
   }
-  return `${formatCheckoutDateLabel(checkOutDate)} • ${time12}`;
+  return `${formatCheckoutDateShort(checkOutDate)} • ${time12}`;
 }
 
 function assertCheckoutAllowedForSchedule(
@@ -223,33 +183,24 @@ function assertCheckoutAllowedForSchedule(
   nowTime24: string,
   confirmScheduleOverride = false,
 ): void {
-  if (confirmScheduleOverride) {
+  const evaluation = evaluateCheckoutSchedule({
+    scheduledCheckOutDate,
+    hotelCheckOutTime,
+    today,
+    nowTime24,
+  });
+
+  if (evaluation.allowed) return;
+  if (evaluation.kind === "past") {
+    throw new AppError(400, "PAST_CHECKOUT_DATE", evaluation.message!);
+  }
+  if (confirmScheduleOverride && evaluation.canOverride) {
     return;
   }
-  const { time24, time12 } = normalizeCheckoutTime(hotelCheckOutTime);
-  const { time12: nowTime12 } = normalizeCheckoutTime(nowTime24);
 
-  if (today < scheduledCheckOutDate) {
-    throw new AppError(
-      400,
-      "EARLY_CHECKOUT_NOT_ALLOWED",
-      `Checkout cannot be completed before the scheduled checkout date & time (${formatCheckoutDateLabel(scheduledCheckOutDate)} • ${time12}). Today is ${formatCheckoutDateLabel(today)} (${nowTime12}).`,
-    );
-  }
-  if (today === scheduledCheckOutDate && nowTime24 < time24) {
-    throw new AppError(
-      400,
-      "EARLY_CHECKOUT_TIME_NOT_MET",
-      `Checkout cannot be completed before the scheduled checkout time (${time12}) on ${formatCheckoutDateLabel(scheduledCheckOutDate)}. Current time is ${nowTime12}.`,
-    );
-  }
-  if (today > scheduledCheckOutDate) {
-    throw new AppError(
-      400,
-      "PAST_CHECKOUT_DATE",
-      `Scheduled checkout date (${formatCheckoutDateLabel(scheduledCheckOutDate)} • ${time12}) has passed. Extend the stay or update the booking checkout date before completing checkout.`,
-    );
-  }
+  const errorCode =
+    evaluation.kind === "early" ? "EARLY_CHECKOUT_NOT_ALLOWED" : "EARLY_CHECKOUT_TIME_NOT_MET";
+  throw new AppError(400, errorCode, evaluation.message!);
 }
 
 function resolveInspectionInfo(

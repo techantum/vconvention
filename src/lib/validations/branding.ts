@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidPhoneString, parsePhoneString } from "@/lib/utils/phone";
 
 const optionalUrl = z.preprocess(
   (value) => {
@@ -36,7 +37,11 @@ const optionalPhone = z.preprocess(
   },
   z
     .string()
-    .regex(/^\+\d{1,4}\d{10}$/, "Enter a country code and a 10-digit phone number (e.g., +919876543210).")
+    .refine(
+      (value) => value.startsWith("+") && isValidPhoneString(value, { allowLandline: true }),
+      "Enter a valid mobile number",
+    )
+    .transform((value) => parsePhoneString(value, { allowLandline: true })?.normalized ?? value)
     .optional(),
 );
 
