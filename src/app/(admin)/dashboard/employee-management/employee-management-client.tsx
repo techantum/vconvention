@@ -1207,31 +1207,31 @@ export function EmployeeManagementClient({
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[780px] border-collapse text-left">
+                <table className="w-full min-w-[980px] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-border bg-surface-muted/50 text-xs font-medium uppercase tracking-wider text-on-surface-muted">
-                      <th scope="col" className="px-gutter-lg py-3.5">
+                    <tr className="border-b border-border bg-surface-muted/50 text-xs font-semibold uppercase tracking-wider text-on-surface-muted">
+                      <th scope="col" className="whitespace-nowrap py-3.5 pl-6 pr-4">
                         Employee
                       </th>
-                      <th scope="col" className="px-gutter-md py-3.5">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3.5">
                         Role
                       </th>
-                      <th scope="col" className="px-gutter-md py-3.5">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3.5">
                         Floor
                       </th>
-                      <th scope="col" className="px-gutter-md py-3.5">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3.5">
                         Rooms
                       </th>
-                      <th scope="col" className="px-gutter-md py-3.5">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3.5">
                         Shift
                       </th>
-                      <th scope="col" className="px-gutter-md py-3.5">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3.5">
                         Contact
                       </th>
-                      <th scope="col" className="px-gutter-md py-3.5">
+                      <th scope="col" className="whitespace-nowrap px-4 py-3.5">
                         Status
                       </th>
-                      <th scope="col" className="px-gutter-lg py-3.5 text-right">
+                      <th scope="col" className="whitespace-nowrap py-3.5 pl-4 pr-6 text-right">
                         Actions
                       </th>
                     </tr>
@@ -1254,7 +1254,7 @@ export function EmployeeManagementClient({
                           className="group hover:bg-surface/80 transition-colors"
                         >
                           {/* Employee */}
-                          <td className="px-gutter-lg py-3.5">
+                          <td className="py-3.5 pl-6 pr-4 align-middle">
                             <div className="flex items-center gap-3 min-w-0">
                               <span
                                 className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-label text-xs font-semibold ${roleStyle.avatar}`}
@@ -1275,7 +1275,7 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Role */}
-                          <td className="px-gutter-md py-3.5 whitespace-nowrap">
+                          <td className="px-4 py-3.5 align-middle whitespace-nowrap">
                             <span
                               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${roleStyle.badge}`}
                             >
@@ -1284,17 +1284,17 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Floor */}
-                          <td className="px-gutter-md py-3.5">
+                          <td className="px-4 py-3.5 align-middle">
                             {isAllFloors ? (
-                              <span className="inline-flex items-center rounded-control border border-border bg-surface-muted/60 px-2 py-0.5 text-xs font-medium text-on-surface">
+                              <span className="inline-flex items-center whitespace-nowrap rounded-control border border-border bg-surface-muted/60 px-2 py-0.5 text-xs font-medium text-on-surface">
                                 All Floors
                               </span>
                             ) : floorChips.length > 0 ? (
-                              <div className="flex flex-wrap gap-1 max-w-[200px]">
+                              <div className="flex flex-wrap items-center gap-1 max-w-[180px]">
                                 {floorChips.slice(0, 3).map((fl) => (
                                   <span
                                     key={fl}
-                                    className="inline-flex items-center rounded-control border border-border bg-surface px-2 py-0.5 text-xs text-on-surface"
+                                    className="inline-flex items-center whitespace-nowrap rounded-control border border-border bg-surface px-2 py-0.5 text-xs text-on-surface"
                                   >
                                     {fl}
                                   </span>
@@ -1302,7 +1302,7 @@ export function EmployeeManagementClient({
                                 {floorChips.length > 3 ? (
                                   <span
                                     title={floorChips.slice(3).join(", ")}
-                                    className="inline-flex items-center rounded-control bg-surface-muted px-2 py-0.5 text-xs text-on-surface-muted"
+                                    className="inline-flex items-center whitespace-nowrap rounded-control bg-surface-muted px-2 py-0.5 text-xs text-on-surface-muted"
                                   >
                                     +{floorChips.length - 3} more
                                   </span>
@@ -1314,17 +1314,17 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Rooms */}
-                          <td className="px-gutter-md py-3.5">
+                          <td className="px-4 py-3.5 align-middle">
                             {isAllRooms ? (
-                              <span className="inline-flex items-center rounded-control border border-border bg-surface-muted/60 px-2 py-0.5 text-xs font-medium text-on-surface">
+                              <span className="inline-flex items-center whitespace-nowrap rounded-control border border-border bg-surface-muted/60 px-2 py-0.5 text-xs font-medium text-on-surface">
                                 All Rooms
                               </span>
                             ) : roomChips.length > 0 ? (
-                              <div className="flex flex-wrap gap-1 max-w-[180px]">
+                              <div className="flex flex-wrap items-center gap-1 max-w-[160px]">
                                 {roomChips.slice(0, 3).map((rm) => (
                                   <span
                                     key={rm}
-                                    className="inline-flex items-center rounded-control border border-border bg-surface px-2 py-0.5 text-xs tabular-nums text-on-surface"
+                                    className="inline-flex items-center whitespace-nowrap rounded-control border border-border bg-surface px-2 py-0.5 text-xs tabular-nums text-on-surface"
                                   >
                                     {rm}
                                   </span>
@@ -1332,7 +1332,7 @@ export function EmployeeManagementClient({
                                 {roomChips.length > 3 ? (
                                   <span
                                     title={roomChips.slice(3).join(", ")}
-                                    className="inline-flex items-center rounded-control bg-surface-muted px-2 py-0.5 text-xs text-on-surface-muted"
+                                    className="inline-flex items-center whitespace-nowrap rounded-control bg-surface-muted px-2 py-0.5 text-xs text-on-surface-muted"
                                   >
                                     +{roomChips.length - 3} more
                                   </span>
@@ -1344,7 +1344,7 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Shift */}
-                          <td className="px-gutter-md py-3.5 whitespace-nowrap">
+                          <td className="px-4 py-3.5 align-middle whitespace-nowrap">
                             <p className="text-sm font-medium text-on-surface">
                               {shiftParts.name}
                             </p>
@@ -1356,9 +1356,9 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Contact (Phone + Email) */}
-                          <td className="px-gutter-md py-3.5">
+                          <td className="px-4 py-3.5 align-middle">
                             {emp.phone || emp.email ? (
-                              <div className="flex flex-col gap-0.5 min-w-0 max-w-[210px]">
+                              <div className="flex flex-col gap-0.5 min-w-0 max-w-[200px]">
                                 {emp.phone ? (
                                   <span className="inline-flex items-center gap-1.5 text-xs text-on-surface tabular-nums">
                                     <svg
@@ -1406,7 +1406,7 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Status */}
-                          <td className="px-gutter-md py-3.5 whitespace-nowrap">
+                          <td className="px-4 py-3.5 align-middle whitespace-nowrap">
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
                                 isActive
@@ -1425,7 +1425,7 @@ export function EmployeeManagementClient({
                           </td>
 
                           {/* Actions */}
-                          <td className="px-gutter-lg py-3.5 whitespace-nowrap text-right">
+                          <td className="py-3.5 pl-4 pr-6 align-middle whitespace-nowrap text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <PermissionGate permission="employee_management.update">
                                 <button
