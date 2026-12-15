@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import {
   addDaysIso,
@@ -198,6 +199,17 @@ export function AvailabilitySyncClient({
   const [customEndDate, setCustomEndDate] = useState<string>(() => addDaysIso(todayIst, 7));
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [stopSellFilter, setStopSellFilter] = useState<string>("all");
+
+  const hasActiveFilters =
+    horizonMode !== "1" || categoryFilter !== "all" || stopSellFilter !== "all";
+
+  function handleResetFilters() {
+    setHorizonMode("1");
+    setCustomStartDate(todayIst);
+    setCustomEndDate(addDaysIso(todayIst, 7));
+    setCategoryFilter("all");
+    setStopSellFilter("all");
+  }
 
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [rooms, setRooms] = useState<AvailabilityRoom[]>([]);
@@ -944,6 +956,16 @@ export function AvailabilitySyncClient({
                 <option value="low">Low Threshold</option>
                 <option value="stopped">Stopped</option>
               </Select>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={!hasActiveFilters}
+                onClick={handleResetFilters}
+              >
+                Reset Filters
+              </Button>
             </div>
 
             <Link
@@ -1077,21 +1099,35 @@ export function AvailabilitySyncClient({
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
                             <input
-                              type="number"
-                              min={0}
-                              max={row.physicalPool}
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
                               aria-label={`OTA cap for ${row.category.name}`}
                               title="Changes auto-push to Channex immediately"
                               value={capValue}
                               placeholder={String(row.available)}
-                              onChange={(e) =>
+                              onKeyDown={(e) => {
+                                if (
+                                  e.ctrlKey ||
+                                  e.metaKey ||
+                                  e.altKey ||
+                                  e.key.length > 1
+                                ) {
+                                  return;
+                                }
+                                if (!/^[0-9]$/.test(e.key)) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              onChange={(e) => {
+                                const digitsOnly = e.target.value.replace(/\D/g, "");
                                 handleOtaCapChange(
                                   row.category.id,
                                   row.category.name,
-                                  e.target.value,
+                                  digitsOnly,
                                   row.mappedConnections,
-                                )
-                              }
+                                );
+                              }}
                               className="h-8 w-16 rounded-control border border-border bg-surface px-2 text-xs tabular-nums text-on-surface placeholder:text-on-surface-muted"
                             />
                           </td>

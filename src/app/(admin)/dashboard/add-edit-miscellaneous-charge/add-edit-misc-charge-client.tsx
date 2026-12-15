@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import type { MiscChargeRecord } from "../misc-charges/misc-charges-client";
 
 export type BookingRoomOption = {
@@ -61,8 +64,17 @@ type DraftLineItem = {
 };
 
 function computeTotal(quantity: number, unitRate: number, gstRate: number): number {
-  const base = Math.max(1, quantity) * Math.max(0, unitRate);
-  return Math.round(base + (base * gstRate) / 100);
+  const safeQty = Number.isFinite(quantity) ? Math.max(1, quantity) : 1;
+  const safeRate = Number.isFinite(unitRate) ? Math.max(0, unitRate) : 0;
+  const safeGst = Number.isFinite(gstRate) ? Math.max(0, gstRate) : 0;
+  const base = safeQty * safeRate;
+  return Math.round(base + (base * safeGst) / 100);
+}
+
+function parseIntSafe(raw: string, min: number, fallback: number): number {
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, parsed);
 }
 
 export function AddEditMiscChargeClient({
@@ -112,12 +124,8 @@ export function AddEditMiscChargeClient({
       );
       if (matched) return matched.key;
     }
-    if (queryHotelId) {
-      const matchedHotel = bookingRoomOptions.find((o) => o.hotelId === queryHotelId);
-      if (matchedHotel) return matchedHotel.key;
-    }
-    return bookingRoomOptions[0]?.key ?? "";
-  }, [bookingRoomOptions, editingCharge, prefilledInspection, queryHotelId]);
+    return "";
+  }, [bookingRoomOptions, editingCharge, prefilledInspection]);
 
   const [selectedKey, setSelectedKey] = useState(initialOptionKey);
   const [folioStatus, setFolioStatus] = useState<string>(
@@ -171,7 +179,22 @@ export function AddEditMiscChargeClient({
 
   const [defaultGstRate, setDefaultGstRate] = useState(12);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    message: string;
+    variant: "success" | "error";
+  } | null>(null);
+
+  useEffect(() => {
+    if (!toastState) return;
+    const timer = window.setTimeout(() => setToastState(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toastState]);
+
+  const filteredBookingRoomOptions = useMemo(() => {
+    if (!queryHotelId || isEditing || prefilledInspection) return bookingRoomOptions;
+    const byHotel = bookingRoomOptions.filter((o) => o.hotelId === queryHotelId);
+    return byHotel.length > 0 ? byHotel : bookingRoomOptions;
+  }, [bookingRoomOptions, queryHotelId, isEditing, prefilledInspection]);
 
   useEffect(() => {
     let cancelled = false;
@@ -256,16 +279,26 @@ export function AddEditMiscChargeClient({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    setToastState(null);
 
     if (!selectedBookingRoom) {
-      setError("Select a booking or room.");
+      setToastState({ message: "Select a booking or room.", variant: "error" });
       return;
     }
 
     for (let i = 0; i < lineItems.length; i += 1) {
       if (!lineItems[i].description.trim()) {
-        setError(`Description is required for charge #${i + 1}.`);
+        setToastState({
+          message: `Description is required for charge #${i + 1}.`,
+          variant: "error",
+        });
+        return;
+      }
+      if (!Number.isFinite(lineItems[i].amount) || lineItems[i].amount <= 0) {
+        setToastState({
+          message: `Amount must be greater than ₹0 for charge #${i + 1}.`,
+          variant: "error",
+        });
         return;
       }
     }
@@ -332,18 +365,25 @@ export function AddEditMiscChargeClient({
         }
       }
 
+      setToastState({
+        message: isEditing ? "Charge updated successfully." : "Charge saved successfully.",
+        variant: "success",
+      });
       router.push("/dashboard/misc-charges");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save charge.");
+      setToastState({
+        message: err instanceof Error ? err.message : "Failed to save charge.",
+        variant: "error",
+      });
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <main className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
-      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-3 border-b border-border bg-surface px-4 py-4 sm:-mx-6 sm:-mt-6 sm:px-6">
+    <main className="flex flex-1 flex-col gap-4 p-4 sm:px-6 sm:py-4">
+      <div className="sticky top-16 z-10 -mx-4 -mt-4 flex flex-col gap-2 border-b border-border bg-surface px-4 py-3 sm:-mx-6 sm:-mt-4 sm:px-6">
         <Link
           href="/dashboard/misc-charges"
           className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-on-surface-muted hover:text-primary"
@@ -373,23 +413,30 @@ export function AddEditMiscChargeClient({
                 #{editingCharge.chargeCode}
               </span>
             ) : null}
-            <Link
-              href="/dashboard/misc-charges"
-              className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
-            >
+            <Button href="/dashboard/misc-charges" variant="secondary" size="md">
               Cancel
-            </Link>
-            <button
-              type="submit"
-              form="misc-charge-form"
-              disabled={submitting}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-5 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+            </Button>
+            <PermissionGate
+              permission={
+                isEditing
+                  ? ["misc_charges.update", "room_operations_audits.update"]
+                  : ["misc_charges.create", "room_operations_audits.create"]
+              }
+              hotelId={selectedBookingRoom?.hotelId || undefined}
             >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-              <span>{submitting ? "Saving..." : "Save Charge"}</span>
-            </button>
+              <Button
+                type="submit"
+                form="misc-charge-form"
+                variant="primary"
+                size="md"
+                disabled={submitting}
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                <span>{submitting ? "Saving..." : "Save Charge"}</span>
+              </Button>
+            </PermissionGate>
           </div>
         </div>
       </div>
@@ -397,9 +444,9 @@ export function AddEditMiscChargeClient({
       <form
         id="misc-charge-form"
         onSubmit={onSubmit}
-        className="flex flex-col gap-6 rounded-card border border-border bg-surface-card p-6"
+        className="flex flex-col gap-4 rounded-card border border-border bg-surface-card p-4 sm:p-5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
           <div>
             <h2 className="text-[18px] leading-6 font-semibold tracking-[-0.2px] text-on-surface">
               Charge Details
@@ -413,7 +460,7 @@ export function AddEditMiscChargeClient({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="mc-booking-room" className="text-[13px] leading-[18px] font-medium text-on-surface">
               Booking / Room <span className="text-error">*</span>
@@ -426,7 +473,7 @@ export function AddEditMiscChargeClient({
               className="w-full"
             >
               <option value="">Select booking or room</option>
-              {bookingRoomOptions.map((opt) => (
+              {filteredBookingRoomOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>
                   {opt.label}
                 </option>
@@ -454,33 +501,36 @@ export function AddEditMiscChargeClient({
           </div>
         </div>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           {lineItems.map((item, idx) => (
             <div
               key={idx}
-              className="flex flex-col gap-4 rounded-control border border-border bg-surface/40 p-4"
+              className="flex flex-col gap-3 rounded-control border border-border bg-surface/40 p-3.5"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-on-surface-muted">
                   Charge Item #{idx + 1}
                 </span>
                 {!isEditing && lineItems.length > 1 ? (
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => removeLineItem(idx)}
-                    className="text-xs font-medium text-error hover:underline"
+                    className="h-7 px-2 text-xs text-error hover:bg-error-container/40 hover:text-error"
                   >
                     Remove
-                  </button>
+                  </Button>
                 ) : null}
               </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
                 <div className="flex flex-col gap-1.5 lg:col-span-2">
-                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                  <label htmlFor={`mc-category-${idx}`} className="text-[13px] leading-[18px] font-medium text-on-surface">
                     Charge Category
                   </label>
                   <Select
+                    id={`mc-category-${idx}`}
                     value={item.chargeCategory}
                     onChange={(e) =>
                       updateLineItem(idx, { chargeCategory: e.target.value })
@@ -497,70 +547,56 @@ export function AddEditMiscChargeClient({
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                  <label htmlFor={`mc-qty-${idx}`} className="text-[13px] leading-[18px] font-medium text-on-surface">
                     Quantity
                   </label>
                   <input
+                    id={`mc-qty-${idx}`}
                     type="number"
                     min={1}
                     value={item.quantity}
                     onChange={(e) =>
                       updateLineItem(
                         idx,
-                        { quantity: Math.max(1, Number.parseInt(e.target.value || "1", 10)) },
+                        { quantity: parseIntSafe(e.target.value, 1, 1) },
                         true,
                       )
                     }
-                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                  <label htmlFor={`mc-rate-${idx}`} className="text-[13px] leading-[18px] font-medium text-on-surface">
                     Unit Rate (₹)
                   </label>
                   <input
+                    id={`mc-rate-${idx}`}
                     type="number"
                     min={0}
                     value={item.unitRate}
                     onChange={(e) =>
                       updateLineItem(
                         idx,
-                        { unitRate: Math.max(0, Number.parseInt(e.target.value || "0", 10)) },
+                        { unitRate: parseIntSafe(e.target.value, 0, 0) },
                         true,
                       )
                     }
-                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   />
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
-                    Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={item.amount}
-                    onChange={(e) =>
-                      updateLineItem(idx, {
-                        amount: Math.max(0, Number.parseInt(e.target.value || "0", 10)),
-                      })
-                    }
-                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm font-medium text-on-surface tabular-nums focus:border-primary focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                  <label htmlFor={`mc-gst-${idx}`} className="text-[13px] leading-[18px] font-medium text-on-surface">
                     GST Slab
                   </label>
                   <Select
+                    id={`mc-gst-${idx}`}
                     value={String(item.gstRate)}
                     onChange={(e) =>
                       updateLineItem(
                         idx,
-                        { gstRate: Number.parseInt(e.target.value, 10) },
+                        { gstRate: parseIntSafe(e.target.value, 0, defaultGstRate) },
                         true,
                       )
                     }
@@ -575,11 +611,30 @@ export function AddEditMiscChargeClient({
                   </Select>
                 </div>
 
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={`mc-amount-${idx}`} className="text-[13px] leading-[18px] font-medium text-on-surface">
+                    Amount (₹)
+                  </label>
+                  <input
+                    id={`mc-amount-${idx}`}
+                    type="number"
+                    min={0}
+                    value={item.amount}
+                    onChange={(e) =>
+                      updateLineItem(idx, {
+                        amount: parseIntSafe(e.target.value, 0, 0),
+                      })
+                    }
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm font-medium text-on-surface tabular-nums focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
+                  />
+                </div>
+
                 <div className="flex flex-col gap-1.5 lg:col-span-2">
-                  <label className="text-[13px] leading-[18px] font-medium text-on-surface">
+                  <label htmlFor={`mc-desc-${idx}`} className="text-[13px] leading-[18px] font-medium text-on-surface">
                     Description / Itemized Note
                   </label>
                   <input
+                    id={`mc-desc-${idx}`}
                     type="text"
                     required
                     maxLength={400}
@@ -588,7 +643,7 @@ export function AddEditMiscChargeClient({
                       updateLineItem(idx, { description: e.target.value })
                     }
                     placeholder="e.g. 2x Sparkling Water, 1x Cold Brew, 1x Cashew Tin"
-                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                    className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
                   />
                 </div>
               </div>
@@ -597,26 +652,29 @@ export function AddEditMiscChargeClient({
 
           {!isEditing ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={addLineItem}
-                className="inline-flex h-9 items-center gap-1.5 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
               >
                 <span>+ Add Another Charge</span>
-              </button>
+              </Button>
               <span className="text-sm font-semibold text-on-surface tabular-nums">
                 Total: ₹{grandTotal.toLocaleString("en-IN")}
               </span>
             </div>
           ) : null}
         </div>
-
-        {error ? (
-          <p role="alert" className="rounded-control bg-error-container px-3 py-2 text-xs text-on-error-container">
-            {error}
-          </p>
-        ) : null}
       </form>
+
+      {toastState ? (
+        <Toast
+          message={toastState.message}
+          variant={toastState.variant}
+          onDismiss={() => setToastState(null)}
+        />
+      ) : null}
     </main>
   );
 }

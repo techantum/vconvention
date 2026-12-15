@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Select } from "@/components/ui/select";
@@ -392,8 +393,10 @@ export default function RoomPricingPage() {
             </div>
             <div className="flex flex-wrap items-center justify-end self-end sm:self-auto shrink-0 gap-gutter-md">
               <PermissionGate permission="room_pricing.create">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => {
                     setRouteState("room-pricing", { hotelId: activePropertyId });
                     router.push(addHref);
@@ -401,7 +404,6 @@ export default function RoomPricingPage() {
                   data-component-id="button-secondary"
                   data-component-type="button"
                   data-component-variant="secondary"
-                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted cursor-pointer whitespace-nowrap"
                 >
                   <svg className="w-4 h-4 text-on-surface-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <rect width="18" height="18" x="3" y="4" rx="2" />
@@ -411,20 +413,21 @@ export default function RoomPricingPage() {
                     <path d="M17 14h-6" />
                     <path d="M13 18H7" />
                   </svg>
-                  <span data-design-text-token="label-md" className="font-label text-label-md">Add Seasonal Rule</span>
-                </button>
+                  <span data-design-text-token="label-md">Add Seasonal Rule</span>
+                </Button>
               </PermissionGate>
               <PermissionGate permission="room_pricing.update">
-                <button
+                <Button
                   data-component-id="button-primary"
                   data-component-type="button"
                   data-component-variant="primary"
                   type="button"
+                  variant="primary"
+                  size="md"
                   onClick={() => void handleSyncRates()}
-                  className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover cursor-pointer whitespace-nowrap"
                 >
-                  <span data-design-text-token="label-md" className="font-label text-label-md">Save &amp; Sync Rates</span>
-                </button>
+                  <span data-design-text-token="label-md">Save &amp; Sync Rates</span>
+                </Button>
               </PermissionGate>
             </div>
           </div>
@@ -768,26 +771,24 @@ export default function RoomPricingPage() {
               </p>
             </div>
             <div className="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-border">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 disabled={isToggling}
                 onClick={() => setConfirmTarget(null)}
-                className="h-9 px-gutter-md rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant={disablingTarget ? "danger" : "primary"}
+                size="sm"
                 disabled={isToggling}
                 onClick={handleConfirmToggle}
-                className={`h-9 px-gutter-md rounded-control font-label text-label-md ${
-                  disablingTarget
-                    ? "bg-error text-on-primary hover:opacity-90"
-                    : "bg-primary text-on-primary hover:bg-primary-hover"
-                }`}
               >
                 {isToggling ? "Updating..." : disablingTarget ? "Disable" : "Enable"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

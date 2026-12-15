@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Pagination } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/select";
+import { Toast, type ToastVariant } from "@/components/ui/toast";
 import type {
   InspectionHotelOption,
   RoomInspectionRecord,
@@ -48,63 +52,6 @@ function conditionBadgeClass(status: string): string {
   }
 }
 
-function AlignedFilterSelect({
-  ariaLabel,
-  value,
-  disabled,
-  onChange,
-  widthClass = "sm:w-56",
-  children,
-}: {
-  ariaLabel: string;
-  value: string;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-  widthClass?: string;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="relative flex w-full items-center sm:w-auto">
-      <select
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        value={value}
-        disabled={disabled}
-        onMouseDown={() => setOpen((prev) => !prev)}
-        onKeyDown={(e) => {
-          if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpen(true);
-          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
-        }}
-        onChange={(e) => {
-          setOpen(false);
-          onChange(e.target.value);
-        }}
-        onBlur={() => setOpen(false)}
-        style={{ backgroundImage: "none" }}
-        className={`h-9 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${widthClass}`}
-      >
-        {children}
-      </select>
-      <svg
-        className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-          open ? "rotate-180" : ""
-        }`}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </div>
-  );
-}
-
 export function ChecklistBoardClient({
   mode,
   initialInspections,
@@ -116,6 +63,10 @@ export function ChecklistBoardClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
+  const defaultHotelId = useMemo(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+    [hotels],
+  );
   const [selectedHotelId, setSelectedHotelId] = useState(
     () => pickDefaultVConventionHotelId(initialHotels) || "all",
   );
@@ -131,13 +82,27 @@ export function ChecklistBoardClient({
   });
   const [draftRemarks, setDraftRemarks] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
 
-  function showToast(message: string) {
-    setToast(message);
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    selectedHotelId !== defaultHotelId ||
+    (mode === "Asset" && (statusFilter !== "all" || fromDate !== "" || toDate !== ""));
+
+  function handleResetFilters() {
+    setSearch("");
+    setSelectedHotelId(defaultHotelId);
+    setStatusFilter("all");
+    setFromDate("");
+    setToDate("");
+    setPage(1);
+  }
+
+  function showToast(message: string, variant: ToastVariant = "success") {
+    setToast({ message, variant });
     window.setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
-    }, 2400);
+      setToast((current) => (current?.message === message ? null : current));
+    }, 4000);
   }
 
   useEffect(() => {
@@ -243,9 +208,9 @@ export function ChecklistBoardClient({
       setInspections((current) =>
         current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
       );
-      showToast(`${mode} status updated for Room ${inspection.roomNumber}.`);
+      showToast(`${mode} status updated for Room ${inspection.roomNumber}.`, "success");
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Failed to update status.");
+      showToast(error instanceof Error ? error.message : "Failed to update status.", "error");
     } finally {
       setBusyKey(null);
     }
@@ -270,8 +235,8 @@ export function ChecklistBoardClient({
         aria-label={`${mode} Checklists`}
         className="overflow-hidden rounded-card border border-border bg-surface-card"
       >
-        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-          <div className="relative w-full sm:w-auto">
+        <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:flex-wrap lg:items-center lg:gap-2.5 sm:px-6">
+          <div className="relative w-full lg:flex-1 lg:min-w-[220px]">
             <svg
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
               viewBox="0 0 24 24"
@@ -292,18 +257,20 @@ export function ChecklistBoardClient({
               }}
               placeholder={`Search room or ${mode.toLowerCase()}...`}
               aria-label={`Search ${mode.toLowerCase()} checklists`}
-              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-64"
+              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
             />
           </div>
 
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-            <AlignedFilterSelect
-              ariaLabel="Filter by Hotel"
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+            <Select
+              aria-label="Filter by Hotel"
               value={selectedHotelId}
-              onChange={(val) => {
-                setSelectedHotelId(val);
+              onChange={(e) => {
+                setSelectedHotelId(e.target.value);
                 setPage(1);
               }}
+              wrapperClassName="relative w-full lg:w-44"
+              className="w-full text-sm"
             >
               <option value="all">All Hotels</option>
               {hotels.map((hotel) => (
@@ -311,18 +278,19 @@ export function ChecklistBoardClient({
                   {displayHotelName(hotel.name)}
                 </option>
               ))}
-            </AlignedFilterSelect>
+            </Select>
 
             {mode === "Asset" ? (
               <>
-                <AlignedFilterSelect
-                  ariaLabel="Filter by Condition Status"
+                <Select
+                  aria-label="Filter by Condition Status"
                   value={statusFilter}
-                  widthClass="sm:w-44"
-                  onChange={(val) => {
-                    setStatusFilter(val);
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
                     setPage(1);
                   }}
+                  wrapperClassName="relative w-full lg:w-40"
+                  className="w-full text-sm"
                 >
                   <option value="all">All Statuses</option>
                   {CONDITION_OPTIONS.map((opt) => (
@@ -330,43 +298,43 @@ export function ChecklistBoardClient({
                       {opt}
                     </option>
                   ))}
-                </AlignedFilterSelect>
+                </Select>
 
-                <input
-                  type="date"
+                <DatePicker
                   aria-label="Filter from date"
+                  placeholder="From date"
                   value={fromDate}
-                  onChange={(e) => {
-                    setFromDate(e.target.value);
+                  onChange={(val) => {
+                    setFromDate(val);
                     setPage(1);
                   }}
-                  className="h-9 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
+                  className="w-full lg:w-40"
                 />
-                <input
-                  type="date"
+
+                <DatePicker
                   aria-label="Filter to date"
+                  placeholder="To date"
+                  min={fromDate || undefined}
                   value={toDate}
-                  onChange={(e) => {
-                    setToDate(e.target.value);
+                  onChange={(val) => {
+                    setToDate(val);
                     setPage(1);
                   }}
-                  className="h-9 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
+                  className="w-full lg:w-40"
                 />
-                {fromDate || toDate ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFromDate("");
-                      setToDate("");
-                      setPage(1);
-                    }}
-                    className="h-9 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-                  >
-                    Clear Dates
-                  </button>
-                ) : null}
               </>
             ) : null}
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={!hasActiveFilters}
+              onClick={handleResetFilters}
+              className="w-full sm:col-span-2 lg:w-auto"
+            >
+              Reset Filters
+            </Button>
           </div>
         </div>
 
@@ -441,8 +409,10 @@ export function ChecklistBoardClient({
                           ]}
                           hotelId={inspection.hotelId}
                         >
-                          <button
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             disabled={busyKey === `all-${inspection.id}`}
                             onClick={() =>
                               void updateChecklistItems(
@@ -455,10 +425,9 @@ export function ChecklistBoardClient({
                                 `all-${inspection.id}`,
                               )
                             }
-                            className="h-8 rounded-control border border-border bg-surface px-3 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
                           >
                             Mark All Verified
-                          </button>
+                          </Button>
                         </PermissionGate>
                       ) : (
                         <span className="inline-flex items-center rounded-full bg-success-container px-2.5 py-1 text-xs font-medium text-on-success-container">
@@ -610,8 +579,10 @@ export function ChecklistBoardClient({
                                         placeholder={`Describe what happened (${item.conditionStatus.toLowerCase()})...`}
                                         className="h-9 flex-1 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none disabled:opacity-60"
                                       />
-                                      <button
+                                      <Button
                                         type="button"
+                                        variant="secondary"
+                                        size="sm"
                                         disabled={busyKey === `desc-${item.id}`}
                                         onClick={() =>
                                           void updateChecklistItems(
@@ -627,10 +598,10 @@ export function ChecklistBoardClient({
                                             `desc-${item.id}`,
                                           )
                                         }
-                                        className="h-9 rounded-control border border-border bg-surface px-2.5 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-60"
+                                        className="h-9 px-2.5"
                                       >
                                         Save
-                                      </button>
+                                      </Button>
                                     </div>
                                   </PermissionGate>
                                 ) : (
@@ -654,15 +625,16 @@ export function ChecklistBoardClient({
                                   }
                                 >
                                   <div className="inline-flex justify-end">
-                                    <AlignedFilterSelect
-                                      ariaLabel={`Condition for ${item.itemName}`}
+                                    <Select
+                                      aria-label={`Condition for ${item.itemName}`}
                                       value={item.conditionStatus}
                                       disabled={busyKey === item.id}
-                                      widthClass="w-36"
-                                      onChange={(nextStatus) =>
+                                      wrapperClassName="relative inline-flex w-36 items-center"
+                                      className="h-9 w-full text-sm"
+                                      onChange={(e) =>
                                         void updateChecklistItems(
                                           inspection,
-                                          [{ id: item.id, conditionStatus: nextStatus }],
+                                          [{ id: item.id, conditionStatus: e.target.value }],
                                           item.id,
                                         )
                                       }
@@ -672,7 +644,7 @@ export function ChecklistBoardClient({
                                           {opt}
                                         </option>
                                       ))}
-                                    </AlignedFilterSelect>
+                                    </Select>
                                   </div>
                                 </PermissionGate>
                               </td>
@@ -704,12 +676,11 @@ export function ChecklistBoardClient({
       </section>
 
       {toast ? (
-        <div
-          role="status"
-          className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-control border border-border bg-on-surface px-4 py-3 text-[13px] font-medium text-surface-card shadow-lg"
-        >
-          {toast}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </main>
   );

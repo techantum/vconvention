@@ -6,7 +6,7 @@ export const instant = false;
 export default function CreateRoomInspectionPage() {
   return (
     <Suspense fallback={<p className="p-6 text-sm text-on-surface-muted">Loading inspection form...</p>}>
-      <InspectionFormServer />
+      <InspectionFormServer mode="create" />
     </Suspense>
   );
 }

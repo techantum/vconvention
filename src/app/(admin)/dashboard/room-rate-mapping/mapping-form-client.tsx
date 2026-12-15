@@ -206,21 +206,107 @@ export function MappingFormClient({
   }
 
   return (
-    <main className="flex-1 p-gutter-xl flex flex-col gap-gutter-xl">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
-        <div>
-          <h1 className="font-title text-page-title text-on-surface">
-            {mode === "edit" && initialRow
-              ? `Edit Mapping — ${initialRow.roomCategoryName}`
-              : "Add Room & Rate Mapping"}
-          </h1>
-          <p className="font-body text-body-md text-on-surface-muted mt-1">
-            {hotelName ? `${hotelName} • Link room category and rate plan to Channex.` : "Link room category and rate plan to Channex."}
-          </p>
+    <main className="flex-1 p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg sm:gap-gutter-xl w-full">
+      <div className="sticky top-16 z-10 -mx-gutter-lg -mt-gutter-lg sm:-mx-gutter-xl sm:-mt-gutter-xl flex flex-col gap-gutter-sm border-b border-border bg-surface/95 px-gutter-lg sm:px-gutter-xl py-gutter-md backdrop-blur-sm">
+        <button
+          type="button"
+          onClick={() => router.push(backHref)}
+          className="inline-flex items-center gap-gutter-xs text-on-surface-muted hover:text-primary w-fit cursor-pointer"
+        >
+          <svg
+            className="w-4 h-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5" />
+          </svg>
+          <span data-design-text-token="label-md" className="font-label text-label-md">
+            Back to Room &amp; Rate Mapping
+          </span>
+        </button>
+
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+          <div className="min-w-0">
+            <h1 className="font-title text-page-title text-on-surface">
+              {mode === "edit" && initialRow
+                ? `Edit Mapping — ${initialRow.roomCategoryName}`
+                : "Add Room & Rate Mapping"}
+            </h1>
+            <p className="font-body text-body-md text-on-surface-muted mt-1">
+              {hotelName
+                ? `${hotelName} • Link room category and rate plan to Channex.`
+                : "Link room category and rate plan to Channex."}
+            </p>
+          </div>
+
+          {!(mode === "edit" && !initialRow) ? (
+            <div className="flex flex-wrap items-center justify-end gap-gutter-sm sm:gap-gutter-md shrink-0">
+              {mode === "edit" && initialRow ? (
+                <PermissionGate permission="room_rate_mapping.update" hotelId={hotelId}>
+                  {confirmDelete ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="md"
+                        disabled={saving}
+                        onClick={() => void handleDelete()}
+                      >
+                        {saving ? "Removing..." : "Confirm Remove"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="md"
+                        disabled={saving}
+                        onClick={() => setConfirmDelete(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="md"
+                      disabled={saving}
+                      onClick={() => setConfirmDelete(true)}
+                      className="border-error/30 bg-error-container text-on-error-container"
+                    >
+                      Remove Mapping
+                    </Button>
+                  )}
+                </PermissionGate>
+              ) : null}
+
+              <Button href={backHref} variant="secondary" size="md">
+                Cancel
+              </Button>
+              <PermissionGate
+                permission={
+                  mode === "edit" ? "room_rate_mapping.update" : "room_rate_mapping.create"
+                }
+                hotelId={hotelId}
+              >
+                <Button
+                  type="submit"
+                  form="room-rate-mapping-form"
+                  variant="primary"
+                  size="md"
+                  disabled={saving}
+                >
+                  {saving ? "Saving..." : "Save Mapping"}
+                </Button>
+              </PermissionGate>
+            </div>
+          ) : null}
         </div>
-        <Button href={backHref} variant="secondary" size="md" className="cursor-pointer">
-          Back to Room &amp; Rate Mapping
-        </Button>
       </div>
 
       <section className="w-full max-w-full rounded-card border border-border bg-surface-card p-gutter-xl">
@@ -229,7 +315,7 @@ export function MappingFormClient({
             Room &amp; rate mapping record not found.
           </p>
         ) : (
-          <form onSubmit={handleSave} className="flex flex-col gap-gutter-md">
+          <form id="room-rate-mapping-form" onSubmit={handleSave} className="flex flex-col gap-gutter-md">
             {error ? (
               <p role="alert" className="px-gutter-md py-3 rounded-control bg-error-container text-on-error-container font-body text-body-md">
                 {error}
@@ -368,66 +454,6 @@ export function MappingFormClient({
                 className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums"
               />
             </div>
-
-            <footer className="pt-gutter-md border-t border-border flex flex-wrap items-center justify-between gap-gutter-md">
-              {mode === "edit" && initialRow ? (
-                <PermissionGate permission="room_rate_mapping.update" hotelId={hotelId}>
-                  {confirmDelete ? (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="md"
-                        disabled={saving}
-                        onClick={() => void handleDelete()}
-                        className="cursor-pointer"
-                      >
-                        {saving ? "Removing..." : "Confirm Remove"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        disabled={saving}
-                        onClick={() => setConfirmDelete(false)}
-                        className="cursor-pointer"
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="md"
-                      disabled={saving}
-                      onClick={() => setConfirmDelete(true)}
-                      className="cursor-pointer border-error/30 bg-error-container text-on-error-container"
-                    >
-                      Remove Mapping
-                    </Button>
-                  )}
-                </PermissionGate>
-              ) : (
-                <span />
-              )}
-
-              <div className="flex items-center gap-gutter-md">
-                <Button href={backHref} variant="secondary" size="md" className="cursor-pointer">
-                  Cancel
-                </Button>
-                <PermissionGate
-                  permission={
-                    mode === "edit" ? "room_rate_mapping.update" : "room_rate_mapping.create"
-                  }
-                  hotelId={hotelId}
-                >
-                  <Button type="submit" variant="primary" size="md" disabled={saving} className="cursor-pointer">
-                    {saving ? "Saving..." : "Save Mapping"}
-                  </Button>
-                </PermissionGate>
-              </div>
-            </footer>
           </form>
         )}
       </section>
