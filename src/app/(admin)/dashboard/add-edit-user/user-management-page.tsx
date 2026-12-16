@@ -17,8 +17,9 @@ export async function UserManagementPage({
   userSlug?: string;
 }) {
   const session = await requirePageSession();
+  let access;
   try {
-    await requireGlobalManagementPermission(session.user.id, "users.view");
+    access = await requireGlobalManagementPermission(session.user.id, "users.view");
   } catch (error) {
     if (error instanceof AppError && error.status === 403) {
       return (
@@ -32,7 +33,7 @@ export async function UserManagementPage({
     throw error;
   }
 
-  const resolvedUserId = userSlug ? await findManagedUserIdBySlug(userSlug) : userId;
+  const resolvedUserId = userSlug ? await findManagedUserIdBySlug(userSlug, access) : userId;
   if (userSlug && !resolvedUserId) notFound();
 
   const branding = await getBrandingForThemeOrDefault();

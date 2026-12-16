@@ -9,6 +9,19 @@ export async function lockSuperAdminAssignmentChanges(tx: ManagementTransaction)
   await tx.execute(sql`select pg_advisory_xact_lock(675390)`);
 }
 
+export function assertSuperAdminIsGlobal(
+  role: { key: string; isGlobal: boolean },
+  hotelId: string | null,
+) {
+  if (role.key === "super_admin" && (!role.isGlobal || hotelId !== null)) {
+    throw new AppError(
+      400,
+      "SUPER_ADMIN_MUST_BE_GLOBAL",
+      "The Super Admin role must be global and apply to all hotels.",
+    );
+  }
+}
+
 export async function assertNoOtherSuperAdminAssignment(
   tx: ManagementTransaction,
   userId: string,
@@ -24,7 +37,7 @@ export async function assertNoOtherSuperAdminAssignment(
     throw new AppError(
       409,
       "SUPER_ADMIN_ALREADY_ASSIGNED",
-      "Only one account may be assigned the Super Admin role.",
+      "Only one global Super Admin account is allowed.",
     );
   }
 }

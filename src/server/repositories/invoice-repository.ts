@@ -20,8 +20,7 @@ export async function listInvoicesForHotels(
     .select()
     .from(invoices)
     .where(hotelIds === "all" ? undefined : inArray(invoices.hotelId, [...hotelIds]))
-    .orderBy(desc(invoices.createdAt))
-    .limit(500);
+    .orderBy(desc(invoices.createdAt));
 }
 
 export async function findInvoiceById(invoiceId: string): Promise<InvoiceRow | null> {
@@ -75,7 +74,7 @@ export async function createInvoiceWithSequence(
         .limit(1);
 
       const prefix = settings?.invoicePrefix?.trim() || "INV-VC-";
-      const { current, next } = incrementSequenceString(settings?.nextSequenceNumber ?? "0892");
+      const { current, next } = incrementSequenceString(settings?.nextSequenceNumber ?? "0001");
       invoiceNumber = `${prefix}${current}`;
 
       if (settings) {

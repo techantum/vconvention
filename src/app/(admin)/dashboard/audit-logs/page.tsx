@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { requireSession } from "@/lib/auth/session";
@@ -30,6 +30,9 @@ async function AuditLogsData({ selectedUserId }: { selectedUserId?: string }) {
   if (selectedUserId) {
     conditions.push(eq(auditLogs.userId, selectedUserId));
   }
+  if (!canViewAll && scopedHotels !== "all") {
+    conditions.push(inArray(auditLogs.hotelId, scopedHotels));
+  }
 
   const rows = await db
     .select({
@@ -54,7 +57,7 @@ async function AuditLogsData({ selectedUserId }: { selectedUserId?: string }) {
   const visibleRows =
     canViewAll || scopedHotels === "all"
       ? rows
-      : rows.filter((row) => !row.hotelId || scopedHotels.includes(row.hotelId));
+      : rows.filter((row) => row.hotelId !== null && scopedHotels.includes(row.hotelId));
 
   const selectedUserLabel =
     selectedUserId && visibleRows[0]?.userName

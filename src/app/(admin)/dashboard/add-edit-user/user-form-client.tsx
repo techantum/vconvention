@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { getErrorMessage, readApiData } from "../user-management-api";
 import { isValidPassword } from "@/lib/validations/management";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { Select } from "@/components/ui/select";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import {
   formatPhoneValue,
@@ -452,8 +453,9 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                 <label htmlFor="user-role" className={labelClassName}>
                   Assigned Role
                 </label>
-                <select
+                <Select
                   id="user-role"
+                  aria-label="Assigned Role"
                   aria-invalid={Boolean(roleError)}
                   value={roleId}
                   onChange={(event) => {
@@ -461,7 +463,8 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                     setHotelId("");
                     setRoleError("");
                   }}
-                  className={fieldClassName}
+                  wrapperClassName="relative w-full"
+                  className="w-full"
                 >
                   {roles.map((role) => {
                     const superAdminAlreadyAssigned =
@@ -479,7 +482,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                       </option>
                     );
                   })}
-                </select>
+                </Select>
                 {roleError ? (
                   <p className="text-xs text-red-600">{roleError}</p>
                 ) : null}
@@ -489,15 +492,17 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                   <label htmlFor="user-organisation" className={labelClassName}>
                     Organisation
                   </label>
-                  <select
+                  <Select
                     id="user-organisation"
+                    aria-label="Organisation"
                     aria-invalid={Boolean(organisationError)}
                     value={hotelId}
                     onChange={(event) => {
                       setHotelId(event.target.value);
                       setOrganisationError("");
                     }}
-                    className={fieldClassName}
+                    wrapperClassName="relative w-full"
+                    className="w-full"
                   >
                     <option value="">Select an organisation</option>
                     {hotels.map((hotel) => (
@@ -505,7 +510,7 @@ export function UserFormClient({ userId }: UserFormClientProps) {
                         {hotel.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   {organisationError ? (
                     <p className="text-xs text-red-600">{organisationError}</p>
                   ) : null}

@@ -4,10 +4,11 @@ import { requirePageSession } from "@/lib/auth/session";
 import {
   listManagedRoles,
   requireGlobalManagementPermission,
+  requireStrictGlobalPermission,
 } from "@/server/services/management-service";
 import { getBrandingForThemeOrDefault } from "@/server/services/branding-service";
 import { RoleForm } from "../role-form";
-import { RoleManagementShell } from "../role-management-shell";
+import { getUserInitials, RoleManagementShell } from "../role-management-shell";
 
 type RoleEditorPageProps = PageProps<"/role-management/editor">;
 
@@ -17,9 +18,10 @@ export default async function RoleEditorPage({ searchParams }: RoleEditorPagePro
   const session = await requirePageSession();
   const query = await searchParams;
   const requestedRoleId = Array.isArray(query.roleId) ? query.roleId[0] : query.roleId;
+  let access;
   try {
-    await requireGlobalManagementPermission(session.user.id, "roles.view");
-    await requireGlobalManagementPermission(
+    access = await requireGlobalManagementPermission(session.user.id, "roles.view");
+    await requireStrictGlobalPermission(
       session.user.id,
       requestedRoleId ? "roles.update" : "roles.create",
     );
@@ -36,7 +38,7 @@ export default async function RoleEditorPage({ searchParams }: RoleEditorPagePro
     throw error;
   }
   const [roles, permissions, branding] = await Promise.all([
-    listManagedRoles(),
+    listManagedRoles(access),
     Promise.resolve(allPermissionDefinitions()),
     getBrandingForThemeOrDefault(),
   ]);
@@ -46,7 +48,11 @@ export default async function RoleEditorPage({ searchParams }: RoleEditorPagePro
   const loadError = requestedRoleId && !selectedRole ? "Role not found." : null;
 
   return (
-    <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
+    <RoleManagementShell
+      activeHref="/dashboard/roles-permissions"
+      branding={branding}
+      userInitials={getUserInitials(session.user.name, session.user.email)}
+    >
       <RoleForm
         key={selectedRole?.id ?? "create"}
         initialRole={selectedRole ?? null}

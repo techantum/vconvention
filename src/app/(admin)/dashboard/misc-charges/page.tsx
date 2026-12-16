@@ -14,8 +14,8 @@ import { loadActiveHotels, loadInitialInspections } from "../room-inspections/in
 import { MiscChargesClient, type MiscChargeRecord } from "./misc-charges-client";
 
 function initialsFor(name: string | null | undefined) {
-  const parts = (name ?? "SA").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "SA";
+  const parts = (name ?? "U").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }

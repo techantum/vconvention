@@ -495,7 +495,7 @@ export function AllReservationsContent() {
 
   const hotelOptions = useMemo<SmartSelectOption[]>(() => {
     if (hotels.length === 0) {
-      return [{ value: "all", label: "VConvention" }];
+      return [{ value: "all", label: "All Hotels" }];
     }
     return hotels.map((h) => ({ value: h.id, label: displayHotelName(h.name) }));
   }, [hotels]);

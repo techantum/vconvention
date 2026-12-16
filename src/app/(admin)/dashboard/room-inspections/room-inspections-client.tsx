@@ -88,6 +88,30 @@ function formatCreatedDate(iso: string): string {
   });
 }
 
+function isBlockingApprovalItem(item: InspectionChecklistItem): boolean {
+  return (
+    item.conditionStatus === "Damaged" ||
+    item.conditionStatus === "Missing" ||
+    (item.isMandatory &&
+      item.conditionStatus !== "Verified" &&
+      item.conditionStatus !== "Not Applicable")
+  );
+}
+
+function itemConditionBadgeClasses(status: string): string {
+  switch (status) {
+    case "Verified":
+      return "bg-success-container text-on-success-container";
+    case "Not Applicable":
+      return "bg-surface-muted text-on-surface-muted";
+    case "Damaged":
+    case "Missing":
+      return "bg-error-container text-on-error-container";
+    default:
+      return "bg-warning-container text-on-warning-container";
+  }
+}
+
 export function RoomInspectionsClient({
   initialInspections,
   initialHotels,
@@ -140,10 +164,11 @@ export function RoomInspectionsClient({
 
   useEffect(() => {
     const saved = getRouteState<{ toast?: string }>("room-inspections");
-    if (saved.toast) {
-      showToast(saved.toast);
-      setRouteState("room-inspections", {});
-    }
+    if (!saved.toast) return;
+    const message = saved.toast;
+    setRouteState("room-inspections", {});
+    const timer = window.setTimeout(() => showToast(message), 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -210,22 +235,42 @@ export function RoomInspectionsClient({
     row: RoomInspectionRecord,
     exceptionPayload?: { exceptionApproved: boolean; exceptionReason: string },
   ) {
-    const incompleteMandatory = row.items.filter(
-      (item) =>
-        item.isMandatory &&
-        item.conditionStatus !== "Verified" &&
-        item.conditionStatus !== "Not Applicable",
-    );
+    let targetRow = row;
 
-    if (incompleteMandatory.length > 0 && !exceptionPayload) {
-      setExceptionReason(row.exceptionReason ?? "");
-      setExceptionTarget(row);
-      return;
+    if (!exceptionPayload) {
+      setBusyId(row.id);
+      try {
+        const freshRes = await fetch(`/api/room-inspections/${encodeURIComponent(row.id)}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        const freshBody = (await freshRes.json()) as {
+          ok?: boolean;
+          data?: { inspection?: RoomInspectionRecord };
+        };
+        if (freshRes.ok && freshBody.ok && freshBody.data?.inspection) {
+          targetRow = { ...row, ...freshBody.data.inspection };
+          setInspections((current) =>
+            current.map((item) => (item.id === targetRow.id ? targetRow : item)),
+          );
+        }
+      } catch {
+        // Fall back to currently loaded items if live refresh fails.
+      } finally {
+        setBusyId(null);
+      }
+
+      const blockingItems = targetRow.items.filter(isBlockingApprovalItem);
+      if (blockingItems.length > 0) {
+        setExceptionReason(targetRow.exceptionReason ?? "");
+        setExceptionTarget(targetRow);
+        return;
+      }
     }
 
-    setBusyId(row.id);
+    setBusyId(targetRow.id);
     try {
-      const response = await fetch(`/api/room-inspections/${encodeURIComponent(row.id)}`, {
+      const response = await fetch(`/api/room-inspections/${encodeURIComponent(targetRow.id)}`, {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -251,8 +296,8 @@ export function RoomInspectionsClient({
       setExceptionReason("");
       showToast(
         exceptionPayload
-          ? `Room ${row.roomNumber} approved via authorised exception.`
-          : `Room ${row.roomNumber} approved.`,
+          ? `Room ${targetRow.roomNumber} approved via authorised exception.`
+          : `Room ${targetRow.roomNumber} approved.`,
       );
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Failed to approve inspection.");
@@ -543,29 +588,103 @@ export function RoomInspectionsClient({
           aria-labelledby="exception-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
         >
-          <div className="w-full max-w-md rounded-card border border-border bg-surface-card p-6 shadow-xl">
+          <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-card border border-border bg-surface-card p-6 shadow-xl">
             <h2 id="exception-modal-title" className="text-lg font-semibold text-on-surface">
               Authorised Exception Required
             </h2>
             <p className="mt-1 text-sm text-on-surface-muted">
-              Room {exceptionTarget.roomNumber} still has incomplete, damaged, or missing mandatory items:
+              Room {exceptionTarget.roomNumber} still has incomplete, damaged, or missing items
+              across its checklists:
             </p>
-            <ul className="mt-2 list-disc pl-5 text-xs text-error">
-              {exceptionTarget.items
-                .filter(
-                  (i) =>
-                    i.isMandatory &&
-                    i.conditionStatus !== "Verified" &&
-                    i.conditionStatus !== "Not Applicable",
-                )
-                .map((i) => (
-                  <li key={i.id}>
-                    {i.itemName} ({i.conditionStatus})
-                  </li>
-                ))}
-            </ul>
+
+            <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-1">
+              {(
+                [
+                  {
+                    label: "Assets",
+                    items: exceptionTarget.items.filter((i) => i.kind === "Asset"),
+                  },
+                  {
+                    label: "Amenities",
+                    items: exceptionTarget.items.filter((i) => i.kind !== "Asset"),
+                  },
+                ] as const
+              ).map((group) => {
+                const verifiedCount = group.items.filter(
+                  (i) => i.conditionStatus === "Verified" || i.conditionStatus === "Not Applicable",
+                ).length;
+                const sortedItems = [...group.items].sort(
+                  (a, b) => Number(isBlockingApprovalItem(b)) - Number(isBlockingApprovalItem(a)),
+                );
+
+                return (
+                  <div
+                    key={group.label}
+                    className="rounded-control border border-border bg-surface/60 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-on-surface">
+                        {group.label}
+                      </h3>
+                      <span className="text-xs text-on-surface-muted tabular-nums">
+                        {verifiedCount} / {group.items.length} verified
+                      </span>
+                    </div>
+
+                    {sortedItems.length === 0 ? (
+                      <p className="mt-1.5 text-xs text-on-surface-muted">
+                        No {group.label.toLowerCase()} configured for this room.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 divide-y divide-border/60">
+                        {sortedItems.map((item) => {
+                          const isBlocking = isBlockingApprovalItem(item);
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex flex-col gap-0.5 py-1.5 first:pt-0 last:pb-0"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-xs font-medium ${
+                                    isBlocking ? "text-error" : "text-on-surface"
+                                  }`}
+                                >
+                                  {item.itemName}
+                                  {!item.isMandatory ? (
+                                    <span className="ml-1 font-normal text-on-surface-muted">
+                                      (Optional)
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span
+                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${itemConditionBadgeClasses(
+                                    item.conditionStatus,
+                                  )}`}
+                                >
+                                  {item.conditionStatus}
+                                </span>
+                              </div>
+                              {item.remarks ? (
+                                <p className="text-[11px] text-on-surface-muted">
+                                  Issue: {item.remarks}
+                                </p>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
             <div className="mt-4 flex flex-col gap-1.5">
-              <label htmlFor="insp-exception-reason" className="text-xs font-medium text-on-surface">
+              <label
+                htmlFor="insp-exception-reason"
+                className="text-xs font-medium text-on-surface"
+              >
                 Exception Reason <span className="text-error">*</span>
               </label>
               <textarea
@@ -574,7 +693,7 @@ export function RoomInspectionsClient({
                 maxLength={300}
                 value={exceptionReason}
                 onChange={(e) => setExceptionReason(e.target.value)}
-                placeholder="Explain why approval is granted despite incomplete mandatory items..."
+                placeholder="Explain why approval is granted despite incomplete or flagged items..."
                 className="rounded-control border border-border bg-surface-card p-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
               />
             </div>

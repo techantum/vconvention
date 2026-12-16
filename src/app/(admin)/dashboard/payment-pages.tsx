@@ -462,18 +462,40 @@ function FormCard({
 
 async function PaymentTransactionsPage() {
   const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, [
+    "payment_transactions.view",
+    "payments_gst_invoices.view",
+  ]);
+  if (!canView) {
+    return (
+      <PageFrame
+        title="Payment Transactions"
+        description="Unified payment ledger across UPI, Card/EDC, Cash, and OTA Virtual Cards."
+        showPreviewNotice={false}
+      >
+        <ForbiddenBanner message="You do not have permission to view payment transactions." />
+      </PageFrame>
+    );
+  }
+
   const [persisted, reservationData, hotels] = await Promise.all([
     listPersistedPayments(session.user.id).catch(() => []),
     listReservationsWorkspace(session.user.id, {
       hotelId: "all",
       source: "all",
       status: "all",
-    }),
+    }).catch(() => ({ reservations: [] })),
     listAuthorizedHotels(session.user.id, "active").catch(() => []),
   ]);
 
   const persistedWalkInIds = new Set(
     persisted.map((p) => p.walkInId).filter((id): id is string => Boolean(id)),
+  );
+  const persistedBookingCodes = new Set(
+    persisted
+      .map((p) => p.bookingCode?.trim().toLowerCase())
+      .filter((code): code is string => Boolean(code)),
   );
 
   const transactions = [
@@ -490,32 +512,45 @@ async function PaymentTransactionsPage() {
       reference: p.retrievalReferenceNumber ?? p.providerReference ?? p.id.slice(0, 8).toUpperCase(),
     })),
     ...reservationData.reservations
-      .filter(
-        (r) =>
-          r.walkInId &&
-          !persistedWalkInIds.has(r.walkInId) &&
-          r.status !== "cancelled" &&
-          r.paymentMode !== "later" &&
-          r.advanceAmount > 0,
-      )
-      .map((r) => ({
-        id: `TXN-${r.bookingCode}`,
-        hotelId: r.hotelId,
-        booking: r.bookingCode,
-        guest: r.guestName,
-        room: `${r.roomNumber} · ${r.categoryName}`,
-        date: formatInrDate(r.createdAt),
-        method: paymentModeLabel(r.paymentMode),
-        amount: INR.format(r.advanceAmount),
-        status: r.dueAmount > 0 ? "Partial" : "Captured",
-        reference: r.bookingCode,
-      })),
+      .filter((r) => {
+        if (r.status === "cancelled" || r.advanceAmount <= 0) return false;
+        const isWalkInAdvance =
+          Boolean(r.walkInId) &&
+          !persistedWalkInIds.has(r.walkInId!) &&
+          r.paymentMode !== "later";
+        const isOtaAdvance =
+          !r.walkInId &&
+          r.sourceKey !== "walk-in" &&
+          r.sourceKey !== "walk_in" &&
+          r.sourceKey !== "direct" &&
+          !persistedBookingCodes.has(r.bookingCode.trim().toLowerCase());
+        return isWalkInAdvance || isOtaAdvance;
+      })
+      .map((r) => {
+        const isOta =
+          !r.walkInId &&
+          r.sourceKey !== "walk-in" &&
+          r.sourceKey !== "walk_in" &&
+          r.sourceKey !== "direct";
+        return {
+          id: `TXN-${r.bookingCode}`,
+          hotelId: r.hotelId,
+          booking: r.bookingCode,
+          guest: r.guestName,
+          room: `${r.roomNumber} · ${r.categoryName}`,
+          date: formatInrDate(r.createdAt),
+          method: isOta ? `OTA (${r.sourceLabel})` : paymentModeLabel(r.paymentMode),
+          amount: INR.format(r.advanceAmount),
+          status: r.dueAmount > 0 ? "Partial" : "Captured",
+          reference: r.bookingCode,
+        };
+      }),
   ];
 
   return (
     <PageFrame
       title="Payment Transactions"
-      description="Unified payment ledger across UPI, Card/EDC, Cash, and OTA Virtual Cards for V Convention."
+      description="Unified payment ledger across UPI, Card/EDC, Cash, and OTA Virtual Cards."
       action={
         <PermissionGate permission="payment_transactions.create">
           <Button href="/dashboard/record-payment" variant="primary" size="lg" className="h-12">
@@ -540,15 +575,42 @@ async function PaymentTransactionsPage() {
 
 async function EdcPaymentsPage() {
   const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, [
+    "edc_payments.view",
+    "payment_transactions.view",
+    "payments_gst_invoices.view",
+  ]);
+  if (!canView) {
+    return (
+      <PageFrame
+        title="EDC Payments"
+        description="Electronic card and UPI terminal transactions, RRN references, and live statuses."
+        showPreviewNotice={false}
+      >
+        <ForbiddenBanner message="You do not have permission to view EDC payments." />
+      </PageFrame>
+    );
+  }
+
   const [persisted, reservationData, hotels] = await Promise.all([
     listPersistedPayments(session.user.id).catch(() => []),
     listReservationsWorkspace(session.user.id, {
       hotelId: "all",
       source: "all",
       status: "all",
-    }),
+    }).catch(() => ({ reservations: [] })),
     listAuthorizedHotels(session.user.id, "active").catch(() => []),
   ]);
+
+  const persistedWalkInIds = new Set(
+    persisted.map((p) => p.walkInId).filter((id): id is string => Boolean(id)),
+  );
+  const persistedBookingCodes = new Set(
+    persisted
+      .map((p) => p.bookingCode?.trim().toLowerCase())
+      .filter((code): code is string => Boolean(code)),
+  );
 
   const edcRows = [
     ...persisted
@@ -557,15 +619,23 @@ async function EdcPaymentsPage() {
         id: p.id,
         hotelId: p.hotelId,
         hotel: p.hotelName,
-        reference: p.retrievalReferenceNumber ?? p.providerReference ?? "—",
+        reference: p.retrievalReferenceNumber ?? p.providerReference ?? p.bookingCode ?? "—",
         method: paymentModeLabel(p.method),
         amount: INR.format(p.amount),
         status: paymentStatusLabel(p.status),
       })),
     ...reservationData.reservations
-      .filter((r) => r.walkInId && r.status !== "cancelled" && (r.paymentMode === "edc" || r.paymentMode === "upi") && r.advanceAmount > 0)
+      .filter(
+        (r) =>
+          r.walkInId &&
+          !persistedWalkInIds.has(r.walkInId) &&
+          !persistedBookingCodes.has(r.bookingCode.trim().toLowerCase()) &&
+          r.status !== "cancelled" &&
+          (r.paymentMode === "edc" || r.paymentMode === "upi") &&
+          r.advanceAmount > 0,
+      )
       .map((r) => ({
-        id: r.id,
+        id: `EDC-${r.id}`,
         hotelId: r.hotelId,
         hotel: r.hotelName,
         reference: r.bookingCode,
@@ -598,6 +668,23 @@ async function EdcPaymentsPage() {
 
 async function CashCollectionsPage() {
   const session = await requireSession(await headers());
+  const access = await loadAccessContext(session.user.id);
+  const canView = hasAnyAccessPermission(access, [
+    "cash_collections.view",
+    "payments_gst_invoices.view",
+  ]);
+  if (!canView) {
+    return (
+      <PageFrame
+        title="Cash Collections"
+        description="Shift-wise front desk cash drawer balances and handover verification."
+        showPreviewNotice={false}
+      >
+        <ForbiddenBanner message="You do not have permission to view cash collections." />
+      </PageFrame>
+    );
+  }
+
   const [collections, hotels] = await Promise.all([
     listPersistedCashCollections(session.user.id).catch(() => []),
     listAuthorizedHotels(session.user.id, "active").catch(() => []),

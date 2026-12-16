@@ -2,10 +2,14 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { user } from "@/lib/db/auth-schema";
 import {
+  invoices,
+  otaReservations,
   paymentTransactions,
   roomCategories,
+  roomInspectionVerificationItems,
   roomInspectionsVerifications,
   rooms,
+  type InvoiceLineItemRecord,
 } from "@/lib/db/domain-schema";
 import { hasPermission } from "@/lib/permissions/access";
 import { addDaysIso, todayIsoDate } from "@/lib/rooms/rules";
@@ -50,6 +54,7 @@ export type ReportRoom = {
 export type ReportReservation = {
   id: string;
   walkInId: string | null;
+  allocationId: string | null;
   bookingCode: string;
   guestName: string;
   guestPhone: string;
@@ -65,6 +70,11 @@ export type ReportReservation = {
   checkInDate: string;
   checkOutDate: string;
   createdAt: string;
+  roomTariff: number;
+  gstAmount: number;
+  roomChargesTotal: number;
+  miscChargesTotal: number;
+  miscGstTotal: number;
   totalPayable: number;
   advanceAmount: number;
   dueAmount: number;
@@ -112,9 +122,74 @@ export type ReportInspection = {
   serviceManagerName: string;
   overallStatus: string;
   exceptionApproved: boolean;
-  turnaroundMinutes: number;
+  turnaroundMinutes: number | null;
+  verifiedItems: number;
+  damagedItems: number;
+  missingItems: number;
+  totalItems: number;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ReportInvoice = {
+  id: string;
+  hotelId: string;
+  walkInId: string | null;
+  invoiceNumber: string;
+  bookingCode: string;
+  status: string;
+  invoiceDate: string;
+  hotelName: string;
+  hotelAddress: string;
+  hotelPhone: string;
+  hotelEmail: string;
+  hotelGstin: string;
+  sacCode: string;
+  guestName: string;
+  guestPhone: string;
+  guestEmail: string;
+  guestAddress: string;
+  guestGstin: string;
+  guestIdProof: string;
+  roomSummary: string;
+  checkInDate: string;
+  checkOutDate: string;
+  nights: number;
+  paymentMethod: string;
+  paymentCollectionType: string;
+  roomCharges: number;
+  extensionCharges: number;
+  miscCharges: number;
+  discountAmount: number;
+  subtotal: number;
+  gstRate: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  gstAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  balanceDue: number;
+  lineItems: InvoiceLineItemRecord[];
+  footerText: string;
+  termsAndConditions: string;
+  createdAt: string;
+};
+
+export type ReportOtaReservation = {
+  id: string;
+  hotelId: string;
+  allocationId: string | null;
+  bookingCode: string;
+  channelName: string;
+  guestName: string;
+  roomSummary: string;
+  checkInDate: string;
+  checkOutDate: string;
+  grossAmount: number;
+  commissionAmount: number;
+  netAmount: number;
+  status: string;
+  createdAt: string;
 };
 
 export type ReportsSnapshot = {
@@ -125,9 +200,13 @@ export type ReportsSnapshot = {
   rooms: ReportRoom[];
   reservations: ReportReservation[];
   payments: ReportPayment[];
+  invoices: ReportInvoice[];
+  otaReservations: ReportOtaReservation[];
   channels: ReportChannel[];
   inspections: ReportInspection[];
   gstSettings: {
+    accommodationHsnCode: string;
+    gstTaxPercentage: number;
     termsAndConditions: string;
     defaultFooter: string;
   };
@@ -142,9 +221,13 @@ function emptySnapshot(resource: ReportResource, authorized: boolean): ReportsSn
     rooms: [],
     reservations: [],
     payments: [],
+    invoices: [],
+    otaReservations: [],
     channels: [],
     inspections: [],
     gstSettings: {
+      accommodationHsnCode: "996311",
+      gstTaxPercentage: 12,
       termsAndConditions: "",
       defaultFooter: "",
     },
@@ -197,6 +280,7 @@ export async function getReportsSnapshot(
 
   const needsChannels = resource === "ota_reports";
   const needsInspections = resource === "inspection_reports";
+  const needsInvoices = resource === "gst_reports";
   const needsGst = resource === "gst_reports" || resource === "payment_reports";
 
   const [
@@ -205,6 +289,8 @@ export async function getReportsSnapshot(
     roomInventory,
     dbRooms,
     persistedPayments,
+    persistedInvoices,
+    persistedOtaReservations,
     channelLists,
     inspectionRows,
     gstSettings,
@@ -246,6 +332,7 @@ export async function getReportsSnapshot(
           .select({
             id: paymentTransactions.id,
             hotelId: paymentTransactions.hotelId,
+            walkInId: paymentTransactions.walkInId,
             bookingCode: paymentTransactions.bookingCode,
             guestName: paymentTransactions.guestName,
             amount: paymentTransactions.amount,
@@ -262,7 +349,39 @@ export async function getReportsSnapshot(
           .from(paymentTransactions)
           .where(inArray(paymentTransactions.hotelId, hotelIds))
           .orderBy(desc(paymentTransactions.createdAt))
-          .limit(500)
+          .catch(() => [])
+      : Promise.resolve([]),
+    needsInvoices
+      ? db
+          .select()
+          .from(invoices)
+          .where(inArray(invoices.hotelId, hotelIds))
+          .orderBy(desc(invoices.createdAt))
+          .catch(() => [])
+      : Promise.resolve([]),
+    needsChannels
+      ? db
+          .select({
+            id: otaReservations.id,
+            hotelId: otaReservations.hotelId,
+            allocationId: otaReservations.allocationId,
+            externalBookingId: otaReservations.externalBookingId,
+            hotelBookingId: otaReservations.hotelBookingId,
+            channelName: otaReservations.channelName,
+            guestName: otaReservations.guestName,
+            categoryName: roomCategories.name,
+            checkInDate: otaReservations.checkInDate,
+            checkOutDate: otaReservations.checkOutDate,
+            grossAmount: otaReservations.grossAmount,
+            commissionAmount: otaReservations.commissionAmount,
+            netAmount: otaReservations.netAmount,
+            bookingStatus: otaReservations.bookingStatus,
+            createdAt: otaReservations.createdAt,
+          })
+          .from(otaReservations)
+          .leftJoin(roomCategories, eq(otaReservations.roomCategoryId, roomCategories.id))
+          .where(inArray(otaReservations.hotelId, hotelIds))
+          .orderBy(desc(otaReservations.createdAt))
           .catch(() => [])
       : Promise.resolve([]),
     needsChannels
@@ -295,10 +414,17 @@ export async function getReportsSnapshot(
       : Promise.resolve([]),
     needsGst
       ? getGstInvoiceSettings().catch(() => ({
+          accommodationHsnCode: "996311",
+          gstTaxPercentage: 12,
           termsAndConditions: "",
           defaultFooter: "",
         }))
-      : Promise.resolve({ termsAndConditions: "", defaultFooter: "" }),
+      : Promise.resolve({
+          accommodationHsnCode: "996311",
+          gstTaxPercentage: 12,
+          termsAndConditions: "",
+          defaultFooter: "",
+        }),
   ]);
 
   const liveStatusByRoomId = new Map<string, string>();
@@ -334,6 +460,7 @@ export async function getReportsSnapshot(
     .map((r) => ({
       id: r.id,
       walkInId: r.walkInId,
+      allocationId: r.allocationId,
       bookingCode: r.bookingCode,
       guestName: r.guestName,
       guestPhone: r.guestPhone,
@@ -349,6 +476,11 @@ export async function getReportsSnapshot(
       checkInDate: r.checkInDate,
       checkOutDate: r.checkOutDate,
       createdAt: r.createdAt,
+      roomTariff: Number(r.roomTariff) || 0,
+      gstAmount: Number(r.gstAmount) || 0,
+      roomChargesTotal: Number(r.roomChargesTotal) || 0,
+      miscChargesTotal: Number(r.miscChargesTotal) || 0,
+      miscGstTotal: Number(r.miscGstTotal) || 0,
       totalPayable: Number(r.totalPayable) || 0,
       advanceAmount: Number(r.advanceAmount) || 0,
       dueAmount: Number(r.dueAmount) || 0,
@@ -359,24 +491,146 @@ export async function getReportsSnapshot(
       isPendingPayment: r.isPendingPayment,
     }));
 
-  const payments: ReportPayment[] = persistedPayments
-    .filter((p) => hotelIdSet.has(p.hotelId))
-    .map((p) => ({
-      id: p.id,
-      hotelId: p.hotelId,
-      hotelName: hotelNameById.get(p.hotelId) ?? "Hotel",
-      bookingCode: p.bookingCode ?? "—",
-      guestName: p.guestName ?? "Guest",
-      amount: Number(p.amount) || 0,
-      refundedAmount: Number(p.refundedAmount) || 0,
-      method: p.method,
-      flow: p.flow,
-      status: p.status,
-      referenceNumber:
-        p.providerReference ?? p.retrievalReferenceNumber ?? p.providerPaymentId ?? "—",
-      receivedByName: p.receivedBy ?? "Front Desk",
-      createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt),
+  const persistedWalkInIds = new Set(
+    persistedPayments
+      .map((p) => p.walkInId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const persistedBookingCodes = new Set(
+    persistedPayments
+      .map((p) => p.bookingCode?.trim().toLowerCase())
+      .filter((code): code is string => Boolean(code)),
+  );
+
+  const payments: ReportPayment[] = [
+    ...persistedPayments
+      .filter((p) => hotelIdSet.has(p.hotelId))
+      .map((p) => ({
+        id: p.id,
+        hotelId: p.hotelId,
+        hotelName: hotelNameById.get(p.hotelId) ?? "Hotel",
+        bookingCode: p.bookingCode ?? "—",
+        guestName: p.guestName ?? "Guest",
+        amount: Number(p.amount) || 0,
+        refundedAmount: Number(p.refundedAmount) || 0,
+        method: p.method,
+        flow: p.flow,
+        status: p.status,
+        referenceNumber:
+          p.providerReference ?? p.retrievalReferenceNumber ?? p.providerPaymentId ?? "—",
+        receivedByName: p.receivedBy ?? "Front Desk",
+        createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt),
+      })),
+    ...reservations
+      .filter((r) => {
+        if (r.status === "cancelled" || r.advanceAmount <= 0) return false;
+        const isWalkInAdvance =
+          Boolean(r.walkInId) &&
+          !persistedWalkInIds.has(r.walkInId!) &&
+          r.paymentMode !== "later";
+        const isOtaAdvance =
+          !r.walkInId &&
+          r.sourceKey !== "walk-in" &&
+          r.sourceKey !== "walk_in" &&
+          r.sourceKey !== "direct" &&
+          !persistedBookingCodes.has(r.bookingCode.trim().toLowerCase());
+        return isWalkInAdvance || isOtaAdvance;
+      })
+      .map((r) => {
+        const isOta =
+          !r.walkInId &&
+          r.sourceKey !== "walk-in" &&
+          r.sourceKey !== "walk_in" &&
+          r.sourceKey !== "direct";
+        return {
+          id: `TXN-${r.bookingCode}`,
+          hotelId: r.hotelId,
+          hotelName: r.hotelName,
+          bookingCode: r.bookingCode,
+          guestName: r.guestName,
+          amount: r.advanceAmount,
+          refundedAmount: 0,
+          method: isOta ? "ota" : r.paymentMode,
+          flow: isOta ? "ota" : "counter",
+          status: r.dueAmount > 0 ? "partial" : "captured",
+          referenceNumber: r.bookingCode,
+          receivedByName: isOta ? r.sourceLabel : "Front Desk",
+          createdAt: r.createdAt,
+        };
+      }),
+  ];
+
+  const reportInvoices: ReportInvoice[] = persistedInvoices
+    .filter((inv) => hotelIdSet.has(inv.hotelId) && inv.status !== "void")
+    .map((inv) => ({
+      id: inv.id,
+      hotelId: inv.hotelId,
+      walkInId: inv.walkInId,
+      invoiceNumber: inv.invoiceNumber,
+      bookingCode: inv.bookingCode,
+      status: inv.status,
+      invoiceDate: inv.invoiceDate,
+      hotelName: inv.hotelName,
+      hotelAddress: inv.hotelAddress,
+      hotelPhone: inv.hotelPhone,
+      hotelEmail: inv.hotelEmail,
+      hotelGstin: inv.hotelGstin,
+      sacCode: inv.sacCode || "996311",
+      guestName: inv.guestName,
+      guestPhone: inv.guestPhone,
+      guestEmail: inv.guestEmail,
+      guestAddress: inv.guestAddress,
+      guestGstin: inv.guestGstin,
+      guestIdProof: inv.guestIdProof,
+      roomSummary: inv.roomSummary,
+      checkInDate: inv.checkInDate,
+      checkOutDate: inv.checkOutDate,
+      nights: inv.nights,
+      paymentMethod: inv.paymentMethod,
+      paymentCollectionType: inv.paymentCollectionType,
+      roomCharges: Number(inv.roomCharges) || 0,
+      extensionCharges: Number(inv.extensionCharges) || 0,
+      miscCharges: Number(inv.miscCharges) || 0,
+      discountAmount: Number(inv.discountAmount) || 0,
+      subtotal: Number(inv.subtotal) || 0,
+      gstRate: Number(inv.gstRate) || 0,
+      cgstAmount: Number(inv.cgstAmount) || 0,
+      sgstAmount: Number(inv.sgstAmount) || 0,
+      gstAmount: Number(inv.gstAmount) || 0,
+      totalAmount: Number(inv.totalAmount) || 0,
+      paidAmount: Number(inv.paidAmount) || 0,
+      balanceDue: Number(inv.balanceDue) || 0,
+      lineItems: Array.isArray(inv.lineItems) ? inv.lineItems : [],
+      footerText: inv.footerText,
+      termsAndConditions: inv.termsAndConditions,
+      createdAt: inv.createdAt instanceof Date ? inv.createdAt.toISOString() : String(inv.createdAt),
     }));
+
+  const reportOtaReservations: ReportOtaReservation[] = persistedOtaReservations
+    .filter((row) => hotelIdSet.has(row.hotelId))
+    .map((row) => {
+      const gross = Number(row.grossAmount) || 0;
+      const commission = Number(row.commissionAmount) || 0;
+      const rawNet = Number(row.netAmount) || 0;
+      const net =
+        rawNet > 0 ? rawNet : Math.max(0, gross - commission);
+      return {
+        id: row.id,
+        hotelId: row.hotelId,
+        allocationId: row.allocationId,
+        bookingCode: row.hotelBookingId || row.externalBookingId,
+        channelName: row.channelName,
+        guestName: row.guestName,
+        roomSummary: row.categoryName ? `Unassigned · ${row.categoryName}` : "Unassigned",
+        checkInDate: String(row.checkInDate).slice(0, 10),
+        checkOutDate: String(row.checkOutDate).slice(0, 10),
+        grossAmount: gross,
+        commissionAmount: commission,
+        netAmount: net,
+        status: row.bookingStatus,
+        createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
+      };
+    });
 
   const channels: ReportChannel[] = channelLists
     .flatMap((entry) => entry.connections)
@@ -391,11 +645,56 @@ export async function getReportsSnapshot(
       totalCategoriesCount: c.totalCategoriesCount,
     }));
 
+  const inspectionIds = inspectionRows.map((row) => row.id);
+  const inspectionItemRows =
+    needsInspections && inspectionIds.length > 0
+      ? await db
+          .select({
+            verificationId: roomInspectionVerificationItems.verificationId,
+            conditionStatus: roomInspectionVerificationItems.conditionStatus,
+          })
+          .from(roomInspectionVerificationItems)
+          .where(inArray(roomInspectionVerificationItems.verificationId, inspectionIds))
+          .catch(() => [])
+      : [];
+
+  const itemStatsByInspection = new Map<
+    string,
+    { verified: number; damaged: number; missing: number; total: number }
+  >();
+  for (const item of inspectionItemRows) {
+    const cur = itemStatsByInspection.get(item.verificationId) ?? {
+      verified: 0,
+      damaged: 0,
+      missing: 0,
+      total: 0,
+    };
+    cur.total += 1;
+    if (item.conditionStatus === "Verified" || item.conditionStatus === "Not Applicable") {
+      cur.verified += 1;
+    } else if (item.conditionStatus === "Damaged") {
+      cur.damaged += 1;
+    } else if (item.conditionStatus === "Missing") {
+      cur.missing += 1;
+    }
+    itemStatsByInspection.set(item.verificationId, cur);
+  }
+
   const inspections: ReportInspection[] = inspectionRows.map((row) => {
     const room = roomById.get(row.roomId);
+    const statusLower = row.overallStatus.toLowerCase();
+    const isIncomplete = statusLower.includes("pend") || statusLower.includes("progress");
     const createdMs = row.createdAt.getTime();
     const updatedMs = row.updatedAt.getTime();
-    const diffMins = Math.max(15, Math.round((updatedMs - createdMs) / 60000));
+    const diffMins = isIncomplete
+      ? null
+      : Math.max(0, Math.round((updatedMs - createdMs) / 60000));
+    const itemStats = itemStatsByInspection.get(row.id) ?? {
+      verified: 0,
+      damaged: 0,
+      missing: 0,
+      total: 0,
+    };
     return {
       id: row.id,
       hotelId: row.hotelId,
@@ -408,6 +707,10 @@ export async function getReportsSnapshot(
       overallStatus: row.overallStatus,
       exceptionApproved: row.exceptionApproved,
       turnaroundMinutes: diffMins,
+      verifiedItems: itemStats.verified,
+      damagedItems: itemStats.damaged,
+      missingItems: itemStats.missing,
+      totalItems: itemStats.total,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -421,9 +724,13 @@ export async function getReportsSnapshot(
     rooms: mappedRooms,
     reservations,
     payments,
+    invoices: reportInvoices,
+    otaReservations: reportOtaReservations,
     channels,
     inspections,
     gstSettings: {
+      accommodationHsnCode: gstSettings.accommodationHsnCode,
+      gstTaxPercentage: gstSettings.gstTaxPercentage,
       termsAndConditions: gstSettings.termsAndConditions,
       defaultFooter: gstSettings.defaultFooter,
     },

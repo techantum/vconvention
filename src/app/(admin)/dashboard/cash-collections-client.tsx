@@ -1,21 +1,26 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 const controlClass =
   "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 
-const shiftLabels = {
-  morning: "Morning (07:00 – 15:00)",
-  evening: "Evening (15:00 – 23:00)",
-  night: "Night (23:00 – 07:00)",
-} as const;
+type ShiftOption = {
+  value: string;
+  label: string;
+};
 
-type Shift = keyof typeof shiftLabels;
+const FALLBACK_SHIFT_OPTIONS: ShiftOption[] = [
+  { value: "morning", label: "Morning (07:00 – 15:00)" },
+  { value: "evening", label: "Evening (15:00 – 23:00)" },
+  { value: "night", label: "Night (23:00 – 07:00)" },
+];
 
 export type PersistedCashCollection = {
   id: string;
@@ -38,7 +43,7 @@ type HotelOption = {
 
 type HandoverForm = {
   hotelId: string;
-  shift: Shift | "";
+  shift: string;
   cashierName: string;
   openingBalance: string;
 };
@@ -58,9 +63,47 @@ export function CashCollectionsClient({
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [collections, setCollections] = useState<PersistedCashCollection[]>(initialCollections);
+  const [shiftOptions, setShiftOptions] = useState<ShiftOption[]>(FALLBACK_SHIFT_OPTIONS);
   const [hotelFilter, setHotelFilter] = useState(
     () => pickDefaultVConventionHotelId(hotels) || "all",
   );
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/dropdown-settings?key=shift_window&activeOnly=true", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          body: {
+            ok?: boolean;
+            data?: { options?: Array<{ label?: string; value?: string }> };
+          } | null,
+        ) => {
+          if (!active || !body?.ok || !Array.isArray(body.data?.options)) return;
+          const valid = body.data.options
+            .filter(
+              (opt): opt is { label: string; value: string } =>
+                typeof opt.label === "string" &&
+                opt.label.trim().length > 0 &&
+                typeof opt.value === "string" &&
+                opt.value.trim().length > 0,
+            )
+            .map((opt) => ({ value: opt.value.trim(), label: opt.label.trim() }));
+          if (valid.length > 0) {
+            setShiftOptions(valid);
+          }
+        },
+      )
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const filteredCollections = useMemo(
     () =>
       hotelFilter === "all"
@@ -68,8 +111,14 @@ export function CashCollectionsClient({
         : collections.filter((item) => item.hotelId === hotelFilter),
     [collections, hotelFilter],
   );
+  const totalPages = Math.max(1, Math.ceil(filteredCollections.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedCollections = useMemo(
+    () => filteredCollections.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredCollections, pageSize, safePage],
+  );
   const [form, setForm] = useState<HandoverForm>({
-    hotelId: hotels[0]?.id ?? "",
+    hotelId: pickDefaultVConventionHotelId(hotels) || hotels[0]?.id || "",
     shift: "",
     cashierName: "",
     openingBalance: "",
@@ -80,7 +129,10 @@ export function CashCollectionsClient({
 
   function openDialog() {
     setForm({
-      hotelId: hotels[0]?.id ?? "",
+      hotelId:
+        hotelFilter !== "all"
+          ? hotelFilter
+          : pickDefaultVConventionHotelId(hotels) || hotels[0]?.id || "",
       shift: "",
       cashierName: "",
       openingBalance: "",
@@ -119,7 +171,7 @@ export function CashCollectionsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hotelId: form.hotelId,
-          shift: shiftLabels[form.shift],
+          shift: shiftOptions.find((opt) => opt.value === form.shift)?.label ?? form.shift,
           cashierName: form.cashierName.trim(),
           openingBalance,
         }),
@@ -173,16 +225,18 @@ export function CashCollectionsClient({
               is calculated automatically from opening and closing balances.
             </p>
           </div>
-          <Button
-            type="button"
-            variant="primary"
-            size="lg"
-            onClick={openDialog}
-            disabled={hotels.length === 0}
-            className="h-12"
-          >
-            Record Handover
-          </Button>
+          <PermissionGate permission={["cash_collections.create", "payments_gst_invoices.create"]}>
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              onClick={openDialog}
+              disabled={hotels.length === 0}
+              className="h-12"
+            >
+              Record Handover
+            </Button>
+          </PermissionGate>
         </header>
 
         {notice ? (
@@ -199,7 +253,10 @@ export function CashCollectionsClient({
             <Select
               aria-label="Filter by Organisation"
               value={hotelFilter}
-              onChange={(e) => setHotelFilter(e.target.value)}
+              onChange={(e) => {
+                setHotelFilter(e.target.value);
+                setPage(1);
+              }}
               wrapperClassName="relative min-w-52"
               className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
               iconClassName="w-4 h-4 right-3"
@@ -236,8 +293,8 @@ export function CashCollectionsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredCollections.length > 0 ? (
-                  filteredCollections.map((collection) => (
+                {paginatedCollections.length > 0 ? (
+                  paginatedCollections.map((collection) => (
                     <tr key={collection.id} className="hover:bg-surface">
                       <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
                         {collection.hotelName}
@@ -287,6 +344,17 @@ export function CashCollectionsClient({
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={safePage}
+            pageSize={pageSize}
+            totalItems={filteredCollections.length}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            itemLabel="handovers"
+          />
         </section>
 
         <dialog
@@ -318,16 +386,16 @@ export function CashCollectionsClient({
               Shift
               <Select
                 value={form.shift}
-                onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value as Shift }))}
+                onChange={(e) => setForm((prev) => ({ ...prev, shift: e.target.value }))}
                 wrapperClassName="relative w-full"
                 className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
                 iconClassName="w-4 h-4 right-3"
                 required
               >
                 <option value="">Select shift</option>
-                {Object.entries(shiftLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
+                {shiftOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </Select>

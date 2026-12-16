@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 
 export type AuditLogRow = {
@@ -61,6 +62,8 @@ export function AuditLogsClient({
   const [hotelFilter, setHotelFilter] = useState("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const userOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -123,6 +126,13 @@ export function AuditLogsClient({
     });
   }, [rows, userFilter, hotelFilter, fromDate, toDate, searchQuery]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedRows = useMemo(
+    () => filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredRows, pageSize, safePage],
+  );
+
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
     userFilter !== "all" ||
@@ -136,6 +146,7 @@ export function AuditLogsClient({
     setHotelFilter("all");
     setFromDate("");
     setToDate("");
+    setPage(1);
   }
 
   return (
@@ -182,7 +193,10 @@ export function AuditLogsClient({
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                  }}
                   placeholder="Search by user, action, entity, or hotel..."
                   className={`${controlClass} w-full pl-10`}
                 />
@@ -194,7 +208,10 @@ export function AuditLogsClient({
               <Select
                 aria-label="Filter by user"
                 value={userFilter}
-                onChange={(e) => setUserFilter(e.target.value)}
+                onChange={(e) => {
+                  setUserFilter(e.target.value);
+                  setPage(1);
+                }}
                 className={`${controlClass} w-full`}
               >
                 <option value="all">All Users</option>
@@ -211,7 +228,10 @@ export function AuditLogsClient({
               <Select
                 aria-label="Filter by hotel"
                 value={hotelFilter}
-                onChange={(e) => setHotelFilter(e.target.value)}
+                onChange={(e) => {
+                  setHotelFilter(e.target.value);
+                  setPage(1);
+                }}
                 className={`${controlClass} w-full`}
               >
                 <option value="all">All Hotels</option>
@@ -229,7 +249,10 @@ export function AuditLogsClient({
                 aria-label="From Date"
                 value={fromDate}
                 max={toDate || undefined}
-                onChange={setFromDate}
+                onChange={(val) => {
+                  setFromDate(val);
+                  setPage(1);
+                }}
                 placeholder="Start date"
               />
             </div>
@@ -240,7 +263,10 @@ export function AuditLogsClient({
                 aria-label="To Date"
                 value={toDate}
                 min={fromDate || undefined}
-                onChange={setToDate}
+                onChange={(val) => {
+                  setToDate(val);
+                  setPage(1);
+                }}
                 placeholder="End date"
               />
             </div>
@@ -273,8 +299,8 @@ export function AuditLogsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredRows.length ? (
-                  filteredRows.map((row) => (
+                {paginatedRows.length ? (
+                  paginatedRows.map((row) => (
                     <tr key={row.id} className="text-sm hover:bg-surface-muted/40">
                       <td className="whitespace-nowrap px-4 py-3 text-on-surface-muted">
                         {row.formattedTime}
@@ -315,6 +341,17 @@ export function AuditLogsClient({
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={safePage}
+            pageSize={pageSize}
+            totalItems={filteredRows.length}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            itemLabel="logs"
+          />
         </section>
       </div>
     </main>

@@ -17,7 +17,7 @@ export const RESET_SEQUENCE_OPTIONS = [
 ] as const;
 
 export const gstInvoiceSettingsUpdateSchema = z.object({
-  propertyGstin: z.string().trim().max(32).default("29AABCT1332L1ZW"),
+  propertyGstin: z.string().trim().max(32).default(""),
   accommodationHsnCode: z.string().trim().max(24).default("996311"),
   gstTaxPercentage: z.coerce
     .number()
@@ -30,7 +30,7 @@ export const gstInvoiceSettingsUpdateSchema = z.object({
     .trim()
     .min(1, "Next sequence number is required.")
     .max(32)
-    .default("0892"),
+    .default("0001"),
   resetSequence: z.enum(RESET_SEQUENCE_OPTIONS).default("Never"),
   defaultFooter: z.string().trim().max(5000).default(""),
   termsAndConditions: z.string().trim().max(5000).default(""),
@@ -52,15 +52,15 @@ export type GstInvoiceSettingsData = {
 };
 
 export const DEFAULT_GST_INVOICE_SETTINGS: GstInvoiceSettingsData = {
-  propertyGstin: "29AABCT1332L1ZW",
+  propertyGstin: "",
   accommodationHsnCode: "996311",
   gstTaxPercentage: DEFAULT_GST_TAX_PERCENTAGE,
   invoicePrefix: "INV-VC-",
-  nextSequenceNumber: "0892",
+  nextSequenceNumber: "0001",
   resetSequence: "Never",
-  defaultFooter: "Thank you for staying at V Convention.",
+  defaultFooter: "Thank you for your stay.",
   termsAndConditions:
-    "Check-out time is 11:00 AM. Late check-out is subject to availability and additional charges.\nAll disputes are subject to local jurisdiction.\nPlease retain this invoice for your records.",
+    "Please retain this invoice for your records.\nAll disputes are subject to local jurisdiction.",
   paymentTerms: "Due on receipt",
 };
 

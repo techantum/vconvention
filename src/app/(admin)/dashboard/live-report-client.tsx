@@ -45,6 +45,67 @@ const PERIOD_OPTIONS = [
   { value: "custom", label: "Custom Range" },
 ];
 
+function isWalkInReservation(r: { sourceKey: string; walkInId?: string | null }): boolean {
+  return r.sourceKey === "walk-in" || r.sourceKey === "walk_in" || Boolean(r.walkInId);
+}
+
+function isDirectOrWalkInReservation(r: { sourceKey: string; walkInId?: string | null }): boolean {
+  return isWalkInReservation(r) || r.sourceKey === "direct";
+}
+
+function normalizeChannelKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function normalizeOtaStatus(status: string): "confirmed" | "checked_in" | "checked_out" | "cancelled" {
+  const s = status.trim().toLowerCase();
+  if (s === "cancelled") return "cancelled";
+  if (s === "checked_in") return "checked_in";
+  if (s === "checked_out") return "checked_out";
+  return "confirmed";
+}
+
+function formatOtaStatusLabel(status: string): string {
+  const s = status.trim().toLowerCase();
+  if (s === "new") return "New";
+  if (s === "modified") return "Modified";
+  if (s === "allocated") return "Allocated";
+  if (s === "checked_in") return "Checked In";
+  if (s === "checked_out") return "Checked Out";
+  if (s === "cancelled") return "Cancelled";
+  return "Confirmed";
+}
+
+function isInspectionPassed(status: string, exceptionApproved: boolean): boolean {
+  const s = status.toLowerCase();
+  return (
+    s.includes("approv") ||
+    s.includes("pass") ||
+    s.includes("verif") ||
+    s.includes("complet") ||
+    exceptionApproved
+  );
+}
+
+function isInspectionPending(status: string): boolean {
+  const s = status.toLowerCase();
+  return s.includes("pend") || s.includes("progress");
+}
+
+function isInspectionFlagged(status: string): boolean {
+  const s = status.toLowerCase();
+  return s.includes("fail") || s.includes("flag") || s.includes("issue");
+}
+
+function formatTurnaround(minutes: number | null): string {
+  if (minutes === null) return "—";
+  if (minutes < 1) return "< 1 min";
+  if (minutes < 60) return `${minutes} mins`;
+  const hrs = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+}
+
 export function LiveReportClient({
   kind,
   snapshot,
@@ -124,17 +185,27 @@ export function LiveReportClient({
   }, [hotelScopedRooms]);
 
   const channelOptions = useMemo(() => {
-    const names = new Set<string>();
+    const byKey = new Map<string, string>();
     for (const c of snapshot.channels) {
-      if (hotelId === "all" || c.hotelId === hotelId) names.add(c.channelName);
-    }
-    for (const r of hotelScopedReservations) {
-      if (r.sourceKey !== "walk_in" && r.sourceKey !== "direct") {
-        names.add(r.sourceLabel);
+      if (hotelId === "all" || c.hotelId === hotelId) {
+        const key = normalizeChannelKey(c.channelName);
+        if (key && !byKey.has(key)) byKey.set(key, c.channelName.trim());
       }
     }
-    return Array.from(names).sort();
-  }, [snapshot.channels, hotelId, hotelScopedReservations]);
+    for (const ota of snapshot.otaReservations) {
+      if (hotelId === "all" || ota.hotelId === hotelId) {
+        const key = normalizeChannelKey(ota.channelName);
+        if (key && !byKey.has(key)) byKey.set(key, ota.channelName.trim());
+      }
+    }
+    for (const r of hotelScopedReservations) {
+      if (!isDirectOrWalkInReservation(r)) {
+        const key = normalizeChannelKey(r.sourceLabel);
+        if (key && !byKey.has(key)) byKey.set(key, r.sourceLabel.trim());
+      }
+    }
+    return Array.from(byKey.values()).sort();
+  }, [snapshot.channels, snapshot.otaReservations, hotelId, hotelScopedReservations]);
 
   const floorCategoryOptions = useMemo(() => {
     const combos = new Set<string>();
@@ -166,9 +237,7 @@ export function LiveReportClient({
     });
 
     const total = filtered.length;
-    const directWalkIns = filtered.filter(
-      (r) => r.sourceKey === "walk_in" || r.sourceKey === "direct",
-    ).length;
+    const directWalkIns = filtered.filter(isDirectOrWalkInReservation).length;
     const cancelled = filtered.filter((r) => r.status === "cancelled").length;
     const directShare = total > 0 ? Math.round((directWalkIns / total) * 100) : 0;
     const cancellationRate = total > 0 ? ((cancelled / total) * 100).toFixed(1) : "0.0";
@@ -195,7 +264,7 @@ export function LiveReportClient({
       } else {
         entry.confirmed += 1;
       }
-      if (r.sourceKey === "walk_in") {
+      if (isWalkInReservation(r)) {
         entry.walkIns += 1;
       }
       const createdDay = dashboardDateKey(r.createdAt);
@@ -226,11 +295,16 @@ export function LiveReportClient({
     });
     const roomIds = new Set(filteredRooms.map((r) => r.id));
 
-    // Active reservations overlapping the selected date range
+    // Active reservations overlapping the selected half-open night range [startDate, endDate + 1d)
+    const rangeEndExclusive = shiftDateKey(dateRange.endDate, 1);
     const overlapping = snapshot.reservations.filter((r) => {
       if (r.status === "cancelled") return false;
       if (!roomIds.has(r.roomId)) return false;
-      return r.checkInDate <= dateRange.endDate && r.checkOutDate >= dateRange.startDate;
+      const checkIn = r.checkInDate.slice(0, 10);
+      const rawCheckOut = r.checkOutDate.slice(0, 10);
+      const effectiveCheckOut =
+        rawCheckOut > checkIn ? rawCheckOut : shiftDateKey(checkIn, 1);
+      return checkIn < rangeEndExclusive && effectiveCheckOut > dateRange.startDate;
     });
 
     const roomsByCategory = new Map<string, number>();
@@ -240,10 +314,15 @@ export function LiveReportClient({
 
     const soldByCategory = new Map<string, { nights: number; stayCount: number }>();
     for (const res of overlapping) {
-      const overlapStart = res.checkInDate > dateRange.startDate ? res.checkInDate : dateRange.startDate;
-      const overlapEnd = res.checkOutDate < dateRange.endDate ? res.checkOutDate : dateRange.endDate;
-      const nightsInRange = Math.max(1, diffDaysInclusive(overlapStart, overlapEnd));
-      const fullStayNights = diffDaysInclusive(res.checkInDate, res.checkOutDate);
+      const checkIn = res.checkInDate.slice(0, 10);
+      const rawCheckOut = res.checkOutDate.slice(0, 10);
+      const effectiveCheckOut =
+        rawCheckOut > checkIn ? rawCheckOut : shiftDateKey(checkIn, 1);
+      const overlapStart = checkIn > dateRange.startDate ? checkIn : dateRange.startDate;
+      const overlapEnd =
+        effectiveCheckOut < rangeEndExclusive ? effectiveCheckOut : rangeEndExclusive;
+      const nightsInRange = diffDaysInclusive(overlapStart, overlapEnd);
+      const fullStayNights = diffDaysInclusive(checkIn, effectiveCheckOut);
       const cur = soldByCategory.get(res.categoryName) ?? { nights: 0, stayCount: 0 };
       cur.nights += nightsInRange;
       cur.stayCount += fullStayNights;
@@ -281,10 +360,17 @@ export function LiveReportClient({
     const filteredRooms = hotelScopedRooms.filter(
       (r) => categoryFilter === "all" || r.categoryName === categoryFilter,
     );
-    const activeReservations = hotelScopedReservations.filter((r) => {
+    const rangeEndExclusive = shiftDateKey(dateRange.endDate, 1);
+    const activeReservations = snapshot.reservations.filter((r) => {
       if (r.status === "cancelled") return false;
+      if (hotelId !== "all" && r.hotelId !== hotelId) return false;
       if (categoryFilter !== "all" && r.categoryName !== categoryFilter) return false;
-      return true;
+      if (sourceFilter !== "all" && r.sourceKey !== sourceFilter) return false;
+      const checkIn = r.checkInDate.slice(0, 10);
+      const rawCheckOut = r.checkOutDate.slice(0, 10);
+      const effectiveCheckOut =
+        rawCheckOut > checkIn ? rawCheckOut : shiftDateKey(checkIn, 1);
+      return checkIn < rangeEndExclusive && effectiveCheckOut > dateRange.startDate;
     });
 
     const catStats = new Map<
@@ -303,35 +389,53 @@ export function LiveReportClient({
     }
 
     for (const res of activeReservations) {
-      const nights = diffDaysInclusive(res.checkInDate, res.checkOutDate);
+      const checkIn = res.checkInDate.slice(0, 10);
+      const rawCheckOut = res.checkOutDate.slice(0, 10);
+      const effectiveCheckOut =
+        rawCheckOut > checkIn ? rawCheckOut : shiftDateKey(checkIn, 1);
+      const fullStayNights = diffDaysInclusive(checkIn, effectiveCheckOut);
+      const overlapStart = checkIn > dateRange.startDate ? checkIn : dateRange.startDate;
+      const overlapEnd =
+        effectiveCheckOut < rangeEndExclusive ? effectiveCheckOut : rangeEndExclusive;
+      const nightsInRange = diffDaysInclusive(overlapStart, overlapEnd);
+      const overlapRatio = Math.min(1, nightsInRange / Math.max(1, fullStayNights));
+
       const cur = catStats.get(res.categoryName) ?? {
         roomCount: 1,
         roomRevenue: 0,
         incidentals: 0,
         soldNights: 0,
       };
-      const basePortion = Math.round(res.totalPayable / 1.12);
-      const incidentalPortion = Math.max(0, res.totalPayable - basePortion);
+      const realRoomCharges =
+        res.roomChargesTotal > 0
+          ? res.roomChargesTotal
+          : Math.max(0, res.totalPayable - res.miscChargesTotal);
+      const roomRevenueInRange = Math.round(realRoomCharges * overlapRatio);
+      const miscRevenue = Math.round(Math.max(0, res.miscChargesTotal));
+
       if (revenueTypeFilter !== "incidentals") {
-        cur.roomRevenue += basePortion;
+        cur.roomRevenue += roomRevenueInRange;
       }
       if (revenueTypeFilter !== "room") {
-        cur.incidentals += incidentalPortion;
+        cur.incidentals += miscRevenue;
       }
-      cur.soldNights += nights;
+      cur.soldNights += nightsInRange;
       catStats.set(res.categoryName, cur);
     }
 
     let totalRevenue = 0;
+    let totalRoomRevenue = 0;
     let totalSoldNights = 0;
     let totalAvailNights = 0;
 
     const rows = Array.from(catStats.entries()).map(([cat, s]) => {
       const availNights = Math.max(1, s.roomCount * dateRange.daysCount);
       const catTotal = s.roomRevenue + s.incidentals;
-      const adr = s.soldNights > 0 ? Math.round(s.roomRevenue / s.soldNights) : 0;
-      const revpar = Math.round(s.roomRevenue / availNights);
+      const metricBase = revenueTypeFilter === "incidentals" ? s.incidentals : s.roomRevenue;
+      const adr = s.soldNights > 0 ? Math.round(metricBase / s.soldNights) : 0;
+      const revpar = Math.round(metricBase / availNights);
       totalRevenue += catTotal;
+      totalRoomRevenue += s.roomRevenue;
       totalSoldNights += s.soldNights;
       totalAvailNights += availNights;
       return [
@@ -343,54 +447,178 @@ export function LiveReportClient({
       ];
     });
 
-    const blendedAdr = totalSoldNights > 0 ? Math.round(totalRevenue / totalSoldNights) : 0;
-    const revpar = totalAvailNights > 0 ? Math.round(totalRevenue / totalAvailNights) : 0;
+    const kpiBase = revenueTypeFilter === "incidentals" ? totalRevenue : totalRoomRevenue;
+    const blendedAdr = totalSoldNights > 0 ? Math.round(kpiBase / totalSoldNights) : 0;
+    const revpar = totalAvailNights > 0 ? Math.round(kpiBase / totalAvailNights) : 0;
 
     return { totalRevenue, blendedAdr, revpar, activeReservations, rows };
-  }, [hotelScopedRooms, hotelScopedReservations, categoryFilter, revenueTypeFilter, dateRange.daysCount]);
+  }, [
+    hotelScopedRooms,
+    snapshot.reservations,
+    hotelId,
+    categoryFilter,
+    sourceFilter,
+    revenueTypeFilter,
+    dateRange.startDate,
+    dateRange.endDate,
+    dateRange.daysCount,
+  ]);
 
-  // 4. OTA Reports Data
+  // 4. OTA Reports Data (merges real ota_reservations with any manually allocated OTA bookings)
   const otaData = useMemo(() => {
-    const otaReservations = hotelScopedReservations.filter((r) => {
-      const isOta = r.sourceKey !== "walk_in" && r.sourceKey !== "direct";
-      if (!isOta) return false;
-      if (channelFilter !== "all" && r.sourceLabel !== channelFilter) return false;
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      return true;
-    });
+    const allocById = new Map(
+      snapshot.reservations
+        .filter((r) => Boolean(r.allocationId))
+        .map((r) => [r.allocationId!, r] as const),
+    );
+    const seenAllocIds = new Set<string>();
+    const seenBookingCodes = new Set<string>();
+    const selectedChannelKey =
+      channelFilter === "all" ? null : normalizeChannelKey(channelFilter);
 
-    const channelMap = new Map<string, { bookings: number; gross: number }>();
+    type MergedOtaBooking = {
+      id: string;
+      bookingCode: string;
+      channelKey: string;
+      channelLabel: string;
+      guestName: string;
+      roomLabel: string;
+      checkInDate: string;
+      grossAmount: number;
+      commissionAmount: number;
+      netAmount: number;
+      normalizedStatus: "confirmed" | "checked_in" | "checked_out" | "cancelled";
+      statusLabel: string;
+    };
+
+    const merged: MergedOtaBooking[] = [];
+
+    for (const ota of snapshot.otaReservations) {
+      if (hotelId !== "all" && ota.hotelId !== hotelId) continue;
+      const created = dashboardDateKey(ota.createdAt);
+      if (created < dateRange.startDate || created > dateRange.endDate) continue;
+
+      if (ota.allocationId) seenAllocIds.add(ota.allocationId);
+      seenBookingCodes.add(ota.bookingCode.trim().toLowerCase());
+
+      const linkedAlloc = ota.allocationId ? allocById.get(ota.allocationId) : undefined;
+      const channelKey = normalizeChannelKey(ota.channelName);
+      const effectiveStatus = linkedAlloc ? linkedAlloc.status : normalizeOtaStatus(ota.status);
+      if (selectedChannelKey && channelKey !== selectedChannelKey) continue;
+      if (statusFilter !== "all" && effectiveStatus !== statusFilter) continue;
+
+      merged.push({
+        id: ota.id,
+        bookingCode: ota.bookingCode,
+        channelKey,
+        channelLabel: ota.channelName.trim(),
+        guestName: ota.guestName,
+        roomLabel: linkedAlloc
+          ? `${linkedAlloc.roomNumber} · ${linkedAlloc.categoryName}`
+          : ota.roomSummary,
+        checkInDate: ota.checkInDate,
+        grossAmount: ota.grossAmount,
+        commissionAmount: ota.commissionAmount,
+        netAmount: ota.netAmount,
+        normalizedStatus: effectiveStatus,
+        statusLabel: linkedAlloc ? linkedAlloc.statusLabel : formatOtaStatusLabel(ota.status),
+      });
+    }
+
+    for (const r of hotelScopedReservations) {
+      if (isDirectOrWalkInReservation(r)) continue;
+      if (r.allocationId && seenAllocIds.has(r.allocationId)) continue;
+      if (seenBookingCodes.has(r.bookingCode.trim().toLowerCase())) continue;
+
+      const channelKey = normalizeChannelKey(r.sourceLabel);
+      if (selectedChannelKey && channelKey !== selectedChannelKey) continue;
+      if (statusFilter !== "all" && r.status !== statusFilter) continue;
+
+      merged.push({
+        id: r.id,
+        bookingCode: r.bookingCode,
+        channelKey,
+        channelLabel: r.sourceLabel.trim(),
+        guestName: r.guestName,
+        roomLabel: `${r.roomNumber} · ${r.categoryName}`,
+        checkInDate: r.checkInDate,
+        grossAmount: r.totalPayable,
+        commissionAmount: 0,
+        netAmount: r.totalPayable,
+        normalizedStatus: r.status,
+        statusLabel: r.statusLabel,
+      });
+    }
+
+    const channelMap = new Map<
+      string,
+      {
+        label: string;
+        bookings: number;
+        cancelled: number;
+        gross: number;
+        commission: number;
+        net: number;
+      }
+    >();
+
     for (const ch of snapshot.channels) {
       if (hotelId !== "all" && ch.hotelId !== hotelId) continue;
-      if (channelFilter !== "all" && ch.channelName !== channelFilter) continue;
-      if (!channelMap.has(ch.channelName)) {
-        channelMap.set(ch.channelName, { bookings: 0, gross: 0 });
+      const key = normalizeChannelKey(ch.channelName);
+      if (selectedChannelKey && key !== selectedChannelKey) continue;
+      if (!channelMap.has(key)) {
+        channelMap.set(key, {
+          label: ch.channelName.trim(),
+          bookings: 0,
+          cancelled: 0,
+          gross: 0,
+          commission: 0,
+          net: 0,
+        });
       }
     }
 
-    for (const res of otaReservations) {
-      const cur = channelMap.get(res.sourceLabel) ?? { bookings: 0, gross: 0 };
-      cur.bookings += 1;
-      if (res.status !== "cancelled") {
-        cur.gross += res.totalPayable;
+    for (const res of merged) {
+      const cur = channelMap.get(res.channelKey) ?? {
+        label: res.channelLabel,
+        bookings: 0,
+        cancelled: 0,
+        gross: 0,
+        commission: 0,
+        net: 0,
+      };
+      if (res.normalizedStatus === "cancelled") {
+        cur.cancelled += 1;
+      } else {
+        cur.bookings += 1;
+        cur.gross += res.grossAmount;
+        cur.commission += res.commissionAmount;
+        cur.net += res.netAmount;
       }
-      channelMap.set(res.sourceLabel, cur);
+      channelMap.set(res.channelKey, cur);
     }
 
-    const rows = Array.from(channelMap.entries()).map(([name, s]) => {
-      const commission = Math.round(s.gross * 0.15);
-      const net = Math.max(0, s.gross - commission);
-      return [
-        name,
-        REPORT_NUMBER.format(s.bookings),
-        REPORT_INR.format(s.gross),
-        REPORT_INR.format(commission),
-        REPORT_INR.format(net),
-      ];
-    });
+    const rows = Array.from(channelMap.values()).map((s) => [
+      s.label,
+      REPORT_NUMBER.format(s.bookings),
+      REPORT_NUMBER.format(s.cancelled),
+      REPORT_INR.format(Math.round(s.gross)),
+      REPORT_INR.format(Math.round(s.commission)),
+      REPORT_INR.format(Math.round(s.net)),
+    ]);
 
-    return { otaReservations, rows };
-  }, [hotelScopedReservations, snapshot.channels, hotelId, channelFilter, statusFilter]);
+    return { otaReservations: merged, rows };
+  }, [
+    snapshot.otaReservations,
+    snapshot.reservations,
+    snapshot.channels,
+    hotelScopedReservations,
+    hotelId,
+    dateRange.startDate,
+    dateRange.endDate,
+    channelFilter,
+    statusFilter,
+  ]);
 
   // 5. Inspection Reports Data
   const inspectionData = useMemo(() => {
@@ -401,14 +629,13 @@ export function LiveReportClient({
       const fc = `${i.floor} • ${i.categoryName}`;
       if (floorFilter !== "all" && fc !== floorFilter) return false;
       if (managerFilter !== "all" && i.serviceManagerName !== managerFilter) return false;
-      const statusLower = i.overallStatus.toLowerCase();
-      if (outcomeFilter === "passed" && !(statusLower.includes("pass") || statusLower.includes("verif") || statusLower.includes("complet"))) {
+      if (outcomeFilter === "passed" && !isInspectionPassed(i.overallStatus, i.exceptionApproved)) {
         return false;
       }
-      if (outcomeFilter === "pending" && !statusLower.includes("pend")) {
+      if (outcomeFilter === "pending" && !isInspectionPending(i.overallStatus)) {
         return false;
       }
-      if (outcomeFilter === "flagged" && !(statusLower.includes("fail") || statusLower.includes("flag") || statusLower.includes("issue"))) {
+      if (outcomeFilter === "flagged" && !isInspectionFlagged(i.overallStatus)) {
         return false;
       }
       return true;
@@ -416,7 +643,15 @@ export function LiveReportClient({
 
     const grouped = new Map<
       string,
-      { manager: string; total: number; passed: number; turnaroundSum: number }
+      {
+        manager: string;
+        total: number;
+        passed: number;
+        verifiedItems: number;
+        issueItems: number;
+        turnaroundSum: number;
+        turnaroundCount: number;
+      }
     >();
 
     for (const item of filtered) {
@@ -425,26 +660,35 @@ export function LiveReportClient({
         manager: item.serviceManagerName,
         total: 0,
         passed: 0,
+        verifiedItems: 0,
+        issueItems: 0,
         turnaroundSum: 0,
+        turnaroundCount: 0,
       };
       cur.total += 1;
-      const s = item.overallStatus.toLowerCase();
-      if (s.includes("pass") || s.includes("verif") || s.includes("complet") || item.exceptionApproved) {
+      if (isInspectionPassed(item.overallStatus, item.exceptionApproved)) {
         cur.passed += 1;
       }
-      cur.turnaroundSum += item.turnaroundMinutes;
+      cur.verifiedItems += item.verifiedItems;
+      cur.issueItems += item.damagedItems + item.missingItems;
+      if (item.turnaroundMinutes !== null) {
+        cur.turnaroundSum += item.turnaroundMinutes;
+        cur.turnaroundCount += 1;
+      }
       grouped.set(key, cur);
     }
 
     const rows = Array.from(grouped.entries()).map(([key, g]) => {
       const [floorCat] = key.split("|||");
-      const avgTurn = g.total > 0 ? Math.round(g.turnaroundSum / g.total) : 0;
+      const avgTurn =
+        g.turnaroundCount > 0 ? Math.round(g.turnaroundSum / g.turnaroundCount) : null;
       const passRate = g.total > 0 ? ((g.passed / g.total) * 100).toFixed(1) : "0.0";
       return [
         floorCat,
         g.manager,
         REPORT_NUMBER.format(g.total),
-        `${avgTurn} mins`,
+        `${REPORT_NUMBER.format(g.verifiedItems)} verified · ${REPORT_NUMBER.format(g.issueItems)} issues`,
+        formatTurnaround(avgTurn),
         `${passRate}%`,
       ];
     });
@@ -520,13 +764,20 @@ export function LiveReportClient({
     } else if (kind === "ota") {
       downloadReportCsv(
         `ota-report-${suffix}.csv`,
-        ["Channel Partner", "Bookings", "Gross Revenue", "Commission (15%)", "Net Payout"],
+        ["Channel Partner", "Bookings", "Cancelled", "Gross Revenue", "Commission", "Net Payout"],
         otaData.rows,
       );
     } else {
       downloadReportCsv(
         `inspection-report-${suffix}.csv`,
-        ["Floor & Category", "Service Manager", "Inspections", "Avg Turnaround", "Pass Rate"],
+        [
+          "Floor & Category",
+          "Service Manager",
+          "Inspections",
+          "Items (Verified / Issues)",
+          "Avg Turnaround",
+          "Pass Rate",
+        ],
         inspectionData.rows,
       );
     }
@@ -764,6 +1015,19 @@ export function LiveReportClient({
                     ))}
                   </Select>
                   <Select
+                    aria-label="Filter by source"
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    className={REPORT_SELECT_CLASS}
+                  >
+                    <option value="all">All Sources</option>
+                    {sourceOptions.map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
                     aria-label="Filter by revenue type"
                     value={revenueTypeFilter}
                     onChange={(e) => setRevenueTypeFilter(e.target.value)}
@@ -853,7 +1117,7 @@ export function LiveReportClient({
                   </Select>
                 </>
               }
-              columns={["Channel Partner", "Bookings", "Gross Revenue", "Commission (15%)", "Net Payout"]}
+              columns={["Channel Partner", "Bookings", "Cancelled", "Gross Revenue", "Commission", "Net Payout"]}
               rows={otaData.rows}
               highlightLastColumn
               emptyText="No OTA channels or bookings found for the selected filters."
@@ -880,11 +1144,11 @@ export function LiveReportClient({
                 columns={["Booking ID", "Channel", "Guest", "Room", "Check-in", "Gross", "Status"]}
                 rows={otaData.otaReservations.map((r) => [
                   r.bookingCode,
-                  r.sourceLabel,
+                  r.channelLabel,
                   r.guestName,
-                  `${r.roomNumber} · ${r.categoryName}`,
+                  r.roomLabel,
                   r.checkInDate,
-                  REPORT_INR.format(r.totalPayable),
+                  REPORT_INR.format(Math.round(r.grossAmount)),
                   r.statusLabel,
                 ])}
                 emptyText="No OTA bookings found."
@@ -948,6 +1212,7 @@ export function LiveReportClient({
                 "Floor & Category",
                 "Service Manager",
                 `Inspections (${dateRange.label})`,
+                "Items (Verified / Issues)",
                 "Avg Turnaround",
                 "Pass Rate",
               ]}
@@ -974,12 +1239,17 @@ export function LiveReportClient({
             {showDetails ? (
               <ReportTableCard
                 filters={<span className="text-sm font-medium text-on-surface">Inspection Audit Logs</span>}
-                columns={["Room", "Floor & Category", "Inspector", "Turnaround", "Outcome"]}
+                columns={["Room", "Floor & Category", "Inspector", "Items", "Turnaround", "Outcome"]}
                 rows={inspectionData.filtered.map((i) => [
                   i.roomNumber,
                   `${i.floor} • ${i.categoryName}`,
                   i.serviceManagerName,
-                  `${i.turnaroundMinutes} mins`,
+                  `${i.verifiedItems}/${i.totalItems} verified${
+                    i.damagedItems + i.missingItems > 0
+                      ? ` · ${i.damagedItems} dmg, ${i.missingItems} miss`
+                      : ""
+                  }`,
+                  formatTurnaround(i.turnaroundMinutes),
                   i.overallStatus,
                 ])}
                 emptyText="No inspection logs."

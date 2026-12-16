@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { dashboardDateKey } from "@/lib/dashboard/dashboard-metrics";
 
 export type ReportPeriod = "today" | "7d" | "30d" | "month" | "custom";
@@ -189,20 +190,18 @@ export function DateRangeInputs({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-gutter-sm">
-      <input
-        type="date"
+      <DatePicker
         aria-label="From date"
         value={startDate}
-        onChange={(e) => onStartChange(e.target.value)}
-        className="h-10 cursor-pointer rounded-control border border-border bg-surface-card px-gutter-md text-sm text-on-surface focus:border-primary focus:outline-none"
+        onChange={onStartChange}
+        className="w-40"
       />
       <span className="text-xs text-on-surface-muted">to</span>
-      <input
-        type="date"
+      <DatePicker
         aria-label="To date"
         value={endDate}
-        onChange={(e) => onEndChange(e.target.value)}
-        className="h-10 cursor-pointer rounded-control border border-border bg-surface-card px-gutter-md text-sm text-on-surface focus:border-primary focus:outline-none"
+        onChange={onEndChange}
+        className="w-40"
       />
     </div>
   );

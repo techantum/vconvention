@@ -208,6 +208,18 @@ export function ChecklistBoardClient({
       setInspections((current) =>
         current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
       );
+      setDraftRemarks((prev) => {
+        const next = { ...prev };
+        for (const item of updates) {
+          if (
+            item.conditionStatus === "Verified" ||
+            item.conditionStatus === "Not Applicable"
+          ) {
+            delete next[item.id];
+          }
+        }
+        return next;
+      });
       showToast(`${mode} status updated for Room ${inspection.roomNumber}.`, "success");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Failed to update status.", "error");
@@ -439,56 +451,110 @@ export function ChecklistBoardClient({
 
                   {isOpen ? (
                     <div className="border-t border-border bg-surface/50 overflow-x-auto">
-                      <table className="w-full border-collapse text-left">
+                      <table className="w-full min-w-[920px] table-fixed border-collapse text-left">
+                        <colgroup>
+                          {mode === "Asset" ? (
+                            <>
+                              <col className="w-[22%]" />
+                              <col className="w-[11%]" />
+                              <col className="w-[19%]" />
+                              <col className="w-[11%]" />
+                              <col className="w-[21%]" />
+                              <col className="w-[16%]" />
+                            </>
+                          ) : (
+                            <>
+                              <col className="w-[20%]" />
+                              <col className="w-[11%]" />
+                              <col className="w-[10%]" />
+                              <col className="w-[11%]" />
+                              <col className="w-[10%]" />
+                              <col className="w-[22%]" />
+                              <col className="w-[16%]" />
+                            </>
+                          )}
+                        </colgroup>
                         <thead className="border-b border-border bg-surface">
                           <tr>
-                            <th scope="col" className="px-6 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                            <th
+                              scope="col"
+                              className="py-3 pl-6 pr-4 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                            >
                               {mode === "Asset" ? "Asset Name" : "Amenity Name"}
                             </th>
+                            <th
+                              scope="col"
+                              className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                            >
+                              Requirement
+                            </th>
                             {mode === "Asset" ? (
-                              <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                              <th
+                                scope="col"
+                                className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                              >
                                 Last Checked
                               </th>
                             ) : (
                               <>
-                                <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                <th
+                                  scope="col"
+                                  className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                                >
                                   Expected Qty
                                 </th>
-                                <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                                <th
+                                  scope="col"
+                                  className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                                >
                                   Observed Qty
                                 </th>
                               </>
                             )}
-                            <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                            <th
+                              scope="col"
+                              className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                            >
                               Status
                             </th>
-                            <th scope="col" className="px-4 py-2.5 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                            <th
+                              scope="col"
+                              className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                            >
                               Description
                             </th>
-                            <th scope="col" className="px-6 py-2.5 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                            <th
+                              scope="col"
+                              className="py-3 pl-4 pr-6 text-right text-[13px] font-medium whitespace-nowrap text-on-surface-muted"
+                            >
                               Update Condition
                             </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border bg-surface-card">
                           {items.map((item) => (
-                            <tr key={item.id} className="transition-colors duration-150 hover:bg-surface">
-                              <td className="px-6 py-3 text-sm font-medium whitespace-nowrap text-on-surface">
-                                <div className="flex items-center gap-2">
-                                  <span>{item.itemName}</span>
-                                  <span
-                                    className={
-                                      item.isMandatory
-                                        ? "rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-normal text-primary"
-                                        : "rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-normal text-on-surface-muted"
-                                    }
-                                  >
-                                    {item.isMandatory ? "Mandatory" : "Optional"}
-                                  </span>
-                                </div>
+                            <tr
+                              key={item.id}
+                              className="transition-colors duration-150 hover:bg-surface"
+                            >
+                              <td className="py-3 pl-6 pr-4 align-middle text-sm font-medium text-on-surface">
+                                <span className="block truncate" title={item.itemName}>
+                                  {item.itemName}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 align-middle whitespace-nowrap">
+                                <span
+                                  className={
+                                    item.isMandatory
+                                      ? "inline-flex items-center rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-medium text-primary"
+                                      : "inline-flex items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-[11px] font-medium text-on-surface-muted"
+                                  }
+                                >
+                                  {item.isMandatory ? "Mandatory" : "Optional"}
+                                </span>
                               </td>
                               {mode === "Asset" ? (
-                                <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
+                                <td className="px-4 py-3 align-middle text-sm whitespace-nowrap text-on-surface-muted">
                                   {formatLastChecked(
                                     inspection.updatedAt,
                                     inspection.inspectedByName,
@@ -496,10 +562,10 @@ export function ChecklistBoardClient({
                                 </td>
                               ) : (
                                 <>
-                                  <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
+                                  <td className="px-4 py-3 align-middle text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
                                     {item.expectedQuantity}
                                   </td>
-                                  <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                                  <td className="px-4 py-3 align-middle text-sm whitespace-nowrap text-on-surface tabular-nums">
                                     <PermissionGate
                                       permission={[
                                         "amenity_checklists.update",
@@ -536,7 +602,7 @@ export function ChecklistBoardClient({
                                   </td>
                                 </>
                               )}
-                              <td className="px-4 py-3 whitespace-nowrap">
+                              <td className="px-4 py-3 align-middle whitespace-nowrap">
                                 <span
                                   className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${conditionBadgeClass(
                                     item.conditionStatus,
@@ -545,7 +611,7 @@ export function ChecklistBoardClient({
                                   {item.conditionStatus}
                                 </span>
                               </td>
-                              <td className="px-4 py-3">
+                              <td className="px-4 py-3 align-middle">
                                 {item.conditionStatus === "Damaged" ||
                                 item.conditionStatus === "Missing" ? (
                                   <PermissionGate
@@ -558,12 +624,12 @@ export function ChecklistBoardClient({
                                     ]}
                                     hotelId={inspection.hotelId}
                                     fallback={
-                                      <span className="text-xs text-on-surface-muted">
+                                      <span className="block break-words text-xs text-on-surface-muted">
                                         {item.remarks || "—"}
                                       </span>
                                     }
                                   >
-                                    <div className="flex items-center gap-1.5 min-w-[220px]">
+                                    <div className="flex w-full items-center gap-1.5">
                                       <input
                                         type="text"
                                         maxLength={300}
@@ -577,7 +643,7 @@ export function ChecklistBoardClient({
                                           }))
                                         }
                                         placeholder={`Describe what happened (${item.conditionStatus.toLowerCase()})...`}
-                                        className="h-9 flex-1 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none disabled:opacity-60"
+                                        className="h-9 min-w-0 flex-1 rounded-control border border-border bg-surface-card px-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none disabled:opacity-60"
                                       />
                                       <Button
                                         type="button"
@@ -598,19 +664,19 @@ export function ChecklistBoardClient({
                                             `desc-${item.id}`,
                                           )
                                         }
-                                        className="h-9 px-2.5"
+                                        className="h-9 shrink-0 px-2.5"
                                       >
                                         Save
                                       </Button>
                                     </div>
                                   </PermissionGate>
                                 ) : (
-                                  <span className="text-xs text-on-surface-muted">
+                                  <span className="block break-words text-xs text-on-surface-muted">
                                     {item.remarks || "—"}
                                   </span>
                                 )}
                               </td>
-                              <td className="px-6 py-3 text-right whitespace-nowrap">
+                              <td className="py-3 pl-4 pr-6 align-middle text-right whitespace-nowrap">
                                 <PermissionGate
                                   permission={[
                                     mode === "Asset"
