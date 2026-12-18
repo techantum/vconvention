@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
@@ -364,20 +364,21 @@ export function MiscChargesClient({
           </p>
         </div>
         <PermissionGate permission={["misc_charges.create", "room_operations_audits.create"]}>
-          <Link
+          <Button
             href={
               selectedHotelId !== "all"
                 ? `/dashboard/misc-charges/create?hotelId=${encodeURIComponent(selectedHotelId)}`
                 : "/dashboard/misc-charges/create"
             }
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
+            variant="primary"
+            size="md"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M5 12h14" />
               <path d="M12 5v14" />
             </svg>
             <span>Post Charge</span>
-          </Link>
+          </Button>
         </PermissionGate>
       </div>
 
@@ -538,22 +539,24 @@ export function MiscChargesClient({
                           <PermissionGate permission={["misc_charges.update", "room_operations_audits.update"]} hotelId={charge.hotelId}>
                             <div className="inline-flex items-center justify-end gap-1.5">
                               {charge.folioStatus === "Draft" ? (
-                                <Link
+                                <Button
                                   href={`/dashboard/misc-charges/edit/${encodeURIComponent(charge.id)}`}
-                                  className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                                  variant="secondary"
+                                  size="sm"
                                 >
                                   Edit
-                                </Link>
+                                </Button>
                               ) : null}
                               {charge.folioStatus !== "Voided" ? (
-                                <button
+                                <Button
                                   type="button"
+                                  variant="danger"
+                                  size="sm"
                                   disabled={busyId === charge.id}
                                   onClick={() => void voidCharge(charge)}
-                                  className="h-8 rounded-control border border-error/40 bg-surface-card px-3 text-xs text-error hover:bg-error-container disabled:opacity-60"
                                 >
                                   Void
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
                           </PermissionGate>
@@ -603,20 +606,22 @@ export function MiscChargesClient({
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <PermissionGate permission={["misc_charges.update", "room_operations_audits.update"]} hotelId={inspection.hotelId}>
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <Link
+                            <Button
                               href={`/dashboard/misc-charges/edit?inspectionItemId=${encodeURIComponent(item.id)}`}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                              variant="secondary"
+                              size="sm"
                             >
                               Edit
-                            </Link>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               disabled={busyId === item.id}
                               onClick={() => void resolveInspectionItem(inspection, item)}
-                              className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted disabled:opacity-60"
                             >
                               Mark Verified
-                            </button>
+                            </Button>
                           </div>
                         </PermissionGate>
                       </td>

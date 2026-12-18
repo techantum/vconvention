@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import { setRouteState } from "@/lib/navigation/clean-route-state";
 import { findCatalogChannel, OTA_CHANNEL_CATALOG } from "@/lib/ota/types";
 import type { ChannelConnectionDTO } from "@/server/services/ota-channel-service";
 
@@ -37,6 +38,8 @@ export function ChannelFormClient({
   const [formHotelId, setFormHotelId] = useState(
     initialConnection?.hotelId ?? initialHotelId ?? hotels[0]?.id ?? "",
   );
+  const selectedHotelName =
+    hotels.find((h) => h.id === formHotelId)?.name ?? hotels[0]?.name ?? "your hotel";
   const [formChannelCode, setFormChannelCode] = useState(
     initialConnection?.channelCode ?? firstCatalog.code,
   );
@@ -242,6 +245,7 @@ export function ChannelFormClient({
         });
       }
 
+      setRouteState("channel-connections", { hotelId: targetHotelId });
       setTimeout(() => {
         router.push("/dashboard/channel-connections");
         router.refresh();
@@ -272,6 +276,7 @@ export function ChannelFormClient({
         message: `${initialConnection.channelName} connection removed.`,
         variant: "success",
       });
+      setRouteState("channel-connections", { hotelId: initialConnection.hotelId });
       setTimeout(() => {
         router.push("/dashboard/channel-connections");
         router.refresh();
@@ -332,8 +337,8 @@ export function ChannelFormClient({
               1-Click Automatic Setup
             </p>
             <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
-              Just choose your hotel and click Connect — VCONVENTION will automatically create your
-              hotel, room types, rates, and live room availability in Channex.
+              Just choose your hotel and click Connect — {selectedHotelName} will automatically
+              create your hotel, room types, rates, and live room availability in Channex.
             </p>
           </div>
         ) : null}

@@ -53,10 +53,15 @@ export const navigationGroups = [
         href: "/dashboard/room-assets-amenities",
         resource: "room_assets_amenities",
       },
+      // {
+      //   label: "Service Manager Assignments",
+      //   href: "/dashboard/service-manager-assignments",
+      //   resource: "service_manager_assignments",
+      // },
       {
-        label: "Service Manager Assignments",
-        href: "/dashboard/service-manager-assignments",
-        resource: "service_manager_assignments",
+        label: "Employee Management",
+        href: "/dashboard/employee-management",
+        resource: "employee_management",
       },
     ],
   },

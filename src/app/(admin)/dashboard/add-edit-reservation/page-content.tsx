@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Toast } from "@/components/ui/toast";
 import {
@@ -759,20 +760,22 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
               >
                 {"Check-In Date"} <span className="text-error">*</span>
               </label>
-              <input
+              <DatePicker
                 id="res-checkin"
-                type="date"
+                aria-label="Check-In Date"
+                placeholder="Select check-in date"
                 disabled={!reservation}
                 value={checkInDate}
-                onChange={(e) => {
-                  setCheckInDate(e.target.value);
+                onChange={(val) => {
+                  setCheckInDate(val);
                   clearFieldError("checkInDate");
                   clearFieldError("checkOutDate");
                   clearFieldError("roomId");
                   setErrorBanner(null);
                 }}
-                onBlur={() => handleFieldBlur("checkInDate")}
-                className={inputClass(Boolean(fieldErrors.checkInDate))}
+                className={`w-full ${
+                  fieldErrors.checkInDate ? "border-error focus:border-error focus:ring-error/20" : ""
+                }`}
               />
               {fieldErrors.checkInDate ? (
                 <p role="alert" className="font-supporting text-supporting-sm text-error">
@@ -789,19 +792,22 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
               >
                 {"Check-Out Date"} <span className="text-error">*</span>
               </label>
-              <input
+              <DatePicker
                 id="res-checkout"
-                type="date"
+                aria-label="Check-Out Date"
+                placeholder="Select check-out date"
+                min={checkInDate || undefined}
                 disabled={!reservation}
                 value={checkOutDate}
-                onChange={(e) => {
-                  setCheckOutDate(e.target.value);
+                onChange={(val) => {
+                  setCheckOutDate(val);
                   clearFieldError("checkOutDate");
                   clearFieldError("roomId");
                   setErrorBanner(null);
                 }}
-                onBlur={() => handleFieldBlur("checkOutDate")}
-                className={inputClass(Boolean(fieldErrors.checkOutDate))}
+                className={`w-full ${
+                  fieldErrors.checkOutDate ? "border-error focus:border-error focus:ring-error/20" : ""
+                }`}
               />
               {fieldErrors.checkOutDate ? (
                 <p role="alert" className="font-supporting text-supporting-sm text-error">

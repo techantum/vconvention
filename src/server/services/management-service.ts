@@ -17,6 +17,17 @@ import {
   hotelIdsForPermission,
   type AccessContext,
 } from "@/lib/permissions/access";
+import {
+  canAssignRoleAtScope,
+  canCreateRoleDefinition,
+  canGrantPermissionsAtScope,
+  canManageTargetUser,
+  canUpdateRoleDefinition,
+  canViewManagedUser,
+  filterVisibleAssignments,
+  isSuperAdminTarget,
+  type ManagedUserAssignmentTarget,
+} from "@/lib/permissions/user-management-policy";
 import { createUserSlugMap } from "@/lib/users/user-slug";
 import { AppError } from "@/lib/utils/api";
 import {
@@ -30,6 +41,7 @@ import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import {
   assertNoOtherSuperAdminAssignment,
+  assertSuperAdminIsGlobal,
   lockSuperAdminAssignmentChanges,
 } from "@/server/services/super-admin-guard";
 
@@ -91,10 +103,77 @@ export async function requireGlobalManagementPermission(userId: string, permissi
   return access;
 }
 
-function assertCanGrant(access: AccessContext, keys: string[]) {
-  const forbidden = keys.find((key) => !hasManagementPermission(access, key));
-  if (forbidden) {
-    throw new AppError(403, "FORBIDDEN", "You cannot grant permissions you do not have.");
+export async function requireStrictGlobalPermission(userId: string, permission: string) {
+  const access = await loadAccessContext(userId);
+  if (!access || !hasGlobalPermission(access, permission)) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "Global role management permission is required for this action.",
+    );
+  }
+  return access;
+}
+
+function assertCanGrantAtScope(access: AccessContext, keys: string[], hotelId: string | null) {
+  if (!canGrantPermissionsAtScope(access, keys, hotelId)) {
+    throw new AppError(403, "FORBIDDEN", "You cannot grant permissions you do not have at this scope.");
+  }
+}
+
+async function loadTargetUserAssignments(
+  targetUserId: string,
+): Promise<ManagedUserAssignmentTarget[]> {
+  const rows = await db
+    .select({
+      assignmentId: userHotelRoles.id,
+      roleKey: roles.key,
+      isGlobal: roles.isGlobal,
+      hotelId: userHotelRoles.hotelId,
+      permissionKey: permissions.key,
+    })
+    .from(userHotelRoles)
+    .innerJoin(roles, eq(roles.id, userHotelRoles.roleId))
+    .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+    .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+    .where(eq(userHotelRoles.userId, targetUserId));
+
+  const grouped = new Map<
+    string,
+    { roleKey: string; isGlobal: boolean; hotelId: string | null; permissionKeys: string[] }
+  >();
+  for (const row of rows) {
+    const existing = grouped.get(row.assignmentId) ?? {
+      roleKey: row.roleKey,
+      isGlobal: row.isGlobal,
+      hotelId: row.hotelId,
+      permissionKeys: [],
+    };
+    if (row.permissionKey && !existing.permissionKeys.includes(row.permissionKey)) {
+      existing.permissionKeys.push(row.permissionKey);
+    }
+    grouped.set(row.assignmentId, existing);
+  }
+  return [...grouped.values()];
+}
+
+function assertCanManageTarget(
+  access: AccessContext,
+  targetAssignments: readonly ManagedUserAssignmentTarget[],
+) {
+  if (!canManageTargetUser(access, targetAssignments)) {
+    if (isSuperAdminTarget(targetAssignments)) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Only the Super Admin can manage the Super Admin account.",
+      );
+    }
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have permission to manage this user.",
+    );
   }
 }
 
@@ -145,16 +224,29 @@ async function permissionKeysForRole(roleId: string) {
   return rows.map((row) => row.key).sort();
 }
 
-async function validateAssignment(roleId: string, hotelId: string | null, access: AccessContext) {
+async function validateAssignment(
+  roleId: string,
+  hotelId: string | null,
+  access: AccessContext,
+  permission: "users.create" | "users.update",
+) {
   const [role] = await db.select().from(roles).where(eq(roles.id, roleId)).limit(1);
   if (!role || !role.isActive) {
     throw new AppError(400, "INVALID_ROLE", "Choose an active role.");
   }
+  assertSuperAdminIsGlobal(role, hotelId);
   if (role.isGlobal !== (hotelId === null)) {
     throw new AppError(
       400,
       "INVALID_ROLE_SCOPE",
       "This role cannot be assigned at the selected scope.",
+    );
+  }
+  if (!canAssignRoleAtScope(access, permission, role, hotelId)) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have permission to assign this role for the selected hotel.",
     );
   }
   if (hotelId) {
@@ -165,7 +257,7 @@ async function validateAssignment(roleId: string, hotelId: string | null, access
       .limit(1);
     if (!hotel) throw new AppError(400, "INVALID_HOTEL", "Choose an active hotel.");
   }
-  assertCanGrant(access, await permissionKeysForRole(role.id));
+  assertCanGrantAtScope(access, await permissionKeysForRole(role.id), hotelId);
   return role;
 }
 
@@ -174,11 +266,13 @@ async function lockAssignableRole(
   roleId: string,
   hotelId: string | null,
   access: AccessContext,
+  permission: "users.create" | "users.update",
 ) {
   const [role] = await tx.select().from(roles).where(eq(roles.id, roleId)).limit(1).for("update");
   if (!role || !role.isActive) {
     throw new AppError(400, "INVALID_ROLE", "Choose an active role.");
   }
+  assertSuperAdminIsGlobal(role, hotelId);
   if (role.isGlobal !== (hotelId === null)) {
     throw new AppError(
       400,
@@ -186,30 +280,37 @@ async function lockAssignableRole(
       "This role cannot be assigned at the selected scope.",
     );
   }
+  if (!canAssignRoleAtScope(access, permission, role, hotelId)) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You do not have permission to assign this role for the selected hotel.",
+    );
+  }
   const grants = await tx
     .select({ key: permissions.key })
     .from(rolePermissions)
     .innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
     .where(eq(rolePermissions.roleId, role.id));
-  assertCanGrant(
+  assertCanGrantAtScope(
     access,
     grants.map((grant) => grant.key),
+    hotelId,
   );
   return role;
 }
 
-export async function listManagedUsers() {
+export async function listManagedUsers(access?: AccessContext) {
   const rows = await db
     .select({
       id: user.id,
       name: user.name,
       email: user.email,
-      phone: user.phone,
       status: user.status,
-      createdAt: user.createdAt,
       roleId: roles.id,
       roleKey: roles.key,
       roleName: roles.name,
+      isGlobal: roles.isGlobal,
       hotelId: hotels.id,
       hotelName: hotels.name,
     })
@@ -219,8 +320,56 @@ export async function listManagedUsers() {
     .leftJoin(hotels, eq(hotels.id, userHotelRoles.hotelId))
     .orderBy(asc(user.name), asc(user.email));
 
+  const users = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      email: string;
+      status: string;
+      assignments: {
+        roleId: string;
+        roleKey: string;
+        roleName: string;
+        isGlobal: boolean;
+        hotelId: string | null;
+        hotelName: string | null;
+      }[];
+    }
+  >();
+
+  for (const row of rows) {
+    const entry = users.get(row.id) ?? {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      status: row.status,
+      assignments: [],
+    };
+    if (row.roleId && row.roleKey && row.roleName) {
+      entry.assignments.push({
+        roleId: row.roleId,
+        roleKey: row.roleKey,
+        roleName: row.roleName,
+        isGlobal: Boolean(row.isGlobal),
+        hotelId: row.hotelId,
+        hotelName: row.hotelName,
+      });
+    }
+    users.set(row.id, entry);
+  }
+
+  const scopedUsers = [...users.values()]
+    .filter((entry) => !access || canViewManagedUser(access, entry.assignments))
+    .map((entry) => ({
+      ...entry,
+      assignments: access
+        ? filterVisibleAssignments(access, entry.assignments)
+        : entry.assignments,
+    }));
+
   const lastLoginByUser = new Map<string, Date>();
-  const userIds = [...new Set(rows.map((row) => row.id))];
+  const userIds = scopedUsers.map((entry) => entry.id);
   if (userIds.length > 0) {
     const [loginAuditRows, sessionRows] = await Promise.all([
       db
@@ -255,54 +404,24 @@ export async function listManagedUsers() {
     }
   }
 
-  const users = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      email: string;
-      phone: string | null;
-      status: string;
-      createdAt: Date;
-      lastLoginAt: Date | null;
-      assignments: {
-        roleId: string;
-        roleKey: string;
-        roleName: string;
-        hotelId: string | null;
-        hotelName: string | null;
-      }[];
-    }
-  >();
-
-  for (const row of rows) {
-    const entry = users.get(row.id) ?? {
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      phone: row.phone,
-      status: row.status,
-      createdAt: row.createdAt,
-      lastLoginAt: lastLoginByUser.get(row.id) ?? null,
-      assignments: [],
-    };
-    if (row.roleId && row.roleKey && row.roleName) {
-      entry.assignments.push({
-        roleId: row.roleId,
-        roleKey: row.roleKey,
-        roleName: row.roleName,
-        hotelId: row.hotelId,
-        hotelName: row.hotelName,
-      });
-    }
-    users.set(row.id, entry);
-  }
-
-  return [...users.values()];
+  return scopedUsers.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    email: entry.email,
+    status: entry.status,
+    lastLoginAt: lastLoginByUser.get(entry.id) ?? null,
+    assignments: entry.assignments.map(({ roleId, roleKey, roleName, hotelId, hotelName }) => ({
+      roleId,
+      roleKey,
+      roleName,
+      hotelId,
+      hotelName,
+    })),
+  }));
 }
 
-export async function getManagedUser(userId: string) {
-  const [row] = await db
+export async function getManagedUser(userId: string, access?: AccessContext) {
+  const rows = await db
     .select({
       id: user.id,
       name: user.name,
@@ -313,6 +432,7 @@ export async function getManagedUser(userId: string) {
       roleId: roles.id,
       roleKey: roles.key,
       roleName: roles.name,
+      isGlobal: roles.isGlobal,
       hotelId: hotels.id,
       hotelName: hotels.name,
     })
@@ -320,26 +440,62 @@ export async function getManagedUser(userId: string) {
     .leftJoin(userHotelRoles, eq(userHotelRoles.userId, user.id))
     .leftJoin(roles, eq(roles.id, userHotelRoles.roleId))
     .leftJoin(hotels, eq(hotels.id, userHotelRoles.hotelId))
-    .where(eq(user.id, userId))
-    .limit(1);
-  if (!row) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
-  return {
-    ...row,
-    assignment:
-      row.roleId && row.roleKey && row.roleName
-        ? {
+    .where(eq(user.id, userId));
+  const first = rows[0];
+  if (!first) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+
+  const assignments = rows.flatMap((row) =>
+    row.roleId && row.roleKey && row.roleName
+      ? [
+          {
             roleId: row.roleId,
             roleKey: row.roleKey,
             roleName: row.roleName,
+            isGlobal: Boolean(row.isGlobal),
             hotelId: row.hotelId,
             hotelName: row.hotelName,
-          }
-        : null,
+          },
+        ]
+      : [],
+  );
+
+  if (access && !canViewManagedUser(access, assignments)) {
+    throw new AppError(403, "FORBIDDEN", "You do not have permission to view this user.");
+  }
+
+  const visibleAssignments = access
+    ? filterVisibleAssignments(access, assignments)
+    : assignments;
+  const primary = visibleAssignments[0] ?? null;
+
+  return {
+    id: first.id,
+    name: first.name,
+    email: first.email,
+    phone: first.phone,
+    status: first.status,
+    createdAt: first.createdAt,
+    roleId: primary?.roleId ?? null,
+    roleKey: primary?.roleKey ?? null,
+    roleName: primary?.roleName ?? null,
+    hotelId: primary?.hotelId ?? null,
+    hotelName: primary?.hotelName ?? null,
+    assignment: primary
+      ? {
+          roleId: primary.roleId,
+          roleKey: primary.roleKey,
+          roleName: primary.roleName,
+          hotelId: primary.hotelId,
+          hotelName: primary.hotelName,
+        }
+      : null,
   };
 }
 
-export async function findManagedUserIdBySlug(slug: string) {
-  const users = await db.select({ id: user.id, name: user.name }).from(user);
+export async function findManagedUserIdBySlug(slug: string, access?: AccessContext) {
+  const users = access
+    ? (await listManagedUsers(access)).map((entry) => ({ id: entry.id, name: entry.name }))
+    : await db.select({ id: user.id, name: user.name }).from(user);
   const userWithExactId = users.find((entry) => entry.id === slug);
   if (userWithExactId) return userWithExactId.id;
 
@@ -350,7 +506,7 @@ export async function findManagedUserIdBySlug(slug: string) {
 export async function createManagedUser(actorId: string, input: unknown) {
   const access = await requireGlobalManagementPermission(actorId, "users.create");
   const data = createUserSchema.parse(input);
-  const role = await validateAssignment(data.roleId, data.hotelId, access);
+  const role = await validateAssignment(data.roleId, data.hotelId, access, "users.create");
   const email = data.email.toLowerCase();
   const [existing] = await db
     .select({ id: user.id })
@@ -365,7 +521,7 @@ export async function createManagedUser(actorId: string, input: unknown) {
   const passwordHash = await context.password.hash(data.password);
 
   await db.transaction(async (tx) => {
-    await lockAssignableRole(tx, role.id, data.hotelId, access);
+    await lockAssignableRole(tx, role.id, data.hotelId, access, "users.create");
     if (role.key === "super_admin") {
       await lockSuperAdminAssignmentChanges(tx);
       await assertNoOtherSuperAdminAssignment(tx, userId);
@@ -453,8 +609,12 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
   const data = updateUserSchema.parse(input);
   const [target] = await db.select().from(user).where(eq(user.id, targetUserId)).limit(1);
   if (!target) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+
+  const targetAssignments = await loadTargetUserAssignments(targetUserId);
+  assertCanManageTarget(access, targetAssignments);
+
   const role = data.roleId
-    ? await validateAssignment(data.roleId, data.hotelId!, access)
+    ? await validateAssignment(data.roleId, data.hotelId!, access, "users.update")
     : undefined;
 
   if (data.status === "suspended" && actorId === targetUserId) {
@@ -485,25 +645,32 @@ export async function updateManagedUser(actorId: string, targetUserId: string, i
       .limit(1)
       .for("update");
     if (!lockedTarget) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
-    if (data.status === "suspended") {
-      const [superAdminAssignment] = await tx
-        .select({ id: userHotelRoles.id })
-        .from(userHotelRoles)
-        .innerJoin(roles, eq(roles.id, userHotelRoles.roleId))
-        .where(
-          and(eq(userHotelRoles.userId, targetUserId), eq(roles.key, "super_admin")),
-        )
-        .limit(1);
-      if (superAdminAssignment) {
-        throw new AppError(
-          409,
-          "SUPER_ADMIN_CANNOT_BE_DISABLED",
-          "The Super Admin account cannot be disabled.",
-        );
-      }
+
+    const [superAdminAssignment] = await tx
+      .select({ id: userHotelRoles.id })
+      .from(userHotelRoles)
+      .innerJoin(roles, eq(roles.id, userHotelRoles.roleId))
+      .where(
+        and(eq(userHotelRoles.userId, targetUserId), eq(roles.key, "super_admin")),
+      )
+      .limit(1);
+
+    if (data.status === "suspended" && superAdminAssignment) {
+      throw new AppError(
+        409,
+        "SUPER_ADMIN_CANNOT_BE_DISABLED",
+        "The Super Admin account cannot be disabled.",
+      );
+    }
+    if (role && superAdminAssignment && (role.key !== "super_admin" || data.hotelId !== null)) {
+      throw new AppError(
+        409,
+        "SUPER_ADMIN_ROLE_PROTECTED",
+        "The global Super Admin role cannot be changed or removed.",
+      );
     }
     if (role) {
-      await lockAssignableRole(tx, role.id, data.hotelId!, access);
+      await lockAssignableRole(tx, role.id, data.hotelId!, access, "users.update");
     }
     await ensureActiveSuperAdminRemains(
       tx,
@@ -546,7 +713,7 @@ export async function resetManagedUserPassword(
   targetUserId: string,
   input: unknown,
 ) {
-  await requireGlobalManagementPermission(actorId, "users.update");
+  const access = await requireGlobalManagementPermission(actorId, "users.update");
   const { password } = resetUserPasswordSchema.parse(input);
   const [target] = await db
     .select({ id: user.id, status: user.status })
@@ -554,6 +721,8 @@ export async function resetManagedUserPassword(
     .where(eq(user.id, targetUserId))
     .limit(1);
   if (!target) throw new AppError(404, "USER_NOT_FOUND", "User not found.");
+  const targetAssignments = await loadTargetUserAssignments(targetUserId);
+  assertCanManageTarget(access, targetAssignments);
   const context = await auth.$context;
   const passwordHash = await context.password.hash(password);
   await db.transaction(async (tx) => {
@@ -626,7 +795,15 @@ export async function resetManagedUserPassword(
   return { passwordChanged: true };
 }
 
-export async function listManagedRoles() {
+export async function listManagedRoles(access?: AccessContext) {
+  const scopedHotels = access ? hotelIdsForPermission(access, "roles.view") : "all";
+  const countWhere =
+    scopedHotels === "all"
+      ? undefined
+      : scopedHotels.length > 0
+        ? inArray(userHotelRoles.hotelId, scopedHotels)
+        : sql`false`;
+
   const [rows, assignmentCounts] = await Promise.all([
     db
       .select({
@@ -649,6 +826,7 @@ export async function listManagedRoles() {
         assignedUserCount: sql<number>`count(distinct ${userHotelRoles.userId})::int`,
       })
       .from(userHotelRoles)
+      .where(countWhere)
       .groupBy(userHotelRoles.roleId),
   ]);
   const assignedUserCounts = new Map(
@@ -688,9 +866,11 @@ export async function listManagedRoles() {
 }
 
 export async function createManagedRole(actorId: string, input: unknown) {
-  const access = await requireGlobalManagementPermission(actorId, "roles.create");
+  const access = await requireStrictGlobalPermission(actorId, "roles.create");
   const data = createRoleSchema.parse(input);
-  assertCanGrant(access, data.permissions);
+  if (!canCreateRoleDefinition(access, data.permissions)) {
+    throw new AppError(403, "FORBIDDEN", "You cannot grant permissions you do not have.");
+  }
   const key = data.name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
@@ -735,7 +915,7 @@ export async function createManagedRole(actorId: string, input: unknown) {
 }
 
 export async function updateManagedRole(actorId: string, roleId: string, input: unknown) {
-  const access = await requireGlobalManagementPermission(actorId, "roles.update");
+  const access = await requireStrictGlobalPermission(actorId, "roles.update");
   const data = updateRoleSchema.parse(input);
   const [role] = await db.select().from(roles).where(eq(roles.id, roleId)).limit(1);
   if (!role) throw new AppError(404, "ROLE_NOT_FOUND", "Role not found.");
@@ -746,7 +926,20 @@ export async function updateManagedRole(actorId: string, roleId: string, input: 
       "The Super Admin role is protected and cannot be modified.",
     );
   }
-  if (data.permissions) assertCanGrant(access, data.permissions);
+  const existingPermissions = await permissionKeysForRole(role.id);
+  if (
+    !canUpdateRoleDefinition(
+      access,
+      { key: role.key, isGlobal: role.isGlobal, existingPermissions },
+      data.permissions,
+    )
+  ) {
+    throw new AppError(
+      403,
+      "FORBIDDEN",
+      "You cannot modify a role with permissions you do not hold globally.",
+    );
+  }
   let nextKey: string | undefined;
   if (data.name) {
     const normalizedKey = data.name

@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
+import { Toast, type ToastVariant } from "@/components/ui/toast";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
 import type { ApiResponse } from "@/types/api";
 import type { ManagedRole } from "./role-management-types";
@@ -20,9 +21,6 @@ const systemRoleOrder: Record<string, number> = {
   accounts_user: 3,
 };
 
-const buttonClassName =
-  "inline-flex h-8 items-center justify-center rounded-control border border-border bg-surface-card px-3 text-xs leading-4 transition-colors hover:bg-surface-muted disabled:cursor-not-allowed";
-
 function responseError<T>(result: ApiResponse<T>, fallback: string) {
   return result.ok ? fallback : result.error.message;
 }
@@ -30,7 +28,14 @@ function responseError<T>(result: ApiResponse<T>, fallback: string) {
 export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
   const [roles, setRoles] = useState(initialRoles);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
   const [pendingRoleId, setPendingRoleId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const orderedRoles = [...roles].sort((left, right) => {
     const leftOrder = systemRoleOrder[left.key] ?? 4;
@@ -60,8 +65,14 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
         throw new Error(responseError(result, "Unable to update role."));
       }
       setRoles((current) => current.map((item) => (item.id === role.id ? result.data.role : item)));
+      setToast({
+        message: `${role.name} ${isActive ? "activated" : "deactivated"}.`,
+        variant: "success",
+      });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to update role.");
+      const message = caught instanceof Error ? caught.message : "Unable to update role.";
+      setError(message);
+      setToast({ message, variant: "error" });
     } finally {
       setPendingRoleId(null);
     }
@@ -78,11 +89,8 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
             Review roles and manage their access.
           </p>
         </div>
-        <PermissionGate permission="roles.create">
-          <Link
-            href="/role-management/create"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
+        <PermissionGate permission="roles.create" hotelId={null}>
+          <Button href="/role-management/create" variant="primary" size="md">
             <svg
               aria-hidden="true"
               className="size-4"
@@ -99,7 +107,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
               <path strokeLinecap="round" d="M12 8v6m-3-3h6" />
             </svg>
             Create Role
-          </Link>
+          </Button>
         </PermissionGate>
       </div>
 
@@ -138,7 +146,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                 >
                   Status
                 </th>
-                <PermissionGate permission="roles.update">
+                <PermissionGate permission="roles.update" hotelId={null}>
                   <th
                     scope="col"
                     className="px-4 py-3 text-center text-[13px] leading-[18px] font-medium text-on-surface-muted"
@@ -171,7 +179,7 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <PermissionGate permission="roles.update">
+                        <PermissionGate permission="roles.update" hotelId={null}>
                           <button
                             type="button"
                             role="switch"
@@ -207,28 +215,30 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
                         </span>
                       </div>
                     </td>
-                    <PermissionGate permission="roles.update">
+                    <PermissionGate permission="roles.update" hotelId={null}>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
                         {role.key === "super_admin" ? (
-                          <Link
+                          <Button
                             href="/role-management/edit"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setRouteState("role-management", { roleId: role.id })}
                             title={`View ${role.name}`}
                             aria-label={`View ${role.name}`}
-                            className={`${buttonClassName} text-on-surface`}
                           >
                             View
-                          </Link>
+                          </Button>
                         ) : (
-                          <Link
+                          <Button
                             href="/role-management/edit"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setRouteState("role-management", { roleId: role.id })}
                             title={`Edit ${role.name}`}
                             aria-label={`Edit ${role.name}`}
-                            className={`${buttonClassName} text-on-surface`}
                           >
                             Edit
-                          </Link>
+                          </Button>
                         )}
                       </td>
                     </PermissionGate>
@@ -245,6 +255,14 @@ export function RolesPermissions({ initialRoles }: RolesPermissionsProps) {
           </table>
         </div>
       </section>
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
+      ) : null}
     </main>
   );
 }

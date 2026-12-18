@@ -3,6 +3,8 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
 import { getRouteState } from "@/lib/navigation/clean-route-state";
 
@@ -183,8 +185,6 @@ function RatePlanFormInner({
   const weekendRef = useRef<HTMLInputElement>(null);
   const corporateRef = useRef<HTMLInputElement>(null);
   const extraRef = useRef<HTMLInputElement>(null);
-  const fromRef = useRef<HTMLInputElement>(null);
-  const toRef = useRef<HTMLInputElement>(null);
 
   const showToast = useCallback((message: string, isError = false) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -465,12 +465,12 @@ function RatePlanFormInner({
       );
     }
     if (!form.effectiveFrom) {
-      addError("effectiveFrom", "Effective From date is required.", fromRef.current);
+      addError("effectiveFrom", "Effective From date is required.", document.getElementById("rp-from"));
     }
     if (!form.effectiveUntil) {
-      addError("effectiveUntil", "Effective Until date is required.", toRef.current);
+      addError("effectiveUntil", "Effective Until date is required.", document.getElementById("rp-to"));
     } else if (form.effectiveFrom && form.effectiveUntil < form.effectiveFrom) {
-      addError("effectiveUntil", "Effective Until date must be on or after Effective From date.", toRef.current);
+      addError("effectiveUntil", "Effective Until date must be on or after Effective From date.", document.getElementById("rp-to"));
     }
 
     if (form.isActive && form.hotelId && form.roomCategoryId && form.effectiveFrom && form.effectiveUntil >= form.effectiveFrom) {
@@ -603,13 +603,15 @@ function RatePlanFormInner({
                 </p>
               </div>
               <div className="flex flex-row items-center justify-end gap-gutter-sm sm:gap-gutter-md shrink-0 w-full sm:w-auto">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="md"
                   onClick={() => router.push("/dashboard/room-pricing")}
-                  className="flex-1 sm:flex-initial inline-flex items-center justify-center h-10 px-gutter-lg rounded-control border border-border bg-surface-card text-on-surface hover:bg-surface-muted font-label text-label-md whitespace-nowrap cursor-pointer"
+                  className="flex-1 sm:flex-initial"
                 >
                   <span data-design-text-token="label-md">Cancel</span>
-                </button>
+                </Button>
                 <PermissionGate
                   permission={
                     isEditMode
@@ -618,11 +620,13 @@ function RatePlanFormInner({
                   }
                   hotelId={form.hotelId}
                 >
-                  <button
+                  <Button
                     type="submit"
                     form="rate-plan-form"
+                    variant="primary"
+                    size="md"
                     disabled={isSaving}
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                    className="flex-1 sm:flex-initial"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M20 6 9 17l-5-5" />
@@ -636,7 +640,7 @@ function RatePlanFormInner({
                           ? "Update Rate Plan"
                           : "Save Rate Plan"}
                     </span>
-                  </button>
+                  </Button>
                 </PermissionGate>
               </div>
             </div>
@@ -919,15 +923,13 @@ function RatePlanFormInner({
                   <label htmlFor="rp-from" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
                     Effective From <span className="text-error">*</span>
                   </label>
-                  <input
-                    ref={fromRef}
+                  <DatePicker
                     id="rp-from"
-                    type="date"
+                    aria-label="Effective From"
                     placeholder="Select start date"
-                    aria-invalid={Boolean(fieldErrors.effectiveFrom)}
                     value={form.effectiveFrom}
-                    onChange={(e) => handleDateChange("effectiveFrom", e.target.value)}
-                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.effectiveFrom))}`}
+                    onChange={(val) => handleDateChange("effectiveFrom", val)}
+                    className={`w-full ${fieldBorderClass(Boolean(fieldErrors.effectiveFrom))}`}
                   />
                   {renderFieldError(fieldErrors.effectiveFrom, "err-rp-from")}
                 </div>
@@ -935,16 +937,14 @@ function RatePlanFormInner({
                   <label htmlFor="rp-to" data-design-text-token="label-md" className="font-label text-label-md text-on-surface">
                     Effective Until <span className="text-error">*</span>
                   </label>
-                  <input
-                    ref={toRef}
+                  <DatePicker
                     id="rp-to"
-                    type="date"
+                    aria-label="Effective Until"
                     min={form.effectiveFrom || undefined}
                     placeholder="Select end date"
-                    aria-invalid={Boolean(fieldErrors.effectiveUntil)}
                     value={form.effectiveUntil}
-                    onChange={(e) => handleDateChange("effectiveUntil", e.target.value)}
-                    className={`h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none ${fieldBorderClass(Boolean(fieldErrors.effectiveUntil))}`}
+                    onChange={(val) => handleDateChange("effectiveUntil", val)}
+                    className={`w-full ${fieldBorderClass(Boolean(fieldErrors.effectiveUntil))}`}
                   />
                   {renderFieldError(fieldErrors.effectiveUntil, "err-rp-to")}
                 </div>

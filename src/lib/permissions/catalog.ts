@@ -37,6 +37,7 @@ export const LEGACY_PERMISSION_RESOURCES = [
   "room_blocks",
   "ota_sync",
   "invoice_settings",
+  "service_manager_assignments",
 ] as const;
 
 export const EXTENDED_ACTION_RESOURCES = [...FOUNDATION_RESOURCES] as const;

@@ -1,10 +1,13 @@
 import { AppError } from "@/lib/utils/api";
 import { allPermissionDefinitions } from "@/lib/permissions/catalog";
 import { requirePageSession } from "@/lib/auth/session";
-import { requireGlobalManagementPermission } from "@/server/services/management-service";
+import {
+  requireGlobalManagementPermission,
+  requireStrictGlobalPermission,
+} from "@/server/services/management-service";
 import { getBrandingForThemeOrDefault } from "@/server/services/branding-service";
 import { RoleForm } from "../role-form";
-import { RoleManagementShell } from "../role-management-shell";
+import { getUserInitials, RoleManagementShell } from "../role-management-shell";
 
 export const instant = false;
 
@@ -12,7 +15,7 @@ export default async function CreateRolePage() {
   const session = await requirePageSession();
   try {
     await requireGlobalManagementPermission(session.user.id, "roles.view");
-    await requireGlobalManagementPermission(session.user.id, "roles.create");
+    await requireStrictGlobalPermission(session.user.id, "roles.create");
   } catch (error) {
     if (error instanceof AppError && error.status === 403) {
       return (
@@ -32,7 +35,11 @@ export default async function CreateRolePage() {
   ]);
 
   return (
-    <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
+    <RoleManagementShell
+      activeHref="/dashboard/roles-permissions"
+      branding={branding}
+      userInitials={getUserInitials(session.user.name, session.user.email)}
+    >
       <RoleForm
         key="create"
         initialRole={null}

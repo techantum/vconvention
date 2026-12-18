@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { Select } from "@/components/ui/select";
 
 type Hotel = {
   id: string;
@@ -78,7 +79,14 @@ function SelectField({
   return (
     <label className={labelClass}>
       {label}
-      <select className={`h-10 ${fieldClass}`} name={name} defaultValue="" required={required}>
+      <Select
+        aria-label={label}
+        name={name}
+        defaultValue=""
+        required={required}
+        wrapperClassName="relative w-full"
+        className="w-full"
+      >
         <option value="" disabled>
           {placeholder}
         </option>
@@ -87,7 +95,7 @@ function SelectField({
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
