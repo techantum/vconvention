@@ -38,6 +38,10 @@ import { listCategoriesByHotels, lockRoomRow } from "@/server/repositories/room-
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
+import {
+  normalizePaymentCategory,
+  resolveEffectiveGstFlag,
+} from "@/lib/payments/payment-tax";
 
 export type CheckoutInspectionKey = "cleared" | "inspecting" | "flagged" | "pending";
 export type CheckoutFolioKey = "pending" | "settled";
@@ -91,6 +95,8 @@ export type CheckoutStayDto = {
   pendingFolioLabel: string;
   folioKey: CheckoutFolioKey;
   paymentMode: string;
+  paymentCategory: "online" | "offline";
+  gstApplicable: boolean;
   stayStatus: CheckoutStayStatusKey;
   stayStatusLabel: string;
   miscCharges: CheckoutChargeItemDto[];
@@ -492,6 +498,11 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
       pendingFolioLabel: buildPendingFolioLabel(pendingBalance, roomBalanceDue, miscItems),
       folioKey,
       paymentMode: row.paymentMode,
+      paymentCategory: normalizePaymentCategory(row.paymentCategory),
+      gstApplicable: resolveEffectiveGstFlag(
+        normalizePaymentCategory(row.paymentCategory),
+        Boolean(row.gstApplicable),
+      ),
       stayStatus,
       stayStatusLabel: stayStatus === "checked-out" ? "Checked Out" : "Checked In",
       miscCharges: miscItems,
@@ -605,6 +616,8 @@ export async function listCheckoutsWorkspace(userId: string, query: ListCheckout
       pendingFolioLabel: buildPendingFolioLabel(pendingBalance, roomBalanceDue, miscItems),
       folioKey,
       paymentMode: isPrepaid ? "ota_prepaid" : "later",
+      paymentCategory: "online",
+      gstApplicable: true,
       stayStatus,
       stayStatusLabel: stayStatus === "checked-out" ? "Checked Out" : "Checked In",
       miscCharges: miscItems,
@@ -671,6 +684,8 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
     let roomChargesTotal = 0;
     let currentAdvance = 0;
     let existingPaymentMode = "cash";
+    let existingPaymentCategory: "online" | "offline" = "online";
+    let existingGstApplicable = true;
 
     if (input.recordKind === "walk_in") {
       const [row] = await tx
@@ -698,6 +713,11 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
       roomChargesTotal = Number(row.totalPayable) || 0;
       currentAdvance = row.paymentMode === "later" ? 0 : Number(row.advanceAmount) || 0;
       existingPaymentMode = row.paymentMode;
+      existingPaymentCategory = normalizePaymentCategory(row.paymentCategory);
+      existingGstApplicable = resolveEffectiveGstFlag(
+        existingPaymentCategory,
+        Boolean(row.gstApplicable),
+      );
     } else {
       const [alloc] = await tx
         .select()
@@ -884,23 +904,43 @@ export async function completeGuestCheckout(userId: string, input: CompleteCheck
     }
 
     if (input.collectBalance && input.collectedAmount > 0.01) {
+      const paymentCategory = existingPaymentCategory;
+      const effectiveGstApplicable = resolveEffectiveGstFlag(
+        paymentCategory,
+        input.gstApplicable ?? existingGstApplicable,
+      );
+      const exemptionReason = effectiveGstApplicable
+        ? null
+        : input.taxExemptionReason?.trim() || null;
       const normalizedMethod =
         input.paymentMode === "upi"
           ? "upi"
           : input.paymentMode === "edc"
             ? "card"
             : "cash";
+      const isOffline = paymentCategory === "offline";
       await tx.insert(paymentTransactions).values({
         hotelId,
         walkInId: input.recordKind === "walk_in" ? input.recordId : null,
         allocationId: allocationId ?? null,
         bookingCode,
         guestName,
-        paymentType: normalizedMethod === "cash" ? "payment" : "edc",
+        paymentType: isOffline || normalizedMethod === "cash" ? "payment" : "edc",
+        paymentCategory,
         method: normalizedMethod,
-        flow: normalizedMethod === "cash" ? "counter" : "terminal",
-        provider: normalizedMethod === "cash" ? "cash-desk" : "checkout-desk",
+        flow: isOffline || normalizedMethod === "cash" ? "counter" : "terminal",
+        provider: isOffline
+          ? normalizedMethod === "cash"
+            ? "cash-desk"
+            : "offline-desk"
+          : normalizedMethod === "cash"
+            ? "cash-desk"
+            : "checkout-desk",
         amount: input.collectedAmount.toFixed(2),
+        gstApplicable: effectiveGstApplicable,
+        gstRate: "0.00",
+        gstAmount: "0.00",
+        taxExemptionReason: exemptionReason,
         currency: "INR",
         status: "succeeded",
         idempotencyKey: `checkout-${bookingCode}-${checkoutTimestamp.getTime()}`,

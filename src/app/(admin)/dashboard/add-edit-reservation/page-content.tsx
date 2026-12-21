@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
 import { Toast } from "@/components/ui/toast";
 import {
   formatPhoneValue,
@@ -48,6 +50,9 @@ type ReservationDetailDto = {
   idProofType: string;
   specialRequests: string;
   paymentMode: string;
+  paymentCategory?: PaymentCategory;
+  gstApplicable?: boolean;
+  taxExemptionReason?: string | null;
   status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
   statusEditKey: string;
   statusLabel: string;
@@ -184,6 +189,9 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
   const [checkOutDate, setCheckOutDate] = useState("");
   const [sourceKey, setSourceKey] = useState("walk-in");
   const [paymentMode, setPaymentMode] = useState("upi");
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
   const [advanceAmount, setAdvanceAmount] = useState("0");
   const [totalPayable, setTotalPayable] = useState("0");
   const [statusKey, setStatusKey] = useState("confirmed");
@@ -279,6 +287,9 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
           ? res.paymentMode
           : "upi",
       );
+      setPaymentCategory(res.paymentCategory === "offline" ? "offline" : "online");
+      setGstApplicable(res.gstApplicable ?? true);
+      setTaxExemptionReason(res.taxExemptionReason ?? "");
       setAdvanceAmount(String(res.advanceAmount ?? 0));
       setTotalPayable(String(res.totalPayable));
       setStatusKey(res.statusEditKey);
@@ -518,6 +529,9 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
             idProofType,
             specialRequests: specialRequests.trim() || null,
             paymentMode,
+            paymentCategory,
+            gstApplicable,
+            taxExemptionReason: !gstApplicable ? taxExemptionReason.trim() || null : null,
             advanceAmount: paymentMode === "later" ? 0 : Number(advanceAmount) || 0,
             categoryId,
             roomId,
@@ -1074,6 +1088,28 @@ export function AddEditReservationContent({ fixedMode }: AddEditReservationConte
               />
             </div>
           </div>
+        </section>
+
+        {/* Section 3: Payment Category & GST */}
+        <section className="bg-surface-card border border-border rounded-card p-gutter-xl flex flex-col gap-gutter-lg">
+          <div className="pb-gutter-md border-b border-border">
+            <h2
+              data-design-text-token="section-heading"
+              className="font-section text-section-heading text-on-surface"
+            >
+              {"Payment Category & GST"}
+            </h2>
+          </div>
+          <PaymentCategoryFields
+            idPrefix="edit-res"
+            paymentCategory={paymentCategory}
+            gstApplicable={gstApplicable}
+            taxExemptionReason={taxExemptionReason}
+            disabled={!reservation}
+            onPaymentCategoryChange={setPaymentCategory}
+            onGstApplicableChange={setGstApplicable}
+            onTaxExemptionReasonChange={setTaxExemptionReason}
+          />
         </section>
       </form>
       )}

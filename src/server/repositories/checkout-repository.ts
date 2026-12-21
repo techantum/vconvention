@@ -36,6 +36,9 @@ export type CheckoutWalkInRow = {
   checkOutDate: string;
   bookingStatus: "confirmed" | "checked_in" | "checked_out" | "cancelled";
   paymentMode: string;
+  paymentCategory: string;
+  gstApplicable: boolean;
+  taxExemptionReason: string | null;
   advanceAmount: string;
   totalPayable: string;
   nightlyRate: string;
@@ -154,6 +157,9 @@ export async function listCheckoutSourceRecords(
         checkOutDate: walkInBookings.checkOutDate,
         bookingStatus: walkInBookings.bookingStatus,
         paymentMode: walkInBookings.paymentMode,
+        paymentCategory: walkInBookings.paymentCategory,
+        gstApplicable: walkInBookings.gstApplicable,
+        taxExemptionReason: walkInBookings.taxExemptionReason,
         advanceAmount: walkInBookings.advanceAmount,
         totalPayable: walkInBookings.totalPayable,
         nightlyRate: walkInBookings.nightlyRate,

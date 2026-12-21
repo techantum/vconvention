@@ -614,13 +614,17 @@ async function EdcPaymentsPage() {
 
   const edcRows = [
     ...persisted
-      .filter((p) => p.paymentType === "edc" || p.method !== "cash")
+      .filter(
+        (p) =>
+          p.paymentCategory !== "offline" && (p.paymentType === "edc" || p.method !== "cash"),
+      )
       .map((p) => ({
         id: p.id,
         hotelId: p.hotelId,
         hotel: p.hotelName,
         reference: p.retrievalReferenceNumber ?? p.providerReference ?? p.bookingCode ?? "—",
         method: paymentModeLabel(p.method),
+        category: (p.paymentCategory === "offline" ? "offline" : "online") as "online" | "offline",
         amount: INR.format(p.amount),
         status: paymentStatusLabel(p.status),
       })),
@@ -628,6 +632,7 @@ async function EdcPaymentsPage() {
       .filter(
         (r) =>
           r.walkInId &&
+          r.paymentCategory !== "offline" &&
           !persistedWalkInIds.has(r.walkInId) &&
           !persistedBookingCodes.has(r.bookingCode.trim().toLowerCase()) &&
           r.status !== "cancelled" &&
@@ -640,6 +645,7 @@ async function EdcPaymentsPage() {
         hotel: r.hotelName,
         reference: r.bookingCode,
         method: paymentModeLabel(r.paymentMode),
+        category: (r.paymentCategory === "offline" ? "offline" : "online") as "online" | "offline",
         amount: INR.format(r.advanceAmount),
         status: r.dueAmount > 0 ? "Partial" : "Captured",
       })),

@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
 import type { BillableBookingDto } from "@/server/services/invoice-service";
 
 function getTodayIstIso(): string {
@@ -49,6 +51,9 @@ export function GenerateInvoiceClient({
   const [guestAddress, setGuestAddress] = useState("");
   const [guestGstin, setGuestGstin] = useState("");
   const [discountAmount, setDiscountAmount] = useState("0");
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState<"draft" | "issued" | null>(null);
   const [error, setError] = useState("");
@@ -62,8 +67,8 @@ export function GenerateInvoiceClient({
   const roomCharges = selected?.originalRoomCharges ?? 0;
   const extensionCharges = selected?.extensionCharges ?? 0;
   const miscCharges = selected?.miscCharges ?? 0;
-  const gstAmount = selected?.gstAmount ?? 0;
-  const gstRate = selected?.gstRate ?? 0;
+  const gstAmount = gstApplicable ? (selected?.gstAmount ?? 0) : 0;
+  const gstRate = gstApplicable ? (selected?.gstRate ?? 0) : 0;
   const cgst = Math.round((gstAmount / 2) * 100) / 100;
   const sgst = Math.round((gstAmount - cgst) * 100) / 100;
   const subtotal = Math.max(0, roomCharges + extensionCharges + miscCharges - parsedDiscount);
@@ -99,6 +104,10 @@ export function GenerateInvoiceClient({
           nights: selected.nights,
           source: selected.source,
           paymentCollectionType: selected.paymentCollectionType,
+          paymentCategory,
+          gstApplicable,
+          taxExemptionReason: gstApplicable ? "" : taxExemptionReason.trim(),
+          documentType: gstApplicable ? "tax_invoice" : "bill_of_supply",
           paymentMethod: selected.paymentMethod,
           roomCharges,
           extensionCharges,
@@ -295,6 +304,23 @@ export function GenerateInvoiceClient({
               </span>
             </div>
             <hr className="my-gutter-xs border-border" />
+            <PaymentCategoryFields
+              idPrefix="invoice"
+              compact
+              paymentCategory={paymentCategory}
+              gstApplicable={gstApplicable}
+              taxExemptionReason={taxExemptionReason}
+              gstRate={selected.gstRate}
+              onPaymentCategoryChange={setPaymentCategory}
+              onGstApplicableChange={setGstApplicable}
+              onTaxExemptionReasonChange={setTaxExemptionReason}
+            />
+            <div className="flex justify-between">
+              <span className="text-on-surface-muted">Document Type</span>
+              <span className="font-label text-on-surface">
+                {gstApplicable ? "Tax Invoice (GST)" : "Bill of Supply (Exempt)"}
+              </span>
+            </div>
             <div className="flex justify-between">
               <span className="text-on-surface-muted">Original Room Charges</span>
               <span>{formatInr(roomCharges)}</span>

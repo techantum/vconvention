@@ -299,6 +299,7 @@ const CREATE_ONLY_PATHS = new Set<string>([
   "/dashboard/room-pricing/create",
   "/dashboard/stay-extensions/create",
   "/dashboard/room-inspections/create",
+  "/dashboard/employee-management/create",
   "/role-management/create",
   "/dashboard/users/create",
   "/dashboard/misc-charges/create",
@@ -324,6 +325,7 @@ const UPDATE_ONLY_PATHS = new Set<string>([
   "/dashboard/room-pricing/edit",
   "/dashboard/stay-extensions/edit",
   "/dashboard/room-inspections/edit",
+  "/dashboard/employee-management/edit",
   "/role-management/edit",
 ]);
 

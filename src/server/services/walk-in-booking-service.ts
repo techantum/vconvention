@@ -3,6 +3,7 @@ import { db } from "@/lib/db/client";
 import {
   guests,
   hotels,
+  paymentTransactions,
   roomAllocations,
   roomBlocks,
   rooms,
@@ -43,6 +44,10 @@ import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import { assertCategoryCapacityForNewBooking } from "@/server/services/category-capacity-guard";
 import { getEffectiveGstTaxPercentage } from "@/server/services/gst-settings-service";
+import {
+  calculatePaymentTax,
+  normalizePaymentCategory,
+} from "@/lib/payments/payment-tax";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
 
 async function requireActiveAccess(userId: string): Promise<AccessContext> {
@@ -317,11 +322,26 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
   const nightlyRate =
     Math.round((rateInfo.nightlyRate + extraAdults * rateInfo.extraAdultCharge) * 100) / 100;
   const roomTariff = Math.round(nightlyRate * nights * 100) / 100;
-  const gstPercentage = input.applyGst ? await getEffectiveGstTaxPercentage() : 0;
-  const gstAmount = input.applyGst
-    ? Math.round(roomTariff * (gstPercentage / 100) * 100) / 100
-    : 0;
-  const totalPayable = Math.round((roomTariff + gstAmount) * 100) / 100;
+  const paymentCategory = normalizePaymentCategory(input.paymentCategory);
+  const configuredGstRate = await getEffectiveGstTaxPercentage();
+  let taxResult;
+  try {
+    taxResult = calculatePaymentTax({
+      taxableAmount: roomTariff,
+      paymentCategory,
+      gstApplicable: input.applyGst,
+      configuredGstRate,
+      exemptionReason: input.taxExemptionReason,
+    });
+  } catch (err) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      err instanceof Error ? err.message : "Invalid tax configuration.",
+    );
+  }
+  const gstAmount = taxResult.gstAmount;
+  const totalPayable = taxResult.totalPayable;
   const bookingStatus = input.action === "check_in" ? "checked_in" : "confirmed";
   const bookingCode = generateWalkInCode();
 
@@ -521,6 +541,9 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
         idProofType: input.idProofType,
         specialRequests: input.specialRequests,
         paymentMode: input.paymentMode,
+        paymentCategory: taxResult.paymentCategory,
+        gstApplicable: taxResult.gstApplicable,
+        taxExemptionReason: taxResult.taxExemptionReason,
         advanceAmount: String(input.advanceAmount.toFixed(2)),
         nightlyRate: String(nightlyRate.toFixed(2)),
         roomTariff: String(roomTariff.toFixed(2)),
@@ -530,6 +553,45 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
       },
       tx,
     );
+
+    if (input.paymentMode !== "later" && input.advanceAmount > 0.01) {
+      const normalizedMethod =
+        input.paymentMode === "upi"
+          ? "upi"
+          : input.paymentMode === "edc"
+            ? "card"
+            : "cash";
+      const isOffline = taxResult.paymentCategory === "offline";
+      await tx.insert(paymentTransactions).values({
+        hotelId: input.hotelId,
+        walkInId: walkInRecord.id,
+        allocationId: allocation.id,
+        bookingCode,
+        guestName: input.guestName,
+        paymentType: isOffline || normalizedMethod === "cash" ? "payment" : "edc",
+        paymentCategory: taxResult.paymentCategory,
+        method: normalizedMethod,
+        flow: isOffline || normalizedMethod === "cash" ? "counter" : "terminal",
+        provider: isOffline
+          ? normalizedMethod === "cash"
+            ? "cash-desk"
+            : "offline-desk"
+          : normalizedMethod === "cash"
+            ? "cash-desk"
+            : "edc-pending-config",
+        providerReference: `WI-${bookingCode}`,
+        amount: input.advanceAmount.toFixed(2),
+        gstApplicable: taxResult.gstApplicable,
+        gstRate: taxResult.gstRate.toFixed(2),
+        gstAmount: taxResult.gstAmount.toFixed(2),
+        taxExemptionReason: taxResult.taxExemptionReason,
+        currency: "INR",
+        status: "succeeded",
+        idempotencyKey: `walk-in-${bookingCode}-${walkInRecord.id}`,
+        notes: `Walk-in advance collected (${taxResult.paymentCategory})`,
+        createdBy: userId,
+      });
+    }
 
     const inputPhoneVariants = phoneLookupVariants(input.guestPhone);
     const [existingGuest] = await tx
@@ -626,6 +688,9 @@ export async function createWalkInBooking(userId: string, input: CreateWalkInBoo
         roomNumber: created.roomNumber,
         checkInDate: input.checkInDate,
         checkOutDate: input.checkOutDate,
+        paymentCategory: taxResult.paymentCategory,
+        gstApplicable: taxResult.gstApplicable,
+        taxExemptionReason: taxResult.taxExemptionReason,
         totalPayable,
       },
     }),

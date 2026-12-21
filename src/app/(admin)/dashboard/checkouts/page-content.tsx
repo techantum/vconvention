@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
 import { evaluateCheckoutSchedule } from "@/lib/checkouts/schedule";
 import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
@@ -70,6 +72,8 @@ type CheckoutStayDto = {
   pendingFolioLabel: string;
   folioKey: "pending" | "settled";
   paymentMode: string;
+  paymentCategory?: PaymentCategory;
+  gstApplicable?: boolean;
   stayStatus: "checked-in" | "checked-out";
   stayStatusLabel: string;
   miscCharges: CheckoutChargeItemDto[];
@@ -229,6 +233,9 @@ export function CheckoutsContent({
 
   const [checkoutTarget, setCheckoutTarget] = useState<CheckoutStayDto | null>(null);
   const [paymentMode, setPaymentMode] = useState<"upi" | "edc" | "cash">("upi");
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
   const [collectedAmount, setCollectedAmount] = useState("");
   const [inspectionAction, setInspectionAction] = useState<
     "keep" | "mark_passed" | "schedule_audit"
@@ -264,6 +271,11 @@ export function CheckoutsContent({
     const preferredMode =
       stay.paymentMode === "edc" || stay.paymentMode === "cash" ? stay.paymentMode : "upi";
     setPaymentMode(preferredMode);
+    const stayCategory: PaymentCategory =
+      stay.paymentCategory === "offline" ? "offline" : "online";
+    setPaymentCategory(stayCategory);
+    setGstApplicable(stay.gstApplicable ?? true);
+    setTaxExemptionReason("");
     setCollectedAmount(stay.pendingBalance > 0 ? String(Math.round(stay.pendingBalance)) : "0");
     setInspectionAction(stay.inspectionKey === "cleared" ? "keep" : "mark_passed");
     setNextRoomStatus("cleaning");
@@ -464,6 +476,9 @@ export function CheckoutsContent({
           collectBalance: requiresSettlement,
           collectedAmount: requiresSettlement ? parsedAmount : 0,
           paymentMode,
+          paymentCategory,
+          gstApplicable,
+          taxExemptionReason: !gstApplicable ? taxExemptionReason.trim() || null : null,
           inspectionAction,
           nextRoomStatus,
           confirmScheduleOverride:
@@ -924,7 +939,18 @@ export function CheckoutsContent({
               </div>
 
               {checkoutTarget.pendingBalance > 0.01 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                <div className="flex flex-col gap-gutter-md">
+                  <PaymentCategoryFields
+                    idPrefix="checkout"
+                    lockCategory
+                    paymentCategory={paymentCategory}
+                    gstApplicable={gstApplicable}
+                    taxExemptionReason={taxExemptionReason}
+                    onPaymentCategoryChange={setPaymentCategory}
+                    onGstApplicableChange={setGstApplicable}
+                    onTaxExemptionReasonChange={setTaxExemptionReason}
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
                   <div className="flex flex-col gap-1.5">
                     <label
                       htmlFor="checkout-pay-mode"
@@ -964,6 +990,7 @@ export function CheckoutsContent({
                       placeholder="Enter settlement amount"
                       className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                     />
+                  </div>
                   </div>
                 </div>
               ) : null}

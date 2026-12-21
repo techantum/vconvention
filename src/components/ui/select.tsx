@@ -87,6 +87,7 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const [menuStyle, setMenuStyle] = useState<CSSProperties | null>(null);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const listboxRef = useRef<HTMLDivElement>(null);
 
@@ -134,6 +135,8 @@ export function Select({
 
   useLayoutEffect(() => {
     if (!open) return;
+    const parentDialog = wrapperRef.current?.closest("dialog[open]") as HTMLElement | null;
+    setPortalTarget(parentDialog ?? document.body);
     updateMenuPosition();
   }, [open, updateMenuPosition]);
 
@@ -290,7 +293,7 @@ export function Select({
         <path d="m6 9 6 6 6-6" />
       </svg>
 
-      {open && options.length > 0 && typeof document !== "undefined"
+      {open && options.length > 0 && portalTarget
         ? createPortal(
             <div
               ref={listboxRef}
@@ -339,7 +342,7 @@ export function Select({
                 );
               })}
             </div>,
-            document.body,
+            portalTarget,
           )
         : null}
     </div>

@@ -38,6 +38,9 @@ export const completeCheckInSchema = z.object({
     .optional()
     .default(0),
   paymentMode: z.enum(CHECK_IN_PAYMENT_MODES).optional().default("upi"),
+  paymentCategory: z.enum(["online", "offline"]).optional().default("online"),
+  gstApplicable: z.boolean().optional().default(true),
+  taxExemptionReason: z.string().trim().max(240).optional().nullable(),
   remarks: z.string().trim().max(300, "Remarks must be 300 characters or fewer.").optional(),
 });
 

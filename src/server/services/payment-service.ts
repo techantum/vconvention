@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
@@ -11,6 +12,12 @@ import { hasGlobalPermission, hasPermission, hotelIdsForPermission } from "@/lib
 import { AppError } from "@/lib/utils/api";
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
+import { getEffectiveGstTaxPercentage } from "@/server/services/gst-settings-service";
+import {
+  normalizePaymentCategory,
+  resolveEffectiveGstFlag,
+  roundCurrency2,
+} from "@/lib/payments/payment-tax";
 
 async function resolvePaymentHotelIds(
   userId: string,
@@ -77,6 +84,7 @@ export async function listPersistedPayments(
       bookingCode: paymentTransactions.bookingCode,
       guestName: paymentTransactions.guestName,
       paymentType: paymentTransactions.paymentType,
+      paymentCategory: paymentTransactions.paymentCategory,
       method: paymentTransactions.method,
       flow: paymentTransactions.flow,
       provider: paymentTransactions.provider,
@@ -84,6 +92,10 @@ export async function listPersistedPayments(
       providerReference: paymentTransactions.providerReference,
       retrievalReferenceNumber: paymentTransactions.retrievalReferenceNumber,
       amount: paymentTransactions.amount,
+      gstApplicable: paymentTransactions.gstApplicable,
+      gstRate: paymentTransactions.gstRate,
+      gstAmount: paymentTransactions.gstAmount,
+      taxExemptionReason: paymentTransactions.taxExemptionReason,
       refundedAmount: paymentTransactions.refundedAmount,
       currency: paymentTransactions.currency,
       status: paymentTransactions.status,
@@ -101,7 +113,11 @@ export async function listPersistedPayments(
 
   return rows.map((row) => ({
     ...row,
+    paymentCategory: normalizePaymentCategory(row.paymentCategory),
     amount: Number(row.amount) || 0,
+    gstApplicable: Boolean(row.gstApplicable),
+    gstRate: Number(row.gstRate) || 0,
+    gstAmount: Number(row.gstAmount) || 0,
     refundedAmount: Number(row.refundedAmount) || 0,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -115,9 +131,14 @@ export async function createPersistedPayment(
     bookingCode?: string;
     guestName?: string;
     paymentType: "payment" | "edc";
+    paymentCategory?: "online" | "offline";
     method: "upi" | "debit_card" | "credit_card" | "card" | "cash";
     flow: "terminal" | "remote" | "counter";
     amount: number;
+    gstApplicable?: boolean;
+    gstRate?: number;
+    gstAmount?: number;
+    taxExemptionReason?: string | null;
     status: "pending" | "succeeded" | "failed" | "cancelled";
     provider?: string;
     providerReference?: string;
@@ -210,6 +231,35 @@ export async function createPersistedPayment(
     }
   }
 
+  const paymentCategory = normalizePaymentCategory(input.paymentCategory);
+  const effectiveGstApplicable = resolveEffectiveGstFlag(
+    paymentCategory,
+    input.gstApplicable ?? true,
+  );
+  const trimmedReason = input.taxExemptionReason?.trim() || null;
+  const configuredGstRate =
+    effectiveGstApplicable
+      ? input.gstRate !== undefined
+        ? Math.max(0, Math.min(100, input.gstRate))
+        : await getEffectiveGstTaxPercentage()
+      : 0;
+  const computedGstAmount = effectiveGstApplicable
+    ? input.gstAmount !== undefined
+      ? roundCurrency2(Math.max(0, input.gstAmount))
+      : configuredGstRate > 0
+        ? roundCurrency2(input.amount - input.amount / (1 + configuredGstRate / 100))
+        : 0
+    : 0;
+
+  const isOffline = paymentCategory === "offline";
+  const resolvedPaymentType = isOffline ? "payment" : input.paymentType;
+  const resolvedFlow = isOffline ? "counter" : input.flow;
+  const resolvedProvider = isOffline
+    ? input.method === "cash"
+      ? "cash-desk"
+      : "offline-desk"
+    : input.provider ?? (resolvedPaymentType === "edc" ? "edc-pending-config" : "manual");
+
   const created = await db.transaction(async (tx) => {
     const [inserted] = await tx
       .insert(paymentTransactions)
@@ -223,17 +273,22 @@ export async function createPersistedPayment(
           matchedWalkIn?.guestName ||
           matchedAllocation?.guestName ||
           null,
-        paymentType: input.paymentType,
+        paymentType: resolvedPaymentType,
+        paymentCategory,
         method: input.method,
-        flow: input.flow,
-        provider: input.provider ?? (input.paymentType === "edc" ? "edc-pending-config" : "manual"),
+        flow: resolvedFlow,
+        provider: resolvedProvider,
         providerReference:
           input.providerReference?.trim() || `REF-${Date.now().toString(36).toUpperCase()}`,
         retrievalReferenceNumber: input.retrievalReferenceNumber?.trim() || null,
         amount: input.amount.toFixed(2),
+        gstApplicable: effectiveGstApplicable,
+        gstRate: configuredGstRate.toFixed(2),
+        gstAmount: computedGstAmount.toFixed(2),
+        taxExemptionReason: effectiveGstApplicable ? null : trimmedReason,
         currency: "INR",
         status: input.status,
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey: input.idempotencyKey?.trim() || randomUUID(),
         failureReason: input.failureReason?.trim() || null,
         receivedBy: input.receivedBy?.trim() || null,
         notes: input.notes?.trim() || null,
@@ -262,6 +317,11 @@ export async function createPersistedPayment(
     entityType: "payment_transaction",
     entityId: created.id,
     metadata: {
+      paymentCategory,
+      gstApplicable: effectiveGstApplicable,
+      gstRate: configuredGstRate,
+      gstAmount: computedGstAmount,
+      taxExemptionReason: effectiveGstApplicable ? null : trimmedReason,
       method: input.method,
       status: input.status,
       amount: input.amount,
@@ -271,7 +331,11 @@ export async function createPersistedPayment(
 
   return {
     ...created,
+    paymentCategory: normalizePaymentCategory(created.paymentCategory),
     amount: Number(created.amount) || 0,
+    gstApplicable: Boolean(created.gstApplicable),
+    gstRate: Number(created.gstRate) || 0,
+    gstAmount: Number(created.gstAmount) || 0,
     refundedAmount: Number(created.refundedAmount) || 0,
     createdAt: created.createdAt.toISOString(),
     updatedAt: created.updatedAt.toISOString(),

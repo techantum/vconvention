@@ -4,13 +4,14 @@ import { employeePayloadSchema } from "./employees";
 const VALID_HOTEL_ID = "11111111-1111-4111-8111-111111111111";
 
 describe("employeePayloadSchema", () => {
-  it("accepts required fields with omitted optional phone and email", () => {
+  it("accepts required fields including phone with omitted optional email", () => {
     const parsed = employeePayloadSchema.parse({
       hotelId: VALID_HOTEL_ID,
       name: "  Ramesh Kumar  ",
       role: "housekeeping_staff",
       floor: "2nd Floor",
       shift: "morning",
+      phone: "9876543210",
     });
 
     expect(parsed).toEqual({
@@ -20,25 +21,44 @@ describe("employeePayloadSchema", () => {
       floor: "2nd Floor",
       rooms: null,
       shift: "morning",
-      phone: null,
+      phone: "9876543210",
       email: null,
       status: "active",
     });
   });
 
-  it("normalizes empty strings for optional phone and email to null", () => {
+  it("normalizes empty string for optional email to null and rejects empty phone", () => {
     const parsed = employeePayloadSchema.parse({
       hotelId: VALID_HOTEL_ID,
       name: "Priya Sharma",
       role: "front_desk_executive",
       floor: "Ground Floor",
       shift: "evening",
-      phone: "   ",
+      phone: "9876543210",
       email: "",
     });
 
-    expect(parsed.phone).toBeNull();
+    expect(parsed.phone).toBe("9876543210");
     expect(parsed.email).toBeNull();
+
+    const emptyPhone = employeePayloadSchema.safeParse({
+      hotelId: VALID_HOTEL_ID,
+      name: "Priya Sharma",
+      role: "front_desk_executive",
+      floor: "Ground Floor",
+      shift: "evening",
+      phone: "   ",
+    });
+    expect(emptyPhone.success).toBe(false);
+
+    const omittedPhone = employeePayloadSchema.safeParse({
+      hotelId: VALID_HOTEL_ID,
+      name: "Priya Sharma",
+      role: "front_desk_executive",
+      floor: "Ground Floor",
+      shift: "evening",
+    });
+    expect(omittedPhone.success).toBe(false);
   });
 
   it("accepts valid phone and email and lowercases email", () => {
@@ -60,13 +80,14 @@ describe("employeePayloadSchema", () => {
     expect(parsed.status).toBe("inactive");
   });
 
-  it("rejects missing required fields and invalid optional formats", () => {
+  it("rejects missing required fields and invalid formats", () => {
     const missing = employeePayloadSchema.safeParse({
       hotelId: VALID_HOTEL_ID,
       name: "",
       role: "",
       floor: "",
       shift: "",
+      phone: "",
     });
     expect(missing.success).toBe(false);
 
@@ -76,6 +97,7 @@ describe("employeePayloadSchema", () => {
       role: "security_guard",
       floor: "1st Floor",
       shift: "morning",
+      phone: "9876543210",
       email: "not-an-email",
     });
     expect(badEmail.success).toBe(false);

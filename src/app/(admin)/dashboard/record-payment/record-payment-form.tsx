@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { Select } from "@/components/ui/select";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
 
 type Hotel = {
   id: string;
@@ -124,6 +126,9 @@ export function RecordPaymentForm() {
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [savedPayment, setSavedPayment] = useState<SavedPayment | null>(null);
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -180,6 +185,9 @@ export function RecordPaymentForm() {
           hotelId: formString("hotelId"),
           bookingCode: formString("bookingReference") || undefined,
           paymentType: formString("paymentType"),
+          paymentCategory,
+          gstApplicable,
+          taxExemptionReason: !gstApplicable ? taxExemptionReason.trim() || null : null,
           amount: amountMinorUnits / 100,
           method: formString("method"),
           flow: formString("flow"),
@@ -210,6 +218,15 @@ export function RecordPaymentForm() {
         <h2 className="border-b border-border pb-gutter-md font-section text-section-heading text-on-surface">
           Transaction details
         </h2>
+        <PaymentCategoryFields
+          idPrefix="record-payment"
+          paymentCategory={paymentCategory}
+          gstApplicable={gstApplicable}
+          taxExemptionReason={taxExemptionReason}
+          onPaymentCategoryChange={setPaymentCategory}
+          onGstApplicableChange={setGstApplicable}
+          onTaxExemptionReasonChange={setTaxExemptionReason}
+        />
         <div className="grid gap-gutter-lg md:grid-cols-2">
           <SelectField
             label="Hotel"

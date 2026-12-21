@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";4
 import { PhoneInput } from "@/components/ui/phone-input";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { formatPhoneValue, validateNationalMobile } from "@/lib/utils/phone";
@@ -119,6 +121,7 @@ type WalkInFieldName =
   | "idProofType"
   | "idNumber"
   | "paymentMode"
+  | "taxExemptionReason"
   | "advanceAmount";
 
 type DropdownKey =
@@ -364,6 +367,8 @@ export function WalkInBookingContent() {
   const [specialRequests, setSpecialRequests] = useState("");
 
   const [paymentMode, setPaymentMode] = useState<"" | WalkInPaymentMode>("");
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
   const [advanceAmount, setAdvanceAmount] = useState("0");
   const [advanceEdited, setAdvanceEdited] = useState(false);
   const [gstTaxPercentage, setGstTaxPercentage] = useState(12);
@@ -803,7 +808,10 @@ export function WalkInBookingContent() {
     [nightlyRate, billableNights],
   );
   const gstAmount = useMemo(
-    () => (applyGst ? Math.round(roomTariff * (gstTaxPercentage / 100) * 100) / 100 : 0),
+    () =>
+      applyGst
+        ? Math.round(roomTariff * (gstTaxPercentage / 100) * 100) / 100
+        : 0,
     [applyGst, roomTariff, gstTaxPercentage],
   );
   const totalPayable = useMemo(
@@ -931,7 +939,9 @@ export function WalkInBookingContent() {
     setIdNumber("");
     setSpecialRequests("");
     setPaymentMode("");
+    setPaymentCategory("online");
     setApplyGst(true);
+    setTaxExemptionReason("");
     setAdvanceAmount("0");
     setAdvanceEdited(false);
 
@@ -1087,7 +1097,9 @@ export function WalkInBookingContent() {
             return baseNotes ? `${baseNotes}\n${guestNote}` : guestNote;
           })(),
           paymentMode,
+          paymentCategory,
           applyGst,
+          taxExemptionReason: !applyGst ? taxExemptionReason.trim() || null : null,
           advanceAmount: parsedAdvance,
           action,
         }),
@@ -1145,6 +1157,9 @@ export function WalkInBookingContent() {
       setIdNumber("");
       setSpecialRequests("");
       setPaymentMode("");
+      setPaymentCategory("online");
+      setApplyGst(true);
+      setTaxExemptionReason("");
       setAdvanceAmount("0");
       setAdvanceEdited(false);
       setFieldErrors({});
@@ -1311,6 +1326,28 @@ export function WalkInBookingContent() {
                 </div>
               </div>
             ) : null}
+            <div className="mb-gutter-lg">
+              <PaymentCategoryFields
+                idPrefix="walkin"
+                paymentCategory={paymentCategory}
+                gstApplicable={applyGst}
+                taxExemptionReason={taxExemptionReason}
+                gstRate={gstTaxPercentage}
+                reasonError={fieldErrors.taxExemptionReason}
+                onPaymentCategoryChange={(next) => {
+                  setPaymentCategory(next);
+                  clearFieldError("taxExemptionReason");
+                }}
+                onGstApplicableChange={(next) => {
+                  setApplyGst(next);
+                  if (next) clearFieldError("taxExemptionReason");
+                }}
+                onTaxExemptionReasonChange={(next) => {
+                  setTaxExemptionReason(next);
+                  if (next.trim()) clearFieldError("taxExemptionReason");
+                }}
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
               <div className="flex flex-col gap-gutter-xs sm:col-span-2">
                 <label
@@ -1566,6 +1603,28 @@ export function WalkInBookingContent() {
                 </Button>
               ) : null}
             </header>
+            <div className="mb-gutter-lg">
+              <PaymentCategoryFields
+                idPrefix="walkin"
+                paymentCategory={paymentCategory}
+                gstApplicable={applyGst}
+                taxExemptionReason={taxExemptionReason}
+                gstRate={gstTaxPercentage}
+                reasonError={fieldErrors.taxExemptionReason}
+                onPaymentCategoryChange={(next) => {
+                  setPaymentCategory(next);
+                  clearFieldError("taxExemptionReason");
+                }}
+                onGstApplicableChange={(next) => {
+                  setApplyGst(next);
+                  if (next) clearFieldError("taxExemptionReason");
+                }}
+                onTaxExemptionReasonChange={(next) => {
+                  setTaxExemptionReason(next);
+                  if (next.trim()) clearFieldError("taxExemptionReason");
+                }}
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
               <div className="flex flex-col gap-gutter-xs">
                 <label
@@ -1874,6 +1933,28 @@ export function WalkInBookingContent() {
                 Payment &amp; Billing
               </h2>
             </header>
+            <div className="mb-gutter-lg">
+              <PaymentCategoryFields
+                idPrefix="walkin"
+                paymentCategory={paymentCategory}
+                gstApplicable={applyGst}
+                taxExemptionReason={taxExemptionReason}
+                gstRate={gstTaxPercentage}
+                reasonError={fieldErrors.taxExemptionReason}
+                onPaymentCategoryChange={(next) => {
+                  setPaymentCategory(next);
+                  clearFieldError("taxExemptionReason");
+                }}
+                onGstApplicableChange={(next) => {
+                  setApplyGst(next);
+                  if (next) clearFieldError("taxExemptionReason");
+                }}
+                onTaxExemptionReasonChange={(next) => {
+                  setTaxExemptionReason(next);
+                  if (next.trim()) clearFieldError("taxExemptionReason");
+                }}
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg">
               <div className="flex flex-col gap-gutter-xs">
                 <label
@@ -2060,7 +2141,10 @@ export function WalkInBookingContent() {
                   id="walkin-apply-gst"
                   type="checkbox"
                   checked={applyGst}
-                  onChange={(e) => setApplyGst(e.target.checked)}
+                  onChange={(e) => {
+                    setApplyGst(e.target.checked);
+                    if (e.target.checked) clearFieldError("taxExemptionReason");
+                  }}
                   className="h-4 w-4 cursor-pointer rounded border-border accent-primary"
                 />
                 <span
