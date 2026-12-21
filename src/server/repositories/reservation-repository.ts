@@ -42,6 +42,9 @@ export type JoinedReservationRow = {
   checkOutDate: string;
   status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
   paymentMode: string;
+  paymentCategory?: "online" | "offline";
+  gstApplicable?: boolean;
+  taxExemptionReason?: string | null;
   advanceAmount: string;
   totalPayable: string;
   nightlyRate: string;
@@ -85,6 +88,9 @@ export async function listReservationsForHotels(
         checkOutDate: walkInBookings.checkOutDate,
         status: walkInBookings.bookingStatus,
         paymentMode: walkInBookings.paymentMode,
+        paymentCategory: walkInBookings.paymentCategory,
+        gstApplicable: walkInBookings.gstApplicable,
+        taxExemptionReason: walkInBookings.taxExemptionReason,
         advanceAmount: walkInBookings.advanceAmount,
         totalPayable: walkInBookings.totalPayable,
         nightlyRate: walkInBookings.nightlyRate,
@@ -210,6 +216,9 @@ export async function listReservationsForHotels(
       checkOutDate: row.checkOutDate,
       status: row.status,
       paymentMode: row.paymentMode,
+      paymentCategory: row.paymentCategory === "offline" ? "offline" : "online",
+      gstApplicable: Boolean(row.gstApplicable),
+      taxExemptionReason: row.taxExemptionReason ?? null,
       advanceAmount: row.advanceAmount,
       totalPayable: row.totalPayable,
       nightlyRate: row.nightlyRate,
@@ -316,6 +325,9 @@ export async function findReservationById(
       checkOutDate: walkInBookings.checkOutDate,
       status: walkInBookings.bookingStatus,
       paymentMode: walkInBookings.paymentMode,
+      paymentCategory: walkInBookings.paymentCategory,
+      gstApplicable: walkInBookings.gstApplicable,
+      taxExemptionReason: walkInBookings.taxExemptionReason,
       advanceAmount: walkInBookings.advanceAmount,
       totalPayable: walkInBookings.totalPayable,
       nightlyRate: walkInBookings.nightlyRate,
@@ -365,6 +377,9 @@ export async function findReservationById(
       checkOutDate: walkInRow.checkOutDate,
       status: walkInRow.status,
       paymentMode: walkInRow.paymentMode,
+      paymentCategory: walkInRow.paymentCategory === "offline" ? "offline" : "online",
+      gstApplicable: Boolean(walkInRow.gstApplicable),
+      taxExemptionReason: walkInRow.taxExemptionReason ?? null,
       advanceAmount: walkInRow.advanceAmount,
       totalPayable: walkInRow.totalPayable,
       nightlyRate: walkInRow.nightlyRate,

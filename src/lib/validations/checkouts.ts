@@ -39,6 +39,9 @@ export const completeCheckoutSchema = z.object({
     .optional()
     .default(0),
   paymentMode: z.enum(CHECKOUT_PAYMENT_MODES).optional().default("upi"),
+  paymentCategory: z.enum(["online", "offline"]).optional().default("online"),
+  gstApplicable: z.boolean().optional().default(true),
+  taxExemptionReason: z.string().trim().max(240).optional().nullable(),
   inspectionAction: z.enum(CHECKOUT_INSPECTION_ACTIONS).optional().default("keep"),
   nextRoomStatus: z.enum(CHECKOUT_ROOM_NEXT_STATUSES).optional().default("cleaning"),
   confirmScheduleOverride: z.boolean().optional().default(false),

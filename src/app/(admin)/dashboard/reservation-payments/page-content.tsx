@@ -7,6 +7,8 @@ import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
 
 type ReservationSummaryDto = {
   id: string;
@@ -83,6 +85,9 @@ export function ReservationPaymentsContent() {
 
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<PaymentMethodValue>("upi");
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
   const [payRef, setPayRef] = useState("");
   const [payStaff, setPayStaff] = useState("");
   const [savingPayment, setSavingPayment] = useState(false);
@@ -180,6 +185,9 @@ export function ReservationPaymentsContent() {
           bookingCode: reservation.bookingCode,
           guestName: reservation.guestName,
           paymentType: payMethod === "cash" ? "payment" : "edc",
+          paymentCategory,
+          gstApplicable,
+          taxExemptionReason: !gstApplicable ? taxExemptionReason.trim() || null : null,
           method: payMethod,
           flow: payMethod === "cash" ? "counter" : "terminal",
           amount,
@@ -532,6 +540,16 @@ export function ReservationPaymentsContent() {
                   onSubmit={(e) => void handleRecordPayment(e)}
                   className="flex flex-col gap-gutter-md"
                 >
+                  <PaymentCategoryFields
+                    idPrefix="res-pay"
+                    compact
+                    paymentCategory={paymentCategory}
+                    gstApplicable={gstApplicable}
+                    taxExemptionReason={taxExemptionReason}
+                    onPaymentCategoryChange={setPaymentCategory}
+                    onGstApplicableChange={setGstApplicable}
+                    onTaxExemptionReasonChange={setTaxExemptionReason}
+                  />
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <label

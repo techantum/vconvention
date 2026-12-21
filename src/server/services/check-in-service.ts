@@ -2,6 +2,7 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   otaReservations,
+  paymentTransactions,
   roomAllocations,
   roomBlocks,
   rooms,
@@ -36,6 +37,10 @@ import { listCategoriesByHotels, lockRoomRow } from "@/server/repositories/room-
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
+import {
+  normalizePaymentCategory,
+  resolveEffectiveGstFlag,
+} from "@/lib/payments/payment-tax";
 
 export type CheckInRoomReadinessKey = "ready" | "assign" | "cleaning" | "maintenance" | "occupied";
 export type CheckInGuestStatusKey = "confirmed" | "checked-in";
@@ -679,6 +684,20 @@ export async function completeGuestCheckIn(userId: string, input: CompleteCheckI
         input.collectBalance && input.collectedAmount > 0 && input.paymentMode !== "later"
           ? input.paymentMode
           : row.paymentMode;
+      const nextPaymentCategory =
+        input.collectBalance && input.collectedAmount > 0
+          ? normalizePaymentCategory(input.paymentCategory ?? row.paymentCategory)
+          : normalizePaymentCategory(row.paymentCategory);
+      const nextGstApplicable =
+        input.collectBalance && input.collectedAmount > 0
+          ? resolveEffectiveGstFlag(
+              nextPaymentCategory,
+              input.gstApplicable ?? row.gstApplicable ?? true,
+            )
+          : resolveEffectiveGstFlag(nextPaymentCategory, row.gstApplicable ?? true);
+      const nextTaxExemptionReason = nextGstApplicable
+        ? null
+        : input.taxExemptionReason?.trim() || row.taxExemptionReason || null;
 
       await tx
         .update(walkInBookings)
@@ -689,6 +708,9 @@ export async function completeGuestCheckIn(userId: string, input: CompleteCheckI
           actualCheckInAt: checkInTimestamp,
           idProofType: input.idProofType ?? row.idProofType,
           paymentMode: nextPaymentMode,
+          paymentCategory: nextPaymentCategory,
+          gstApplicable: nextGstApplicable,
+          taxExemptionReason: nextTaxExemptionReason,
           advanceAmount: nextAdvance.toFixed(2),
           updatedAt: checkInTimestamp,
         })
@@ -705,6 +727,57 @@ export async function completeGuestCheckIn(userId: string, input: CompleteCheckI
             updatedAt: checkInTimestamp,
           })
           .where(eq(roomAllocations.id, existingAllocationId));
+      }
+
+      if (input.collectBalance && input.collectedAmount > 0.01) {
+        const paymentCategory = normalizePaymentCategory(
+          input.paymentCategory ?? row.paymentCategory,
+        );
+        const effectiveGstApplicable = resolveEffectiveGstFlag(
+          paymentCategory,
+          input.gstApplicable ?? row.gstApplicable ?? true,
+        );
+        const exemptionReason = effectiveGstApplicable
+          ? null
+          : input.taxExemptionReason?.trim() || row.taxExemptionReason || null;
+        const normalizedMethod =
+          input.paymentMode === "upi"
+            ? "upi"
+            : input.paymentMode === "edc"
+              ? "card"
+              : "cash";
+        const isOffline = paymentCategory === "offline";
+        await tx.insert(paymentTransactions).values({
+          hotelId,
+          walkInId: row.id,
+          allocationId: existingAllocationId ?? null,
+          bookingCode,
+          guestName,
+          paymentType: isOffline || normalizedMethod === "cash" ? "payment" : "edc",
+          paymentCategory,
+          method: normalizedMethod,
+          flow: isOffline || normalizedMethod === "cash" ? "counter" : "terminal",
+          provider: isOffline
+            ? normalizedMethod === "cash"
+              ? "cash-desk"
+              : "offline-desk"
+            : normalizedMethod === "cash"
+              ? "cash-desk"
+              : "edc-pending-config",
+          providerReference: `CI-${bookingCode}`,
+          amount: input.collectedAmount.toFixed(2),
+          gstApplicable: effectiveGstApplicable,
+          gstRate: "0.00",
+          gstAmount: "0.00",
+          taxExemptionReason: exemptionReason,
+          currency: "INR",
+          status: "succeeded",
+          idempotencyKey: `check-in-${bookingCode}-${checkInTimestamp.getTime()}`,
+          notes: input.remarks?.trim() || `Check-in balance collected (${paymentCategory})`,
+          createdBy: userId,
+          createdAt: checkInTimestamp,
+          updatedAt: checkInTimestamp,
+        });
       }
 
       if (existingRoomId && existingRoomId !== targetRoom.id) {

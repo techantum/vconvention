@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { PaymentCategoryFields } from "@/components/ui/payment-category-fields";
+import { type PaymentCategory } from "@/lib/payments/payment-tax";
 import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName } from "@/lib/hotels/hotel-display";
 import { todayIsoDate } from "@/lib/rooms/rules";
@@ -227,6 +229,9 @@ export function CheckInsContent({
   const [collectBalance, setCollectBalance] = useState(false);
   const [collectedAmount, setCollectedAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState<"upi" | "edc" | "cash">("upi");
+  const [paymentCategory, setPaymentCategory] = useState<PaymentCategory>("online");
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [taxExemptionReason, setTaxExemptionReason] = useState("");
   const [remarks, setRemarks] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSubmittingCheckIn, setIsSubmittingCheckIn] = useState(false);
@@ -526,6 +531,9 @@ export function CheckInsContent({
           collectBalance,
           collectedAmount: parsedCollected,
           paymentMode,
+          paymentCategory,
+          gstApplicable,
+          taxExemptionReason: !gstApplicable ? taxExemptionReason.trim() || null : null,
           remarks: remarks.trim() || undefined,
         }),
       });
@@ -1016,7 +1024,17 @@ export function CheckInsContent({
                     <span>{`Collect balance payment now (${checkInTarget.balanceLabel})`}</span>
                   </label>
                   {collectBalance ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                    <div className="flex flex-col gap-gutter-md">
+                      <PaymentCategoryFields
+                        idPrefix="checkin"
+                        paymentCategory={paymentCategory}
+                        gstApplicable={gstApplicable}
+                        taxExemptionReason={taxExemptionReason}
+                        onPaymentCategoryChange={setPaymentCategory}
+                        onGstApplicableChange={setGstApplicable}
+                        onTaxExemptionReasonChange={setTaxExemptionReason}
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
                       <div className="flex flex-col gap-1">
                         <label
                           htmlFor="checkin-pay-mode"
@@ -1059,6 +1077,7 @@ export function CheckInsContent({
                           className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md tabular-nums focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                         />
                       </div>
+                    </div>
                     </div>
                   ) : null}
                 </div>

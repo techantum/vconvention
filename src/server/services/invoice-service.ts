@@ -30,6 +30,10 @@ import {
 import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import { getGstInvoiceSettings } from "@/server/services/gst-settings-service";
+import {
+  normalizePaymentCategory,
+  resolveEffectiveGstFlag,
+} from "@/lib/payments/payment-tax";
 
 const INVOICE_VIEW_PERMISSIONS = ["invoices.view", "payments_gst_invoices.view"] as const;
 const INVOICE_CREATE_PERMISSIONS = ["invoices.create", "payments_gst_invoices.create"] as const;
@@ -106,6 +110,10 @@ export const createInvoiceSchema = z.object({
   paymentCollectionType: z
     .enum(["hotel_collected", "ota_prepaid", "pay_at_hotel"])
     .default("hotel_collected"),
+  paymentCategory: z.enum(["online", "offline"]).default("online"),
+  gstApplicable: z.boolean().default(true),
+  taxExemptionReason: z.string().trim().max(240).default(""),
+  documentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
   paymentMethod: z.string().trim().max(80).default(""),
   roomCharges: z.coerce.number().finite().min(0).default(0),
   extensionCharges: z.coerce.number().finite().min(0).default(0),
@@ -130,6 +138,10 @@ export const updateInvoiceSchema = z.object({
   guestGstin: z.string().trim().max(32).optional(),
   guestIdProof: z.string().trim().max(120).optional(),
   paymentMethod: z.string().trim().max(80).optional(),
+  paymentCategory: z.enum(["online", "offline"]).optional(),
+  gstApplicable: z.boolean().optional(),
+  taxExemptionReason: z.string().trim().max(240).optional(),
+  documentType: z.enum(["tax_invoice", "bill_of_supply"]).optional(),
   roomCharges: z.coerce.number().finite().min(0).optional(),
   extensionCharges: z.coerce.number().finite().min(0).optional(),
   miscCharges: z.coerce.number().finite().min(0).optional(),
@@ -170,6 +182,10 @@ export type InvoiceDto = {
   nights: number;
   source: string;
   paymentCollectionType: string;
+  paymentCategory: "online" | "offline";
+  gstApplicable: boolean;
+  taxExemptionReason: string;
+  documentType: "tax_invoice" | "bill_of_supply";
   paymentMethod: string;
   roomCharges: number;
   extensionCharges: number;
@@ -269,6 +285,10 @@ function toInvoiceDto(row: InvoiceRow): InvoiceDto {
     nights: row.nights,
     source: row.source,
     paymentCollectionType: row.paymentCollectionType,
+    paymentCategory: normalizePaymentCategory(row.paymentCategory),
+    gstApplicable: Boolean(row.gstApplicable),
+    taxExemptionReason: row.taxExemptionReason ?? "",
+    documentType: row.documentType === "bill_of_supply" ? "bill_of_supply" : "tax_invoice",
     paymentMethod: row.paymentMethod,
     roomCharges: Number(row.roomCharges) || 0,
     extensionCharges: Number(row.extensionCharges) || 0,
@@ -736,20 +756,26 @@ export async function createInvoiceForUser(
   }
 
   const settings = await getGstInvoiceSettings();
+  const paymentCategory = normalizePaymentCategory(input.paymentCategory);
+  const effectiveGstApplicable = resolveEffectiveGstFlag(paymentCategory, input.gstApplicable);
+  const trimmedReason = effectiveGstApplicable ? "" : input.taxExemptionReason.trim();
+  const effectiveGstRate = effectiveGstApplicable ? input.gstRate : 0;
   const subtotal = round2(
     Math.max(
       0,
       input.roomCharges + input.extensionCharges + input.miscCharges - input.discountAmount,
     ),
   );
-  const computedGst =
-    input.gstAmount !== undefined
+  const computedGst = effectiveGstApplicable
+    ? input.gstAmount !== undefined
       ? round2(input.gstAmount)
-      : round2(((input.roomCharges + input.extensionCharges) * input.gstRate) / 100);
+      : round2(((input.roomCharges + input.extensionCharges) * effectiveGstRate) / 100)
+    : 0;
   const cgst = round2(computedGst / 2);
   const sgst = round2(computedGst - cgst);
   const totalAmount = round2(subtotal + computedGst);
   const balanceDue = round2(Math.max(0, totalAmount - input.paidAmount));
+  const documentType = effectiveGstApplicable ? "tax_invoice" : "bill_of_supply";
   const invoiceDate = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
@@ -796,13 +822,17 @@ export async function createInvoiceForUser(
     nights: input.nights,
     source: input.source,
     paymentCollectionType: input.paymentCollectionType,
+    paymentCategory,
+    gstApplicable: effectiveGstApplicable,
+    taxExemptionReason: trimmedReason,
+    documentType,
     paymentMethod: input.paymentMethod,
     roomCharges: round2(input.roomCharges).toFixed(2),
     extensionCharges: round2(input.extensionCharges).toFixed(2),
     miscCharges: round2(input.miscCharges).toFixed(2),
     discountAmount: round2(input.discountAmount).toFixed(2),
     subtotal: subtotal.toFixed(2),
-    gstRate: round2(input.gstRate).toFixed(2),
+    gstRate: round2(effectiveGstRate).toFixed(2),
     cgstAmount: cgst.toFixed(2),
     sgstAmount: sgst.toFixed(2),
     gstAmount: computedGst.toFixed(2),
@@ -898,11 +928,24 @@ export async function updateInvoiceForUser(
   const gstRate = input.gstRate ?? (Number(existing.gstRate) || 0);
   const paidAmount = input.paidAmount ?? (Number(existing.paidAmount) || 0);
 
+  const paymentCategory = normalizePaymentCategory(
+    input.paymentCategory ?? existing.paymentCategory,
+  );
+  const effectiveGstApplicable = resolveEffectiveGstFlag(
+    paymentCategory,
+    input.gstApplicable ?? existing.gstApplicable,
+  );
+  const trimmedReason = effectiveGstApplicable
+    ? ""
+    : (input.taxExemptionReason ?? existing.taxExemptionReason ?? "").trim();
+  const effectiveGstRate = effectiveGstApplicable ? gstRate : 0;
+  const documentType = effectiveGstApplicable ? "tax_invoice" : "bill_of_supply";
   const subtotal = round2(Math.max(0, roomCharges + extensionCharges + miscCharges - discountAmount));
-  const computedGst =
-    input.gstAmount !== undefined
+  const computedGst = effectiveGstApplicable
+    ? input.gstAmount !== undefined
       ? round2(input.gstAmount)
-      : round2(((roomCharges + extensionCharges) * gstRate) / 100);
+      : round2(((roomCharges + extensionCharges) * effectiveGstRate) / 100)
+    : 0;
   const cgst = round2(computedGst / 2);
   const sgst = round2(computedGst - cgst);
   const totalAmount = round2(subtotal + computedGst);
@@ -918,13 +961,17 @@ export async function updateInvoiceForUser(
     guestAddress: input.guestAddress ?? existing.guestAddress,
     guestGstin: input.guestGstin ?? existing.guestGstin,
     guestIdProof: input.guestIdProof ?? existing.guestIdProof,
+    paymentCategory,
+    gstApplicable: effectiveGstApplicable,
+    taxExemptionReason: trimmedReason,
+    documentType,
     paymentMethod: input.paymentMethod ?? existing.paymentMethod,
     roomCharges: round2(roomCharges).toFixed(2),
     extensionCharges: round2(extensionCharges).toFixed(2),
     miscCharges: round2(miscCharges).toFixed(2),
     discountAmount: round2(discountAmount).toFixed(2),
     subtotal: subtotal.toFixed(2),
-    gstRate: round2(gstRate).toFixed(2),
+    gstRate: round2(effectiveGstRate).toFixed(2),
     cgstAmount: cgst.toFixed(2),
     sgstAmount: sgst.toFixed(2),
     gstAmount: computedGst.toFixed(2),

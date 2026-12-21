@@ -519,6 +519,9 @@ export const walkInBookings = pgTable(
     idProofType: text("id_proof_type").notNull().default("aadhaar"),
     specialRequests: text("special_requests"),
     paymentMode: text("payment_mode").notNull().default("upi"),
+    paymentCategory: text("payment_category").notNull().default("online"),
+    gstApplicable: boolean("gst_applicable").notNull().default(true),
+    taxExemptionReason: text("tax_exemption_reason"),
     advanceAmount: numeric("advance_amount", { precision: 12, scale: 2 })
       .notNull()
       .default("0"),
@@ -542,6 +545,7 @@ export const walkInBookings = pgTable(
     check("walk_in_bookings_adults_positive", sql`${table.adults} >= 1`),
     check("walk_in_bookings_children_non_negative", sql`${table.children} >= 0`),
     check("walk_in_bookings_payment_mode_valid", sql`${table.paymentMode} IN ('upi', 'edc', 'cash', 'later')`),
+    check("walk_in_bookings_payment_category_valid", sql`${table.paymentCategory} IN ('online', 'offline')`),
     check("walk_in_bookings_advance_non_negative", sql`${table.advanceAmount} >= 0`),
     check("walk_in_bookings_nightly_positive", sql`${table.nightlyRate} > 0`),
     check("walk_in_bookings_tariff_non_negative", sql`${table.roomTariff} >= 0`),
@@ -970,6 +974,7 @@ export const paymentTransactions = pgTable(
     bookingCode: text("booking_code"),
     guestName: text("guest_name"),
     paymentType: text("payment_type").notNull().default("payment"),
+    paymentCategory: text("payment_category").notNull().default("online"),
     method: text("method").notNull(),
     flow: text("flow").notNull().default("terminal"),
     provider: text("provider").notNull().default("manual"),
@@ -977,6 +982,10 @@ export const paymentTransactions = pgTable(
     providerReference: text("provider_reference"),
     retrievalReferenceNumber: text("retrieval_reference_number"),
     amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    gstApplicable: boolean("gst_applicable").notNull().default(true),
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 }).notNull().default("0"),
+    gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+    taxExemptionReason: text("tax_exemption_reason"),
     refundedAmount: numeric("refunded_amount", { precision: 12, scale: 2 }).default("0").notNull(),
     currency: text("currency").default("INR").notNull(),
     status: text("status").notNull().default("pending"),
@@ -994,6 +1003,7 @@ export const paymentTransactions = pgTable(
       table.idempotencyKey,
     ),
     index("payment_transactions_hotel_status_idx").on(table.hotelId, table.status, table.createdAt),
+    check("payment_transactions_category_valid", sql`${table.paymentCategory} IN ('online', 'offline')`),
   ],
 );
 
@@ -1085,6 +1095,10 @@ export const invoices = pgTable(
     nights: integer("nights").notNull().default(1),
     source: text("source").notNull().default("walk_in"),
     paymentCollectionType: text("payment_collection_type").notNull().default("hotel_collected"),
+    paymentCategory: text("payment_category").notNull().default("online"),
+    gstApplicable: boolean("gst_applicable").notNull().default(true),
+    taxExemptionReason: text("tax_exemption_reason").notNull().default(""),
+    documentType: text("document_type").notNull().default("tax_invoice"),
     paymentMethod: text("payment_method").notNull().default(""),
     roomCharges: numeric("room_charges", { precision: 12, scale: 2 }).notNull().default("0"),
     extensionCharges: numeric("extension_charges", { precision: 12, scale: 2 })
@@ -1118,6 +1132,8 @@ export const invoices = pgTable(
     index("invoices_hotel_status_idx").on(table.hotelId, table.status, table.createdAt),
     index("invoices_booking_code_idx").on(table.hotelId, table.bookingCode),
     check("invoices_status_valid", sql`${table.status} IN ('draft', 'issued', 'void')`),
+    check("invoices_payment_category_valid", sql`${table.paymentCategory} IN ('online', 'offline')`),
+    check("invoices_document_type_valid", sql`${table.documentType} IN ('tax_invoice', 'bill_of_supply')`),
   ],
 );
 

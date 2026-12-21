@@ -9,18 +9,12 @@ export const employeeQuerySchema = z.object({
 const INDIAN_MOBILE_REGEX = /^(?:\+91[\s-]?)?[6-9]\d{9}$/;
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
-const optionalPhoneSchema = z
-  .string()
+const requiredPhoneSchema = z
+  .string({ message: "Phone number is required." })
   .trim()
+  .min(1, "Phone number is required.")
   .max(40, "Phone number must be 40 characters or fewer.")
-  .nullable()
-  .optional()
-  .transform((val) => {
-    if (!val) return null;
-    const trimmed = val.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  })
-  .refine((val) => val === null || INDIAN_MOBILE_REGEX.test(val), {
+  .refine((val) => INDIAN_MOBILE_REGEX.test(val), {
     message: "Enter a valid 10-digit mobile number starting with 6-9.",
   });
 
@@ -75,7 +69,7 @@ export const employeePayloadSchema = z
       .trim()
       .min(1, "Shift is required.")
       .max(120, "Shift must be 120 characters or fewer."),
-    phone: optionalPhoneSchema,
+    phone: requiredPhoneSchema,
     email: optionalEmailSchema,
     status: z.enum(["active", "inactive"]).default("active"),
   })

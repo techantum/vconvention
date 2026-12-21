@@ -117,7 +117,15 @@ export const createWalkInBookingSchema = z
       .nullable()
       .transform((v) => (v && v.length > 0 ? v : null)),
     paymentMode: z.enum(WALK_IN_PAYMENT_MODES).default("upi"),
+    paymentCategory: z.enum(["online", "offline"]).default("online"),
     applyGst: z.boolean().default(true),
+    taxExemptionReason: z
+      .string()
+      .trim()
+      .max(240, "Exemption reason must be 240 characters or fewer.")
+      .optional()
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
     advanceAmount: z.preprocess(
       (raw) => {
         if (typeof raw === "string" && raw.trim() === "") return 0;

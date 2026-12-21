@@ -94,6 +94,9 @@ export const updateReservationSchema = z
     idProofType: z.enum(["", "aadhaar", "passport", "dl"]).optional(),
     specialRequests: z.string().trim().max(500).nullable().optional(),
     paymentMode: z.enum(["upi", "edc", "cash", "later"]).optional(),
+    paymentCategory: z.enum(["online", "offline"]).optional(),
+    gstApplicable: z.boolean().optional(),
+    taxExemptionReason: z.string().trim().max(240).optional().nullable(),
     advanceAmount: z.preprocess(
       (raw) => (raw === undefined || raw === "" || raw === null ? undefined : parseCurrencyAmount(raw)),
       z

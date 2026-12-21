@@ -128,6 +128,10 @@ export async function updateInvoiceRecord(
     guestAddress: string;
     guestGstin: string;
     guestIdProof: string;
+    paymentCategory: string;
+    gstApplicable: boolean;
+    taxExemptionReason: string;
+    documentType: string;
     paymentMethod: string;
     roomCharges: string;
     extensionCharges: string;

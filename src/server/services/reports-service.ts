@@ -79,6 +79,8 @@ export type ReportReservation = {
   advanceAmount: number;
   dueAmount: number;
   paymentMode: string;
+  paymentCategory: "online" | "offline";
+  gstApplicable: boolean;
   paymentLabel: string;
   status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
   statusLabel: string;
@@ -94,6 +96,8 @@ export type ReportPayment = {
   amount: number;
   refundedAmount: number;
   method: string;
+  paymentCategory: "online" | "offline";
+  gstApplicable: boolean;
   flow: string;
   status: string;
   referenceNumber: string;
@@ -338,6 +342,8 @@ export async function getReportsSnapshot(
             amount: paymentTransactions.amount,
             refundedAmount: paymentTransactions.refundedAmount,
             method: paymentTransactions.method,
+            paymentCategory: paymentTransactions.paymentCategory,
+            gstApplicable: paymentTransactions.gstApplicable,
             flow: paymentTransactions.flow,
             status: paymentTransactions.status,
             providerReference: paymentTransactions.providerReference,
@@ -485,6 +491,8 @@ export async function getReportsSnapshot(
       advanceAmount: Number(r.advanceAmount) || 0,
       dueAmount: Number(r.dueAmount) || 0,
       paymentMode: r.paymentMode,
+      paymentCategory: r.paymentCategory === "offline" ? "offline" : "online",
+      gstApplicable: r.gstApplicable ?? true,
       paymentLabel: r.paymentLabel,
       status: r.status,
       statusLabel: r.statusLabel,
@@ -514,6 +522,8 @@ export async function getReportsSnapshot(
         amount: Number(p.amount) || 0,
         refundedAmount: Number(p.refundedAmount) || 0,
         method: p.method,
+        paymentCategory: (p.paymentCategory === "offline" ? "offline" : "online") as "online" | "offline",
+        gstApplicable: Boolean(p.gstApplicable),
         flow: p.flow,
         status: p.status,
         referenceNumber:
@@ -551,6 +561,8 @@ export async function getReportsSnapshot(
           amount: r.advanceAmount,
           refundedAmount: 0,
           method: isOta ? "ota" : r.paymentMode,
+          paymentCategory: (r.paymentCategory === "offline" ? "offline" : "online") as "online" | "offline",
+          gstApplicable: r.gstApplicable ?? true,
           flow: isOta ? "ota" : "counter",
           status: r.dueAmount > 0 ? "partial" : "captured",
           referenceNumber: r.bookingCode,

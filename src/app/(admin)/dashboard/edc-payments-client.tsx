@@ -11,6 +11,7 @@ export type EdcPaymentRow = {
   hotel: string;
   reference: string;
   method: string;
+  category?: "online" | "offline";
   amount: string;
   status: string;
 };
@@ -32,6 +33,7 @@ export function EdcPaymentsClient({
     () => pickDefaultVConventionHotelId(hotels) || "all",
   );
   const [methodFilter, setMethodFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -45,6 +47,7 @@ export function EdcPaymentsClient({
         if (methodFilter === "upi" && !m.includes("upi")) return false;
         if (methodFilter === "card" && !m.includes("card") && !m.includes("edc")) return false;
       }
+      if (categoryFilter !== "all" && (row.category ?? "online") !== categoryFilter) return false;
       if (statusFilter !== "all" && row.status.toLowerCase() !== statusFilter) return false;
       if (q) {
         const haystack = `${row.hotel} ${row.reference} ${row.method} ${row.status}`.toLowerCase();
@@ -52,7 +55,7 @@ export function EdcPaymentsClient({
       }
       return true;
     });
-  }, [hotelFilter, methodFilter, rows, search, statusFilter]);
+  }, [categoryFilter, hotelFilter, methodFilter, rows, search, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -123,6 +126,21 @@ export function EdcPaymentsClient({
             <option value="card">Card / EDC</option>
           </Select>
           <Select
+            aria-label="Filter by Category"
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
+            wrapperClassName="relative min-w-36"
+            className="h-10 w-full cursor-pointer pl-gutter-md pr-9"
+            iconClassName="w-4 h-4 right-3"
+          >
+            <option value="all">All Categories</option>
+            <option value="online">Online</option>
+            <option value="offline">Offline</option>
+          </Select>
+          <Select
             aria-label="Filter by Status"
             value={statusFilter}
             onChange={(e) => {
@@ -146,7 +164,7 @@ export function EdcPaymentsClient({
         <table className="w-full min-w-[900px] border-collapse text-left">
           <thead className="border-b border-border bg-surface">
             <tr>
-              {["Hotel", "RRN / Booking Reference", "Payment Method", "Amount", "Status"].map(
+              {["Hotel", "RRN / Booking Reference", "Category", "Payment Method", "Amount", "Status"].map(
                 (column) => (
                   <th
                     key={column}
@@ -171,6 +189,17 @@ export function EdcPaymentsClient({
                   <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface-muted">
                     {transaction.reference}
                   </td>
+                  <td className="whitespace-nowrap px-gutter-lg py-gutter-md">
+                    <span
+                      className={`inline-flex rounded-full px-gutter-md py-gutter-xs font-supporting text-supporting-sm ${
+                        (transaction.category ?? "online") === "offline"
+                          ? "bg-warning-container text-on-warning-container"
+                          : "bg-info-container text-on-info-container"
+                      }`}
+                    >
+                      {(transaction.category ?? "online") === "offline" ? "Offline" : "Online"}
+                    </span>
+                  </td>
                   <td className="whitespace-nowrap px-gutter-lg py-gutter-md font-body text-body-md text-on-surface">
                     {transaction.method}
                   </td>
@@ -194,7 +223,7 @@ export function EdcPaymentsClient({
               ))
             ) : (
               <tr>
-                <td colSpan={5} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
+                <td colSpan={6} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
                   No electronic or EDC transactions recorded yet.
                 </td>
               </tr>

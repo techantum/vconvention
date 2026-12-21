@@ -50,6 +50,10 @@ import { loadAccessContext } from "@/server/services/access-service";
 import { writeAuditLog } from "@/server/services/audit-service";
 import { assertCategoryCapacityForNewBooking } from "@/server/services/category-capacity-guard";
 import { triggerOtaAvailabilityRecalculation } from "@/server/services/ota-sync-service";
+import {
+  normalizePaymentCategory,
+  resolveEffectiveGstFlag,
+} from "@/lib/payments/payment-tax";
 
 export type ReservationDto = {
   id: string;
@@ -82,6 +86,9 @@ export type ReservationDto = {
   idProofType: string;
   specialRequests: string;
   paymentMode: string;
+  paymentCategory: "online" | "offline";
+  gstApplicable: boolean;
+  taxExemptionReason: string | null;
   paymentLabel: string;
   paymentTone: "success" | "warning" | "muted";
   status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
@@ -301,6 +308,9 @@ function toReservationDto(
     idProofType: row.idProofType ?? "",
     specialRequests: row.specialRequests ?? "",
     paymentMode: row.paymentMode,
+    paymentCategory: normalizePaymentCategory(row.paymentCategory),
+    gstApplicable: row.gstApplicable ?? true,
+    taxExemptionReason: row.taxExemptionReason ?? null,
     paymentLabel: payment.paymentLabel,
     paymentTone: row.status === "cancelled" ? "muted" : payment.paymentTone,
     status: row.status,
@@ -750,6 +760,17 @@ export async function updateReservation(
               ? input.totalPayable.toFixed(2)
               : Math.min(Number(existing.advanceAmount), input.totalPayable).toFixed(2);
 
+      const nextPaymentCategory = normalizePaymentCategory(
+        input.paymentCategory ?? existing.paymentCategory,
+      );
+      const nextGstApplicable = resolveEffectiveGstFlag(
+        nextPaymentCategory,
+        input.gstApplicable ?? existing.gstApplicable ?? true,
+      );
+      const nextExemptionReason = nextGstApplicable
+        ? null
+        : (input.taxExemptionReason ?? existing.taxExemptionReason ?? "").trim() || null;
+
       await tx
         .update(walkInBookings)
         .set({
@@ -770,6 +791,9 @@ export async function updateReservation(
           checkOutDate: input.checkOutDate,
           bookingStatus,
           paymentMode: nextPaymentMode,
+          paymentCategory: nextPaymentCategory,
+          gstApplicable: nextGstApplicable,
+          taxExemptionReason: nextExemptionReason,
           advanceAmount: nextAdvanceAmount,
           totalPayable: input.totalPayable.toFixed(2),
           updatedAt: new Date(),
