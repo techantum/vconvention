@@ -1,18 +1,61 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { authClient } from "@/lib/auth/client";
 import { loginSchema } from "@/lib/validations/auth";
 
 const fieldClassName =
   "vc-dark-input h-11 w-full rounded-control border border-white/15 bg-black/25 px-3.5 text-sm !text-white outline-none transition-all duration-150 placeholder:!text-white/45 backdrop-blur-md focus:border-white/40 focus:bg-black/35 focus:ring-2 focus:ring-primary/40";
+
+const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim();
+
+declare global {
+  interface Window {
+    grecaptcha?: {
+      ready: (callback: () => void) => void;
+      execute: (siteKey: string, options: { action: string }) => Promise<string>;
+    };
+  }
+}
 
 export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [recaptchaReady, setRecaptchaReady] = useState(!recaptchaSiteKey);
+
+  useEffect(() => {
+    if (!recaptchaSiteKey) return;
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[data-vconvention-recaptcha="true"]',
+    );
+    const script =
+      existingScript ??
+      Object.assign(document.createElement("script"), {
+        src: `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(recaptchaSiteKey)}`,
+        async: true,
+        defer: true,
+      });
+
+    if (!existingScript) {
+      script.dataset.vconventionRecaptcha = "true";
+      document.head.appendChild(script);
+    }
+
+    const markReady = () => {
+      window.grecaptcha?.ready(() => setRecaptchaReady(true));
+    };
+
+    if (window.grecaptcha) {
+      markReady();
+    } else {
+      script.addEventListener("load", markReady, { once: true });
+    }
+
+    return () => script.removeEventListener("load", markReady);
+  }, []);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,15 +73,43 @@ export function LoginForm() {
     }
 
     setPending(true);
-    const result = await authClient.signIn.email({
-      email: parsed.data.email,
-      password: parsed.data.password,
-      rememberMe,
+    let captchaToken: string | undefined;
+
+    if (recaptchaSiteKey) {
+      if (!window.grecaptcha) {
+        setPending(false);
+        setError("Login verification is unavailable. Please try again.");
+        return;
+      }
+
+      try {
+        captchaToken = await window.grecaptcha.execute(recaptchaSiteKey, { action: "login" });
+      } catch {
+        setPending(false);
+        setError("Unable to complete login verification.");
+        return;
+      }
+    }
+
+    const response = await fetch("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        email: parsed.data.email,
+        password: parsed.data.password,
+        rememberMe,
+        captchaToken,
+      }),
     });
+
+    const result = await response.json().catch(() => null) as
+      | { error?: { message?: string }; ok?: boolean }
+      | null;
     setPending(false);
 
-    if (result.error) {
-      setError("Invalid email or password.");
+    if (!response.ok) {
+      setError(result?.error?.message ?? "Invalid email or password.");
       return;
     }
 
@@ -145,7 +216,13 @@ export function LoginForm() {
         </p>
       ) : null}
 
-      <Button type="submit" variant="primary" size="lg" disabled={pending} className="mt-1 w-full">
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        disabled={pending || !recaptchaReady}
+        className="mt-1 w-full"
+      >
         {pending ? "Signing in..." : "Login"}
       </Button>
     </form>

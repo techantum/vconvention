@@ -13,6 +13,15 @@ const serverSchema = z.object({
   BETTER_AUTH_SECRET: z.string().min(32),
   BETTER_AUTH_URL: z.url(),
   NEXT_PUBLIC_APP_NAME: z.string().min(1),
+  NEXT_PUBLIC_RECAPTCHA_SITE_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RECAPTCHA_SECRET_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RECAPTCHA_MIN_SCORE: z.preprocess(
+    (value) => {
+      if (typeof value !== "string" || value.trim() === "") return undefined;
+      return Number(value);
+    },
+    z.number().min(0).max(1).optional().default(0.5),
+  ),
   BOOTSTRAP_ADMIN_EMAIL: z.preprocess(emptyToUndefined, z.email().optional()),
   BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).max(128).optional()),
   CHANNEX_API_BASE_URL: z.preprocess(
