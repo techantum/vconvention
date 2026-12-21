@@ -1,10 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Pagination } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
 import { PermissionGate } from "@/components/permissions/permission-gate";
-import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 
 export type InspectionChecklistItem = {
@@ -85,6 +88,30 @@ function formatCreatedDate(iso: string): string {
   });
 }
 
+function isBlockingApprovalItem(item: InspectionChecklistItem): boolean {
+  return (
+    item.conditionStatus === "Damaged" ||
+    item.conditionStatus === "Missing" ||
+    (item.isMandatory &&
+      item.conditionStatus !== "Verified" &&
+      item.conditionStatus !== "Not Applicable")
+  );
+}
+
+function itemConditionBadgeClasses(status: string): string {
+  switch (status) {
+    case "Verified":
+      return "bg-success-container text-on-success-container";
+    case "Not Applicable":
+      return "bg-surface-muted text-on-surface-muted";
+    case "Damaged":
+    case "Missing":
+      return "bg-error-container text-on-error-container";
+    default:
+      return "bg-warning-container text-on-warning-container";
+  }
+}
+
 export function RoomInspectionsClient({
   initialInspections,
   initialHotels,
@@ -94,6 +121,10 @@ export function RoomInspectionsClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels, setHotels] = useState<InspectionHotelOption[]>(initialHotels);
+  const defaultHotelId = useMemo(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+    [hotels],
+  );
   const [selectedHotelId, setSelectedHotelId] = useState<string>(
     () => pickDefaultVConventionHotelId(initialHotels) || "all",
   );
@@ -103,8 +134,22 @@ export function RoomInspectionsClient({
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [hotelOpen, setHotelOpen] = useState(false);
-  const [statusOpen, setStatusOpen] = useState(false);
+
+  const hasActiveFilters =
+    search.trim() !== "" ||
+    selectedHotelId !== defaultHotelId ||
+    statusFilter !== "all" ||
+    fromDate !== "" ||
+    toDate !== "";
+
+  function handleResetFilters() {
+    setSearch("");
+    setSelectedHotelId(defaultHotelId);
+    setStatusFilter("all");
+    setFromDate("");
+    setToDate("");
+    setPage(1);
+  }
   const [busyId, setBusyId] = useState<string | null>(null);
   const [exceptionTarget, setExceptionTarget] = useState<RoomInspectionRecord | null>(null);
   const [exceptionReason, setExceptionReason] = useState("");
@@ -114,8 +159,17 @@ export function RoomInspectionsClient({
     setToast(message);
     window.setTimeout(() => {
       setToast((current) => (current === message ? null : current));
-    }, 2600);
+    }, 4000);
   }
+
+  useEffect(() => {
+    const saved = getRouteState<{ toast?: string }>("room-inspections");
+    if (!saved.toast) return;
+    const message = saved.toast;
+    setRouteState("room-inspections", {});
+    const timer = window.setTimeout(() => showToast(message), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -181,22 +235,42 @@ export function RoomInspectionsClient({
     row: RoomInspectionRecord,
     exceptionPayload?: { exceptionApproved: boolean; exceptionReason: string },
   ) {
-    const incompleteMandatory = row.items.filter(
-      (item) =>
-        item.isMandatory &&
-        item.conditionStatus !== "Verified" &&
-        item.conditionStatus !== "Not Applicable",
-    );
+    let targetRow = row;
 
-    if (incompleteMandatory.length > 0 && !exceptionPayload) {
-      setExceptionReason(row.exceptionReason ?? "");
-      setExceptionTarget(row);
-      return;
+    if (!exceptionPayload) {
+      setBusyId(row.id);
+      try {
+        const freshRes = await fetch(`/api/room-inspections/${encodeURIComponent(row.id)}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        const freshBody = (await freshRes.json()) as {
+          ok?: boolean;
+          data?: { inspection?: RoomInspectionRecord };
+        };
+        if (freshRes.ok && freshBody.ok && freshBody.data?.inspection) {
+          targetRow = { ...row, ...freshBody.data.inspection };
+          setInspections((current) =>
+            current.map((item) => (item.id === targetRow.id ? targetRow : item)),
+          );
+        }
+      } catch {
+        // Fall back to currently loaded items if live refresh fails.
+      } finally {
+        setBusyId(null);
+      }
+
+      const blockingItems = targetRow.items.filter(isBlockingApprovalItem);
+      if (blockingItems.length > 0) {
+        setExceptionReason(targetRow.exceptionReason ?? "");
+        setExceptionTarget(targetRow);
+        return;
+      }
     }
 
-    setBusyId(row.id);
+    setBusyId(targetRow.id);
     try {
-      const response = await fetch(`/api/room-inspections/${encodeURIComponent(row.id)}`, {
+      const response = await fetch(`/api/room-inspections/${encodeURIComponent(targetRow.id)}`, {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -222,8 +296,8 @@ export function RoomInspectionsClient({
       setExceptionReason("");
       showToast(
         exceptionPayload
-          ? `Room ${row.roomNumber} approved via authorised exception.`
-          : `Room ${row.roomNumber} approved.`,
+          ? `Room ${targetRow.roomNumber} approved via authorised exception.`
+          : `Room ${targetRow.roomNumber} approved.`,
       );
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Failed to approve inspection.");
@@ -247,14 +321,15 @@ export function RoomInspectionsClient({
           permission={["room_inspections.create", "room_operations_audits.create"]}
           hotelId={selectedHotelId === "all" ? null : selectedHotelId}
         >
-          <Link
+          <Button
             href="/dashboard/room-inspections/create"
+            variant="primary"
+            size="md"
             onClick={() =>
               setRouteState("room-inspections", {
                 hotelId: selectedHotelId !== "all" ? selectedHotelId : undefined,
               })
             }
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary transition-colors duration-150 hover:bg-primary-hover whitespace-nowrap"
           >
             <svg
               className="h-4 w-4"
@@ -268,7 +343,7 @@ export function RoomInspectionsClient({
               <path d="M12 5v14" />
             </svg>
             <span>Schedule Inspection</span>
-          </Link>
+          </Button>
         </PermissionGate>
       </div>
 
@@ -276,8 +351,8 @@ export function RoomInspectionsClient({
         aria-label="Room Inspections List"
         className="overflow-hidden rounded-card border border-border bg-surface-card"
       >
-        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-          <div className="relative w-full sm:w-auto">
+        <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:flex-wrap lg:items-center lg:gap-2.5 sm:px-6">
+          <div className="relative w-full lg:flex-1 lg:min-w-[220px]">
             <svg
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
               viewBox="0 0 24 24"
@@ -298,165 +373,109 @@ export function RoomInspectionsClient({
               }}
               placeholder="Search room, type, or manager..."
               aria-label="Search inspections"
-              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-64"
+              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
             />
           </div>
 
-          <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-            <div className="relative flex w-full items-center sm:w-auto">
-              <select
-                aria-label="Filter by Hotel"
-                aria-expanded={hotelOpen}
-                value={selectedHotelId}
-                onMouseDown={() => setHotelOpen((prev) => !prev)}
-                onKeyDown={(e) => {
-                  if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
-                    setHotelOpen(true);
-                  } else if (e.key === "Escape" || e.key === "Tab") {
-                    setHotelOpen(false);
-                  }
-                }}
-                onChange={(e) => {
-                  setHotelOpen(false);
-                  setSelectedHotelId(e.target.value);
-                  setPage(1);
-                }}
-                onBlur={() => setHotelOpen(false)}
-                style={{ backgroundImage: "none" }}
-                className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-56"
-              >
-                <option value="all">All Hotels</option>
-                {hotels.map((hotel) => (
-                  <option key={hotel.id} value={hotel.id}>
-                    {displayHotelName(hotel.name)}
-                  </option>
-                ))}
-              </select>
-              <svg
-                className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-                  hotelOpen ? "rotate-180" : ""
-                }`}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+            <Select
+              aria-label="Filter by Hotel"
+              value={selectedHotelId}
+              onChange={(e) => {
+                setSelectedHotelId(e.target.value);
+                setPage(1);
+              }}
+              wrapperClassName="relative w-full lg:w-44"
+              className="w-full text-sm"
+            >
+              <option value="all">All Hotels</option>
+              {hotels.map((hotel) => (
+                <option key={hotel.id} value={hotel.id}>
+                  {displayHotelName(hotel.name)}
+                </option>
+              ))}
+            </Select>
 
-            <div className="relative flex w-full items-center sm:w-auto">
-              <select
-                aria-label="Filter by Status"
-                aria-expanded={statusOpen}
-                value={statusFilter}
-                onMouseDown={() => setStatusOpen((prev) => !prev)}
-                onKeyDown={(e) => {
-                  if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) {
-                    setStatusOpen(true);
-                  } else if (e.key === "Escape" || e.key === "Tab") {
-                    setStatusOpen(false);
-                  }
-                }}
-                onChange={(e) => {
-                  setStatusOpen(false);
-                  setStatusFilter(e.target.value);
-                  setPage(1);
-                }}
-                onBlur={() => setStatusOpen(false)}
-                style={{ backgroundImage: "none" }}
-                className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-44"
-              >
-                <option value="all">All Statuses</option>
-                <option value="Pending">Pending</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Issues Flagged">Issues Flagged</option>
-                <option value="Passed">Passed</option>
-                <option value="Approved">Approved</option>
-              </select>
-              <svg
-                className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-                  statusOpen ? "rotate-180" : ""
-                }`}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </div>
+            <Select
+              aria-label="Filter by Status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              wrapperClassName="relative w-full lg:w-40"
+              className="w-full text-sm"
+            >
+              <option value="all">All Statuses</option>
+              <option value="Pending">Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Issues Flagged">Issues Flagged</option>
+              <option value="Passed">Passed</option>
+              <option value="Approved">Approved</option>
+            </Select>
 
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-              <input
-                type="date"
-                aria-label="Filter from created date"
-                value={fromDate}
-                onChange={(e) => {
-                  setFromDate(e.target.value);
-                  setPage(1);
-                }}
-                className="h-10 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
-              />
-              <input
-                type="date"
-                aria-label="Filter to created date"
-                value={toDate}
-                onChange={(e) => {
-                  setToDate(e.target.value);
-                  setPage(1);
-                }}
-                className="h-10 w-full rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-40"
-              />
-              {fromDate || toDate ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFromDate("");
-                    setToDate("");
-                    setPage(1);
-                  }}
-                  className="h-10 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface-muted hover:bg-surface-muted hover:text-on-surface"
-                >
-                  Clear Dates
-                </button>
-              ) : null}
-            </div>
+            <DatePicker
+              aria-label="Filter from created date"
+              placeholder="From date"
+              value={fromDate}
+              onChange={(val) => {
+                setFromDate(val);
+                setPage(1);
+              }}
+              className="w-full lg:w-40"
+            />
+
+            <DatePicker
+              aria-label="Filter to created date"
+              placeholder="To date"
+              min={fromDate || undefined}
+              value={toDate}
+              onChange={(val) => {
+                setToDate(val);
+                setPage(1);
+              }}
+              className="w-full lg:w-40"
+            />
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={!hasActiveFilters}
+              onClick={handleResetFilters}
+              className="w-full sm:col-span-2 lg:w-auto"
+            >
+              Reset Filters
+            </Button>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead className="border-b border-border bg-surface">
               <tr>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Room
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Hotel &amp; Category
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Inspection Type
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Service Manager
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                  Checklist Progress
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
+                  Checklist
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
-                  Created Date
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
+                  Created
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-3 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Status
                 </th>
-                <th scope="col" className="px-4 py-3 text-center text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-3 py-3 text-right text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Action
                 </th>
               </tr>
@@ -471,59 +490,72 @@ export function RoomInspectionsClient({
               ) : (
                 paginatedInspections.map((row) => (
                   <tr key={row.id} className="transition-colors duration-150 hover:bg-surface">
-                    <td className="px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-on-surface tabular-nums">
+                    <td className="px-3 py-3 text-[13px] font-semibold whitespace-nowrap text-on-surface tabular-nums">
                       Room {row.roomNumber}
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
-                      {row.hotelName}
-                      {row.categoryName ? ` · ${row.categoryName}` : ""}
+                    <td
+                      className="max-w-[160px] px-3 py-3 text-[13px]"
+                      title={`${row.hotelName}${row.categoryName ? ` · ${row.categoryName}` : ""}`}
+                    >
+                      <div className="truncate font-medium text-on-surface">
+                        {row.hotelName}
+                      </div>
+                      {row.categoryName ? (
+                        <div className="truncate text-xs text-on-surface-muted">
+                          {row.categoryName}
+                        </div>
+                      ) : null}
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface">
+                    <td className="px-3 py-3 text-[13px] whitespace-nowrap text-on-surface">
                       {row.inspectionType}
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
+                    <td className="max-w-[120px] truncate px-3 py-3 text-[13px] text-on-surface-muted" title={row.inspectedByName || "Unassigned"}>
                       {row.inspectedByName || "Unassigned"}
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                    <td className="px-3 py-3 text-[13px] whitespace-nowrap text-on-surface tabular-nums">
                       {row.checklistTotal === 0
-                        ? "No checklist items"
+                        ? "No items"
                         : `${row.checklistVerified} / ${row.checklistTotal} verified`}
                     </td>
-                    <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted tabular-nums">
+                    <td className="px-3 py-3 text-[13px] whitespace-nowrap text-on-surface-muted tabular-nums">
                       {formatCreatedDate(row.createdAt)}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-3 py-3 whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${statusBadgeClasses(
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${statusBadgeClasses(
                           row.overallStatus,
                         )}`}
                       >
                         {row.overallStatus}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="px-3 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
                         <PermissionGate
                           permission={["room_inspections.update", "room_operations_audits.update"]}
                           hotelId={row.hotelId}
                         >
-                          <Link
+                          <Button
                             href="/dashboard/room-inspections/edit"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setRouteState("room-inspections", { id: row.id })}
-                            className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                            className="px-2.5"
                           >
                             Edit
-                          </Link>
+                          </Button>
                         </PermissionGate>
                         {row.overallStatus !== "Approved" ? (
-                          <button
+                          <Button
                             type="button"
+                            variant="primary"
+                            size="sm"
                             disabled={busyId === row.id}
                             onClick={() => void approveInspection(row)}
-                            className="h-8 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+                            className="px-2.5"
                           >
                             Approve Room
-                          </button>
+                          </Button>
                         ) : null}
                       </div>
                     </td>
@@ -556,29 +588,103 @@ export function RoomInspectionsClient({
           aria-labelledby="exception-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
         >
-          <div className="w-full max-w-md rounded-card border border-border bg-surface-card p-6 shadow-xl">
+          <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-card border border-border bg-surface-card p-6 shadow-xl">
             <h2 id="exception-modal-title" className="text-lg font-semibold text-on-surface">
               Authorised Exception Required
             </h2>
             <p className="mt-1 text-sm text-on-surface-muted">
-              Room {exceptionTarget.roomNumber} still has incomplete, damaged, or missing mandatory items:
+              Room {exceptionTarget.roomNumber} still has incomplete, damaged, or missing items
+              across its checklists:
             </p>
-            <ul className="mt-2 list-disc pl-5 text-xs text-error">
-              {exceptionTarget.items
-                .filter(
-                  (i) =>
-                    i.isMandatory &&
-                    i.conditionStatus !== "Verified" &&
-                    i.conditionStatus !== "Not Applicable",
-                )
-                .map((i) => (
-                  <li key={i.id}>
-                    {i.itemName} ({i.conditionStatus})
-                  </li>
-                ))}
-            </ul>
+
+            <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-1">
+              {(
+                [
+                  {
+                    label: "Assets",
+                    items: exceptionTarget.items.filter((i) => i.kind === "Asset"),
+                  },
+                  {
+                    label: "Amenities",
+                    items: exceptionTarget.items.filter((i) => i.kind !== "Asset"),
+                  },
+                ] as const
+              ).map((group) => {
+                const verifiedCount = group.items.filter(
+                  (i) => i.conditionStatus === "Verified" || i.conditionStatus === "Not Applicable",
+                ).length;
+                const sortedItems = [...group.items].sort(
+                  (a, b) => Number(isBlockingApprovalItem(b)) - Number(isBlockingApprovalItem(a)),
+                );
+
+                return (
+                  <div
+                    key={group.label}
+                    className="rounded-control border border-border bg-surface/60 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-on-surface">
+                        {group.label}
+                      </h3>
+                      <span className="text-xs text-on-surface-muted tabular-nums">
+                        {verifiedCount} / {group.items.length} verified
+                      </span>
+                    </div>
+
+                    {sortedItems.length === 0 ? (
+                      <p className="mt-1.5 text-xs text-on-surface-muted">
+                        No {group.label.toLowerCase()} configured for this room.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 divide-y divide-border/60">
+                        {sortedItems.map((item) => {
+                          const isBlocking = isBlockingApprovalItem(item);
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex flex-col gap-0.5 py-1.5 first:pt-0 last:pb-0"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-xs font-medium ${
+                                    isBlocking ? "text-error" : "text-on-surface"
+                                  }`}
+                                >
+                                  {item.itemName}
+                                  {!item.isMandatory ? (
+                                    <span className="ml-1 font-normal text-on-surface-muted">
+                                      (Optional)
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span
+                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${itemConditionBadgeClasses(
+                                    item.conditionStatus,
+                                  )}`}
+                                >
+                                  {item.conditionStatus}
+                                </span>
+                              </div>
+                              {item.remarks ? (
+                                <p className="text-[11px] text-on-surface-muted">
+                                  Issue: {item.remarks}
+                                </p>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
             <div className="mt-4 flex flex-col gap-1.5">
-              <label htmlFor="insp-exception-reason" className="text-xs font-medium text-on-surface">
+              <label
+                htmlFor="insp-exception-reason"
+                className="text-xs font-medium text-on-surface"
+              >
                 Exception Reason <span className="text-error">*</span>
               </label>
               <textarea
@@ -587,23 +693,26 @@ export function RoomInspectionsClient({
                 maxLength={300}
                 value={exceptionReason}
                 onChange={(e) => setExceptionReason(e.target.value)}
-                placeholder="Explain why approval is granted despite incomplete mandatory items..."
+                placeholder="Explain why approval is granted despite incomplete or flagged items..."
                 className="rounded-control border border-border bg-surface-card p-2.5 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
               />
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                   setExceptionTarget(null);
                   setExceptionReason("");
                 }}
-                className="h-9 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="primary"
+                size="sm"
                 disabled={!exceptionReason.trim() || busyId === exceptionTarget.id}
                 onClick={() =>
                   void approveInspection(exceptionTarget, {
@@ -611,22 +720,16 @@ export function RoomInspectionsClient({
                     exceptionReason: exceptionReason.trim(),
                   })
                 }
-                className="h-9 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
               >
                 Approve with Exception
-              </button>
+              </Button>
             </div>
           </div>
         </div>
       ) : null}
 
       {toast ? (
-        <div
-          role="status"
-          className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-control border border-border bg-on-surface px-4 py-3 text-[13px] font-medium text-surface-card shadow-lg"
-        >
-          {toast}
-        </div>
+        <Toast message={toast} variant="success" onDismiss={() => setToast(null)} />
       ) : null}
     </main>
   );

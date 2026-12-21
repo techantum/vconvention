@@ -97,8 +97,7 @@ export async function listPersistedPayments(
     .from(paymentTransactions)
     .innerJoin(hotels, eq(paymentTransactions.hotelId, hotels.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(paymentTransactions.createdAt))
-    .limit(200);
+    .orderBy(desc(paymentTransactions.createdAt));
 
   return rows.map((row) => ({
     ...row,

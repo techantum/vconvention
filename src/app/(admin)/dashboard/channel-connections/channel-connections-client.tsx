@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { setRouteState } from "@/lib/navigation/clean-route-state";
+import { Toast } from "@/components/ui/toast";
+import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import { findCatalogChannel } from "@/lib/ota/types";
 import { formatIstDateTime } from "@/lib/utils/indian-format";
 import type {
@@ -72,6 +74,12 @@ export function ChannelConnectionsClient({
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
     null,
   );
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
   const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
     const saved = window.localStorage.getItem("vconvention_ota_autosync_5m");
@@ -88,6 +96,7 @@ export function ChannelConnectionsClient({
       const query = hotelId === "all" ? "" : `?hotelId=${encodeURIComponent(hotelId)}`;
       const res = await fetch(`/api/ota/connections${query}`, {
         credentials: "same-origin",
+        cache: "no-store",
       });
       const json = await res.json();
       if (res.ok && json.ok) {
@@ -100,6 +109,24 @@ export function ChannelConnectionsClient({
     } finally {
       setLoadingHotel(false);
     }
+  }, []);
+
+  useEffect(() => {
+    const saved = getRouteState<{ hotelId?: string }>("channel-connections");
+    const savedHotelId =
+      saved.hotelId &&
+      (saved.hotelId === "all" || hotels.some((h) => h.id === saved.hotelId))
+        ? saved.hotelId
+        : null;
+    const effectiveHotelId = savedHotelId ?? initialHotelId;
+    if (savedHotelId && savedHotelId !== selectedHotelId) {
+      setSelectedHotelId(savedHotelId);
+    }
+    if (effectiveHotelId) {
+      void refreshOverview(effectiveHotelId);
+    }
+    // Run once on mount to bypass Next.js client router cache after create/edit/delete
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const hasEnabledChannels = overview.connections.some(
@@ -361,11 +388,12 @@ export function ChannelConnectionsClient({
             <span className="font-label text-label-md text-on-surface">Auto-Sync (5m)</span>
           </button>
 
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="md"
             disabled={syncingAll || connections.length === 0}
             onClick={handleSyncAll}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md whitespace-nowrap shrink-0 rounded-control bg-surface-card text-on-surface border border-border hover:bg-surface-muted transition-colors duration-state-change disabled:opacity-50"
           >
             <svg
               className={`w-4 h-4 text-on-surface-muted ${syncingAll ? "animate-spin" : ""}`}
@@ -380,15 +408,14 @@ export function ChannelConnectionsClient({
               <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
               <path d="M21 3v5h-5" />
             </svg>
-            <span className="font-label text-label-md">
-              {syncingAll ? "Syncing..." : "Sync All Channels"}
-            </span>
-          </button>
-          <button
+            <span>{syncingAll ? "Syncing..." : "Sync All Channels"}</span>
+          </Button>
+          <Button
             type="button"
+            variant="primary"
+            size="md"
             disabled={!selectedHotelId}
             onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-md whitespace-nowrap shrink-0 rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change disabled:opacity-50"
           >
             <svg
               className="w-4 h-4"
@@ -403,29 +430,17 @@ export function ChannelConnectionsClient({
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
-            <span className="font-label text-label-md">Connect Channel</span>
-          </button>
+            <span>Connect Channel</span>
+          </Button>
         </div>
       </div>
 
       {feedback ? (
-        <div
-          role="status"
-          className={`px-gutter-lg py-gutter-md rounded-control border font-body text-body-md flex items-center justify-between ${
-            feedback.type === "success"
-              ? "bg-success-container border-success/30 text-on-success-container"
-              : "bg-error-container border-error/30 text-on-error-container"
-          }`}
-        >
-          <span>{feedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="ml-4 text-xs underline opacity-80 hover:opacity-100"
-          >
-            Dismiss
-          </button>
-        </div>
+        <Toast
+          message={feedback.text}
+          variant={feedback.type}
+          onDismiss={() => setFeedback(null)}
+        />
       ) : null}
 
       {/* Summary KPI Strip (4 Cards) */}
@@ -639,13 +654,9 @@ export function ChannelConnectionsClient({
             Connect Booking.com, MakeMyTrip, Goibibo, Agoda, Expedia, or Airbnb via Channex to
             enable two-way room inventory and rate synchronization.
           </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-gutter-sm h-10 px-gutter-lg rounded-control bg-primary text-on-primary hover:bg-primary-hover transition-colors duration-state-change"
-          >
-            <span className="font-label text-label-md">+ Connect First Channel</span>
-          </button>
+          <Button type="button" variant="primary" size="md" onClick={openCreateModal}>
+            <span>+ Connect First Channel</span>
+          </Button>
         </section>
       ) : (
         <section

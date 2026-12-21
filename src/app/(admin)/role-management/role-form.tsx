@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
 import {
   normalizeLegacyPermissionKeys,
   ROLE_MODULE_ACTIONS,
@@ -150,27 +151,28 @@ export function RoleForm({
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
               Define role name and granular module permissions (View, Create, Edit, Disable) across
-              VCONVENTION.
+              the application.
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 xl:shrink-0">
-          <Link
-            href={backHref}
-            className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] leading-[18px] text-on-surface transition-colors hover:bg-surface-muted"
-          >
+          <Button href={backHref} variant="secondary" size="md">
             Cancel
-          </Link>
+          </Button>
           {!isProtectedSuperAdmin ? (
-            <PermissionGate permission={initialRole ? "roles.update" : "roles.create"}>
-              <button
+            <PermissionGate
+              permission={initialRole ? "roles.update" : "roles.create"}
+              hotelId={null}
+            >
+              <Button
                 type="submit"
                 form="role-form"
+                variant="primary"
+                size="md"
                 disabled={disabled}
-                className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] leading-[18px] font-medium text-on-primary transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {pending ? "Saving..." : initialRole ? "Save Role" : "Create Role"}
-              </button>
+              </Button>
             </PermissionGate>
           ) : null}
         </div>

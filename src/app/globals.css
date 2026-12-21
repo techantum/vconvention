@@ -112,8 +112,18 @@ label:has(
 
 label:has(> :is(input[required]:not([type="checkbox"]), select[required], textarea[required])):not(
     :has(.text-error)
+  ) {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.25rem;
+}
+
+label:has(> :is(input[required]:not([type="checkbox"]), select[required], textarea[required])):not(
+    :has(.text-error)
   )::after {
-  content: " *";
+  content: "*";
   color: var(--color-error);
   order: 1;
 }
@@ -123,6 +133,17 @@ label:has(> :is(input[required]:not([type="checkbox"]), select[required], textar
   )
   > :is(input[required]:not([type="checkbox"]), select[required], textarea[required]) {
   order: 2;
+  flex-basis: 100%;
+  width: 100%;
+}
+
+label:has(> :is(input[required]:not([type="checkbox"]), select[required], textarea[required])):not(
+    :has(.text-error)
+  )
+  > :is(input[required]:not([type="checkbox"]), select[required], textarea[required])
+  ~ * {
+  order: 3;
+  flex-basis: 100%;
 }
 
 input[type="color"].vc-color-picker {

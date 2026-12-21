@@ -47,11 +47,13 @@ export function LoginForm() {
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4">
-      <label
-        className="grid gap-1.5 text-[13px] leading-[18px] font-medium !text-white/90"
-        htmlFor="email"
-      >
-        Email address
+      <div className="grid gap-1.5">
+        <label
+          className="text-[13px] leading-[18px] font-medium !text-white/90"
+          htmlFor="email"
+        >
+          Email address
+        </label>
         <input
           id="email"
           name="email"
@@ -62,14 +64,16 @@ export function LoginForm() {
           placeholder="name@hotel.com"
           className={fieldClassName}
         />
-      </label>
+      </div>
 
-      <label
-        className="grid gap-1.5 text-[13px] leading-[18px] font-medium !text-white/90"
-        htmlFor="password"
-      >
-        Password
-        <span className="relative block">
+      <div className="grid gap-1.5">
+        <label
+          className="text-[13px] leading-[18px] font-medium !text-white/90"
+          htmlFor="password"
+        >
+          Password
+        </label>
+        <div className="relative">
           <input
             id="password"
             name="password"
@@ -117,8 +121,8 @@ export function LoginForm() {
               </svg>
             )}
           </button>
-        </span>
-      </label>
+        </div>
+      </div>
 
       <div className="flex items-center justify-between pt-0.5 text-xs">
         <label className="inline-flex cursor-pointer items-center gap-2 !text-white/80 select-none">

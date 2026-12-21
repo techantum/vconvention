@@ -50,9 +50,13 @@ const DROPDOWN_USAGE_MAP: Record<string, readonly DropdownUsageTarget[]> = {
   shift_window: [
     { label: "Service Manager Assignments", href: "/dashboard/service-manager-assignments" },
     { label: "Add Service Assignment", href: "/dashboard/add-service-assignment" },
+    { label: "Employee Management", href: "/dashboard/employee-management" },
   ],
   id_proof_type: [
     { label: "Walk-In Booking", href: "/dashboard/walk-in-booking" },
+  ],
+  employee_role: [
+    { label: "Employee Management", href: "/dashboard/employee-management" },
   ],
 };
 

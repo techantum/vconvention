@@ -97,11 +97,18 @@ export async function GET(
       .from(roomInspectionVerificationItems)
       .where(eq(roomInspectionVerificationItems.verificationId, validId));
 
+    const checklistTotal = items.length;
+    const checklistVerified = items.filter(
+      (i) => i.conditionStatus === "Verified" || i.conditionStatus === "Not Applicable",
+    ).length;
+
     return apiSuccess({
       inspection: {
         ...row,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
+        checklistTotal,
+        checklistVerified,
         items,
       },
     });
@@ -163,6 +170,9 @@ export async function PATCH(
 
       if (body.items && body.items.length > 0) {
         for (const item of body.items) {
+          const shouldClearRemarks =
+            item.remarks === undefined &&
+            (item.conditionStatus === "Verified" || item.conditionStatus === "Not Applicable");
           await tx
             .update(roomInspectionVerificationItems)
             .set({
@@ -172,7 +182,11 @@ export async function PATCH(
               ...(item.conditionStatus !== undefined
                 ? { conditionStatus: item.conditionStatus }
                 : {}),
-              ...(item.remarks !== undefined ? { remarks: item.remarks } : {}),
+              ...(item.remarks !== undefined
+                ? { remarks: item.remarks }
+                : shouldClearRemarks
+                  ? { remarks: null }
+                  : {}),
             })
             .where(eq(roomInspectionVerificationItems.id, item.id));
         }
@@ -188,23 +202,25 @@ export async function PATCH(
         body.overallStatus === "Passed" ||
         body.roomStatus === "available";
 
-      const incompleteMandatory = items.filter(
+      const blockingItems = items.filter(
         (item) =>
-          item.isMandatory &&
-          item.conditionStatus !== "Verified" &&
-          item.conditionStatus !== "Not Applicable",
+          item.conditionStatus === "Damaged" ||
+          item.conditionStatus === "Missing" ||
+          (item.isMandatory &&
+            item.conditionStatus !== "Verified" &&
+            item.conditionStatus !== "Not Applicable"),
       );
 
       const grantException =
         Boolean(body.exceptionApproved) && Boolean(body.exceptionReason?.trim());
 
-      if (explicitApprovalOrReady && incompleteMandatory.length > 0 && !grantException) {
-        const names = incompleteMandatory.map((i) => i.itemName).slice(0, 5).join(", ");
-        const suffix = incompleteMandatory.length > 5 ? "..." : "";
+      if (explicitApprovalOrReady && blockingItems.length > 0 && !grantException) {
+        const names = blockingItems.map((i) => i.itemName).slice(0, 5).join(", ");
+        const suffix = blockingItems.length > 5 ? "..." : "";
         throw new AppError(
           400,
           "MANDATORY_ITEMS_INCOMPLETE",
-          `Mandatory items must be Verified or Not Applicable before approving or marking the room available (or grant an authorised exception with a reason): ${names}${suffix}`,
+          `Incomplete, damaged, or missing items must be resolved before approving or marking the room available (or grant an authorised exception with a reason): ${names}${suffix}`,
         );
       }
 
@@ -214,7 +230,7 @@ export async function PATCH(
       const autoDowngradedStatus =
         body.overallStatus === undefined &&
         (existing.overallStatus === "Approved" || existing.overallStatus === "Passed") &&
-        incompleteMandatory.length > 0
+        blockingItems.length > 0
           ? hasFlaggedIssue
             ? "Issues Flagged"
             : "In Progress"

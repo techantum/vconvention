@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { InvoiceFolioButton, type InvoiceFolioData } from "./invoice-folio-button";
@@ -48,6 +49,8 @@ export function InvoicesClient({
   const [gstFilter, setGstFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [billingFilter, setBillingFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const filteredInvoices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -81,6 +84,13 @@ export function InvoicesClient({
     });
   }, [billingFilter, gstFilter, hotelFilter, invoices, search, statusFilter]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedInvoices = useMemo(
+    () => filteredInvoices.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredInvoices, pageSize, safePage],
+  );
+
   return (
     <section className="overflow-hidden rounded-card border border-border bg-surface-card">
       <div className="flex flex-col gap-gutter-md border-b border-border p-gutter-lg lg:flex-row lg:items-center lg:justify-between">
@@ -102,14 +112,20 @@ export function InvoicesClient({
             placeholder="Search invoice no., guest, or booking"
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
           />
         </label>
         <div className="flex flex-wrap gap-gutter-md">
           <Select
             aria-label="Filter by Organisation"
             value={hotelFilter}
-            onChange={(e) => setHotelFilter(e.target.value)}
+            onChange={(e) => {
+              setHotelFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-44"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -124,7 +140,10 @@ export function InvoicesClient({
           <Select
             aria-label="Invoice status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-36"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -137,7 +156,10 @@ export function InvoicesClient({
           <Select
             aria-label="GST slab"
             value={gstFilter}
-            onChange={(e) => setGstFilter(e.target.value)}
+            onChange={(e) => {
+              setGstFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-36"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -151,7 +173,10 @@ export function InvoicesClient({
           <Select
             aria-label="Billing type"
             value={billingFilter}
-            onChange={(e) => setBillingFilter(e.target.value)}
+            onChange={(e) => {
+              setBillingFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-40"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -188,14 +213,14 @@ export function InvoicesClient({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {filteredInvoices.length === 0 ? (
+            {paginatedInvoices.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
                   No invoices found. Click &ldquo;Generate Invoice&rdquo; to create an invoice from a booking.
                 </td>
               </tr>
             ) : (
-              filteredInvoices.map((invoice) => {
+              paginatedInvoices.map((invoice) => {
                 const badge = STATUS_BADGE[invoice.status] ?? STATUS_BADGE.draft;
                 const isEditable = invoice.status === "draft";
                 return (
@@ -274,6 +299,17 @@ export function InvoicesClient({
           </tbody>
         </table>
       </div>
+      <Pagination
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={filteredInvoices.length}
+        onPageChange={setPage}
+        onPageSizeChange={(nextSize) => {
+          setPageSize(nextSize);
+          setPage(1);
+        }}
+        itemLabel="invoices"
+      />
     </section>
   );
 }

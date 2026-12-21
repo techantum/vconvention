@@ -9,8 +9,8 @@ import {
 export async function GET(request: Request) {
   try {
     const session = await requireSession(request.headers);
-    await requireGlobalManagementPermission(session.user.id, "roles.view");
-    return apiSuccess({ roles: await listManagedRoles() });
+    const access = await requireGlobalManagementPermission(session.user.id, "roles.view");
+    return apiSuccess({ roles: await listManagedRoles(access) });
   } catch (error) {
     return toErrorResponse(error);
   }

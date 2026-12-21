@@ -175,108 +175,130 @@ function OptionFormContent({ mode }: { mode: "create" | "edit" }) {
         </Button>
       </div>
 
-      <section className="w-full max-w-full rounded-card border border-border bg-surface-card p-gutter-xl">
+      <section className="w-full max-w-4xl rounded-card border border-border bg-surface-card p-gutter-lg sm:p-gutter-xl shadow-xs">
         {loading ? (
-          <p className="py-6 text-center font-body text-body-md text-on-surface-muted">
+          <p className="py-8 text-center font-body text-body-md text-on-surface-muted">
             Loading dropdown option...
           </p>
         ) : (
-          <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-gutter-lg">
-            {mode === "create" && categories.length > 0 ? (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="opt-category" className="font-label text-label-md text-on-surface">
-                  Dropdown Category
-                </label>
-                <Select
-                  id="opt-category"
-                  value={selectedCategoryId}
-                  onChange={(e) => setSelectedCategoryId(e.target.value)}
-                  wrapperClassName="relative w-full"
-                  className="h-10 pl-gutter-md pr-9"
-                  iconClassName="w-4 h-4 right-3"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            ) : null}
-
-            {selectedCategory?.key === "item_type" ? (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
-                  Value Key
-                </label>
-                <Select
-                  id="opt-item-type"
-                  value={form.itemType ?? ""}
-                  onChange={(e) => setForm((f) => ({ ...f, itemType: e.target.value }))}
-                  wrapperClassName="relative w-full"
-                  className="h-10 pl-gutter-md pr-9"
-                  iconClassName="w-4 h-4 right-3"
-                >
-                  <option value="">Select type</option>
-                  <option value="Asset">Asset</option>
-                  <option value="Amenity">Amenity</option>
-                </Select>
-              </div>
-            ) : null}
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
+          <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-gutter-xl">
+            <div className="pb-gutter-md border-b border-border">
+              <h2 className="font-section text-section-heading text-on-surface">
+                Option Details
+              </h2>
+              <p className="font-supporting text-supporting-sm text-on-surface-muted mt-0.5">
                 {selectedCategory?.key === "item_type"
-                  ? "Item Type"
-                  : selectedCategory?.key === "bedding_configuration"
-                    ? "Bedding Type"
-                    : selectedCategory?.key === "default_meal_plan"
-                      ? "Meal Plan"
-                      : selectedCategory?.key === "shift_window"
-                        ? "Shift Window"
-                        : selectedCategory?.name ?? "Option Label"}{" "}
-                <span className="text-error">*</span>
-              </label>
-              <input
-                id="opt-label"
-                type="text"
-                value={form.label}
-                onChange={(e) => {
-                  const label = e.target.value;
-                  setForm((f) => ({
-                    ...f,
-                    label,
-                    value: slugifyDropdownKey(label),
-                  }));
-                }}
-                placeholder={
-                  selectedCategory?.key === "bedding_configuration"
-                    ? "Enter bedding type"
-                    : selectedCategory?.key === "default_meal_plan"
-                      ? "Enter meal plan"
-                      : selectedCategory?.key === "inspection_type"
-                        ? "Enter inspection type"
-                        : selectedCategory?.key === "shift_window"
-                          ? "Enter shift window (e.g., Morning Shift (07:00 – 15:00))"
-                          : "Enter option label"
-                }
-                className="h-10 px-gutter-md rounded-control bg-surface-card text-on-surface border border-border font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-              />
-              {errors.label ? (
-                <span className="font-supporting text-supporting-sm text-error">
-                  {errors.label}
-                </span>
-              ) : null}
+                  ? "Configure the classification and display label for this room asset or amenity type."
+                  : "Enter the option label that will appear in dropdown menus across the application."}
+              </p>
             </div>
 
-            <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-md">
-              <Button href="/dashboard/dropdown-settings" variant="secondary" size="md" className="cursor-pointer">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+              {mode === "create" && categories.length > 0 ? (
+                <div className="flex flex-col gap-1.5 md:col-span-2">
+                  <label htmlFor="opt-category" className="font-label text-label-md text-on-surface">
+                    Dropdown Category
+                  </label>
+                  <Select
+                    id="opt-category"
+                    value={selectedCategoryId}
+                    onChange={(e) => setSelectedCategoryId(e.target.value)}
+                    wrapperClassName="relative w-full"
+                    className="h-10 w-full pl-gutter-md pr-9"
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : null}
+
+              {selectedCategory?.key === "item_type" ? (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="opt-item-type" className="font-label text-label-md text-on-surface">
+                    Value Key
+                  </label>
+                  <Select
+                    id="opt-item-type"
+                    value={form.itemType ?? ""}
+                    onChange={(e) => setForm((f) => ({ ...f, itemType: e.target.value }))}
+                    wrapperClassName="relative w-full"
+                    className="h-10 w-full pl-gutter-md pr-9"
+                    iconClassName="w-4 h-4 right-3"
+                  >
+                    <option value="">Select type</option>
+                    <option value="Asset">Asset</option>
+                    <option value="Amenity">Amenity</option>
+                  </Select>
+                </div>
+              ) : null}
+
+              <div
+                className={`flex flex-col gap-1.5 ${
+                  selectedCategory?.key === "item_type" ? "" : "md:col-span-2"
+                }`}
+              >
+                <label htmlFor="opt-label" className="font-label text-label-md text-on-surface">
+                  {selectedCategory?.key === "item_type"
+                    ? "Item Type"
+                    : selectedCategory?.key === "bedding_configuration"
+                      ? "Bedding Type"
+                      : selectedCategory?.key === "default_meal_plan"
+                        ? "Meal Plan"
+                        : selectedCategory?.key === "shift_window"
+                          ? "Shift Window"
+                          : selectedCategory?.name ?? "Option Label"}{" "}
+                  <span className="text-error">*</span>
+                </label>
+                <input
+                  id="opt-label"
+                  type="text"
+                  aria-invalid={Boolean(errors.label)}
+                  value={form.label}
+                  onChange={(e) => {
+                    const label = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      label,
+                      value: slugifyDropdownKey(label),
+                    }));
+                  }}
+                  placeholder={
+                    selectedCategory?.key === "bedding_configuration"
+                      ? "Enter bedding type"
+                      : selectedCategory?.key === "default_meal_plan"
+                        ? "Enter meal plan"
+                        : selectedCategory?.key === "inspection_type"
+                          ? "Enter inspection type"
+                          : selectedCategory?.key === "shift_window"
+                            ? "Enter shift window (e.g., Morning Shift (07:00 – 15:00))"
+                            : "Enter option label"
+                  }
+                  className={`h-10 w-full px-gutter-md rounded-control bg-surface-card text-on-surface border font-body text-body-md focus:outline-none focus:ring-2 transition-colors ${
+                    errors.label
+                      ? "border-error focus:border-error focus:ring-error/20"
+                      : "border-border focus:border-primary focus:ring-primary/20"
+                  }`}
+                />
+                {errors.label ? (
+                  <span className="font-supporting text-supporting-sm text-error">
+                    {errors.label}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="pt-gutter-md border-t border-border flex items-center justify-end gap-gutter-sm sm:gap-gutter-md">
+              <Button href="/dashboard/dropdown-settings" variant="secondary" size="md">
                 Cancel
               </Button>
               <PermissionGate
                 permission={mode === "edit" ? "dropdown_settings.update" : "dropdown_settings.create"}
               >
-                <Button type="submit" variant="primary" size="md" disabled={saving} className="cursor-pointer">
+                <Button type="submit" variant="primary" size="md" disabled={saving}>
                   {saving ? "Saving..." : mode === "edit" ? "Save Option" : "Add Option"}
                 </Button>
               </PermissionGate>

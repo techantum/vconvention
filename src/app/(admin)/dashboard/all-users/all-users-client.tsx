@@ -1,9 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createUserSlugMap } from "@/lib/users/user-slug";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/select";
+import { Toast, type ToastVariant } from "@/components/ui/toast";
 import { getErrorMessage, readApiData } from "../user-management-api";
 
 type ManagedUser = {
@@ -77,16 +80,25 @@ async function fetchUsersAndRoles() {
   return { users: userData.users, roles };
 }
 
-export function AllUsersClient() {
+export function AllUsersClient({ currentUserId }: { currentUserId?: string }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [roles, setRoles] = useState<ManagedRole[]>([]);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [notice, setNotice] = useState("");
+  const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const load = useCallback(async () => {
     try {
@@ -140,9 +152,18 @@ export function AllUsersClient() {
       return matchesSearch && matchesRole && matchesStatus;
     });
   }, [roleFilter, search, statusFilter, users]);
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedUsers = useMemo(
+    () => filteredUsers.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredUsers, pageSize, safePage],
+  );
   const userSlugById = useMemo(() => createUserSlugMap(users), [users]);
 
   async function toggleUserStatus(user: ManagedUser) {
+    if (user.status === "active" && currentUserId && user.id === currentUserId) {
+      return;
+    }
     if (
       user.status === "active" &&
       user.assignments.some((assignment) => assignment.roleKey === "super_admin")
@@ -165,8 +186,14 @@ export function AllUsersClient() {
         "Unable to update account.",
       );
       await load();
+      setToast({
+        message: `${user.name} ${nextStatus === "active" ? "enabled" : "disabled"}.`,
+        variant: "success",
+      });
     } catch (error) {
-      setNotice(getErrorMessage(error, "Unable to update account."));
+      const message = getErrorMessage(error, "Unable to update account.");
+      setNotice(message);
+      setToast({ message, variant: "error" });
     } finally {
       setPendingUserId(null);
     }
@@ -180,16 +207,13 @@ export function AllUsersClient() {
             All Users
           </h1>
           <p className="text-sm text-on-surface-muted">
-            Manage V Convention staff accounts, assigned roles, and login status.
+            Manage staff accounts, assigned roles, and login status.
           </p>
         </div>
         <PermissionGate permission="users.create">
-          <Link
-            href="/dashboard/users/create"
-            className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-          >
+          <Button href="/dashboard/users/create" variant="primary" size="md">
             Create User
-          </Link>
+          </Button>
         </PermissionGate>
       </div>
 
@@ -210,17 +234,24 @@ export function AllUsersClient() {
           <input
             type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
             placeholder="Search name or email..."
             aria-label="Search staff users"
             className="h-10 w-64 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
           />
           <div className="flex flex-wrap items-center gap-3">
-            <select
+            <Select
               aria-label="Filter by Role"
               value={roleFilter}
-              onChange={(event) => setRoleFilter(event.target.value)}
-              className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              onChange={(event) => {
+                setRoleFilter(event.target.value);
+                setPage(1);
+              }}
+              wrapperClassName="relative inline-flex items-center min-w-[160px]"
+              className="w-full"
             >
               <option value="all">All Roles</option>
               {roles.map((role) => (
@@ -228,17 +259,22 @@ export function AllUsersClient() {
                   {role.name}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="Filter by Status"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="h-10 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setPage(1);
+              }}
+              wrapperClassName="relative inline-flex items-center min-w-[150px]"
+              className="w-full"
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
+              <option value="invited">Invited</option>
               <option value="suspended">Suspended</option>
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -288,16 +324,33 @@ export function AllUsersClient() {
               ) : loadFailed ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-10 text-center text-sm text-on-surface-muted">
-                    Unable to display users.
+                    <div className="flex flex-col items-center gap-3">
+                      <span>Unable to display users.</span>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
+                        Retry
+                      </Button>
+                    </div>
                   </td>
                 </tr>
-              ) : filteredUsers.length ? (
-                filteredUsers.map((user) => {
-                  const assignment = user.assignments[0];
+              ) : paginatedUsers.length ? (
+                paginatedUsers.map((user) => {
                   const isSuperAdmin = user.assignments.some(
                     (item) => item.roleKey === "super_admin",
                   );
+                  const isCurrentUser = Boolean(currentUserId && user.id === currentUserId);
                   const isEnabled = user.status === "active";
+                  const isInvited = user.status === "invited";
+                  const isToggleDisabled =
+                    pendingUserId === user.id ||
+                    (isSuperAdmin && isEnabled) ||
+                    (isCurrentUser && isEnabled);
+                  const toggleLabel = isSuperAdmin
+                    ? isEnabled
+                      ? "Super Admin account cannot be disabled"
+                      : "Enable Super Admin account"
+                    : isCurrentUser && isEnabled
+                      ? "You cannot disable your own account"
+                      : `${isEnabled ? "Disable" : "Enable"} ${user.name}`;
                   return (
                     <tr key={user.id} className="hover:bg-surface">
                       <td className="whitespace-nowrap px-4 py-3">
@@ -305,12 +358,26 @@ export function AllUsersClient() {
                         <p className="text-xs text-on-surface-muted">{user.email}</p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-sm text-on-surface">
-                        {assignment ? assignment.roleName : "No role"}
-                        {assignment?.hotelName ? (
-                          <span className="block text-on-surface-muted">
-                            {assignment.hotelName}
-                          </span>
-                        ) : null}
+                        {user.assignments.length > 0 ? (
+                          <div className="flex flex-col gap-1">
+                            {user.assignments.map((assignment, index) => (
+                              <div key={`${assignment.roleId}-${assignment.hotelName ?? "global"}-${index}`}>
+                                <span>{assignment.roleName}</span>
+                                {assignment.roleKey === "super_admin" ? (
+                                  <span className="block text-xs text-on-surface-muted">
+                                    All Hotels
+                                  </span>
+                                ) : assignment.hotelName ? (
+                                  <span className="block text-xs text-on-surface-muted">
+                                    {assignment.hotelName}
+                                  </span>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          "No role"
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-sm text-on-surface-muted">
                         {user.lastLoginAt ? (
@@ -328,23 +395,9 @@ export function AllUsersClient() {
                               type="button"
                               role="switch"
                               aria-checked={isEnabled}
-                              aria-label={
-                                isSuperAdmin
-                                  ? isEnabled
-                                    ? "Super Admin account cannot be disabled"
-                                    : "Enable Super Admin account"
-                                  : `${isEnabled ? "Disable" : "Enable"} ${user.name}`
-                              }
-                              title={
-                                isSuperAdmin
-                                  ? isEnabled
-                                    ? "Super Admin account cannot be disabled"
-                                    : "Enable Super Admin account"
-                                  : `${isEnabled ? "Disable" : "Enable"} ${user.name}`
-                              }
-                              disabled={
-                                pendingUserId === user.id || (isSuperAdmin && isEnabled)
-                              }
+                              aria-label={toggleLabel}
+                              title={toggleLabel}
+                              disabled={isToggleDisabled}
                               onClick={() => void toggleUserStatus(user)}
                               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60 ${
                                 isEnabled
@@ -367,27 +420,31 @@ export function AllUsersClient() {
                                 ? "Enabled"
                                 : isSuperAdmin
                                   ? "Enable Required"
-                                  : "Disabled"}
+                                  : isInvited
+                                    ? "Invited"
+                                    : "Disabled"}
                           </span>
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
+                        <div className="inline-flex items-center justify-end gap-2">
                           <PermissionGate permission="audit_logs.view">
-                            <Link
+                            <Button
                               href={`/dashboard/audit-logs?userId=${encodeURIComponent(user.id)}`}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                              variant="secondary"
+                              size="sm"
                             >
                               Activity
-                            </Link>
+                            </Button>
                           </PermissionGate>
                           <PermissionGate permission="users.update">
-                            <Link
+                            <Button
                               href={`/dashboard/users/${encodeURIComponent(userSlugById.get(user.id) ?? user.id)}/edit`}
-                              className="inline-flex h-8 items-center rounded-control border border-border bg-surface-card px-3 text-xs text-on-surface hover:bg-surface-muted"
+                              variant="secondary"
+                              size="sm"
                             >
                               Edit
-                            </Link>
+                            </Button>
                           </PermissionGate>
                         </div>
                       </td>
@@ -404,7 +461,27 @@ export function AllUsersClient() {
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          page={safePage}
+          pageSize={pageSize}
+          totalItems={filteredUsers.length}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+          itemLabel="users"
+        />
       </section>
+
+      {toast ? (
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
+      ) : null}
     </main>
   );
 }

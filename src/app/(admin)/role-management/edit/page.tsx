@@ -5,10 +5,11 @@ import { getServerRouteState } from "@/lib/navigation/server-route-state";
 import {
   listManagedRoles,
   requireGlobalManagementPermission,
+  requireStrictGlobalPermission,
 } from "@/server/services/management-service";
 import { getBrandingForThemeOrDefault } from "@/server/services/branding-service";
 import { RoleForm } from "../role-form";
-import { RoleManagementShell } from "../role-management-shell";
+import { getUserInitials, RoleManagementShell } from "../role-management-shell";
 
 export const instant = false;
 
@@ -25,9 +26,10 @@ export default async function EditRolePage({
   const requestedRoleId =
     (Array.isArray(query.roleId) ? query.roleId[0] : query.roleId) ?? routeState.roleId;
 
+  let access;
   try {
-    await requireGlobalManagementPermission(session.user.id, "roles.view");
-    await requireGlobalManagementPermission(session.user.id, "roles.update");
+    access = await requireGlobalManagementPermission(session.user.id, "roles.view");
+    await requireStrictGlobalPermission(session.user.id, "roles.update");
   } catch (error) {
     if (error instanceof AppError && error.status === 403) {
       return (
@@ -42,7 +44,7 @@ export default async function EditRolePage({
   }
 
   const [roles, permissions, branding] = await Promise.all([
-    listManagedRoles(),
+    listManagedRoles(access),
     Promise.resolve(allPermissionDefinitions()),
     getBrandingForThemeOrDefault(),
   ]);
@@ -56,7 +58,11 @@ export default async function EditRolePage({
       : null;
 
   return (
-    <RoleManagementShell activeHref="/dashboard/roles-permissions" branding={branding}>
+    <RoleManagementShell
+      activeHref="/dashboard/roles-permissions"
+      branding={branding}
+      userInitials={getUserInitials(session.user.name, session.user.email)}
+    >
       <RoleForm
         key={selectedRole?.id ?? "edit"}
         initialRole={selectedRole ?? null}

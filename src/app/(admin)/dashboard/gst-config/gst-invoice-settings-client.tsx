@@ -3,14 +3,14 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import { Select } from "@/components/ui/select";
+// import { Select } from "@/components/ui/select";
 import type { GstInvoiceSettingsData } from "@/server/services/gst-settings-service";
 
-const RESET_SEQUENCE_OPTIONS = [
-  "Never",
-  "Every financial year",
-  "Every calendar year",
-] as const;
+// const RESET_SEQUENCE_OPTIONS = [
+//   "Never",
+//   "Every financial year",
+//   "Every calendar year",
+// ] as const;
 
 const controlClass =
   "h-10 rounded-control border border-border bg-surface-card px-gutter-md text-body-md text-on-surface focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
@@ -143,7 +143,7 @@ export function GstInvoiceSettingsClient({
           GST Tax &amp; Registration
         </h2>
         <div className="grid gap-gutter-md md:grid-cols-3">
-          <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
+          {/* <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
             Default Property GSTIN
             <input
               type="text"
@@ -162,7 +162,7 @@ export function GstInvoiceSettingsClient({
               onChange={(e) => setAccommodationHsnCode(e.target.value)}
               className={controlClass}
             />
-          </label>
+          </label> */}
           <label className="flex flex-col gap-gutter-xs font-label text-label-md text-on-surface">
             GST tax percentage (%)
             <input
@@ -184,7 +184,7 @@ export function GstInvoiceSettingsClient({
         </div>
       </section>
 
-      <section className="flex flex-col gap-gutter-md">
+      {/* <section className="flex flex-col gap-gutter-md">
         <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">
           Invoice Numbering &amp; Terms
         </h2>
@@ -241,7 +241,7 @@ export function GstInvoiceSettingsClient({
             />
           </label>
         </div>
-      </section>
+      </section> */}
 
       <section className="flex flex-col gap-gutter-md">
         <h2 className="border-b border-border pb-gutter-sm font-section text-section-heading text-on-surface">

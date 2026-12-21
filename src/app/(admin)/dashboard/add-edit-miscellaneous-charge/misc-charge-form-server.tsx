@@ -1,4 +1,5 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
+import Link from "next/link";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requirePageSession } from "@/lib/auth/session";
 import { DEFAULT_BRANDING_THEME } from "@/lib/branding/theme";
@@ -25,8 +26,8 @@ import {
 import type { MiscChargeRecord } from "../misc-charges/misc-charges-client";
 
 function initialsFor(name: string | null | undefined) {
-  const parts = (name ?? "SA").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "SA";
+  const parts = (name ?? "U").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
@@ -64,6 +65,7 @@ async function loadFormContext(allowedHotels: "all" | string[]): Promise<{
       })
       .from(rooms)
       .innerJoin(hotels, eq(rooms.hotelId, hotels.id))
+      .where(and(eq(rooms.isActive, true), eq(hotels.status, "active")))
       .orderBy(asc(hotels.name), asc(rooms.roomNumber)),
     db
       .select({
@@ -175,15 +177,41 @@ export async function MiscChargeFormPageContent({ chargeId }: { chargeId?: strin
   const session = await requirePageSession();
   const access = await requireMiscChargesAccess(session.user.id).catch(() => null);
   const allowedHotels = access ? allowedMiscChargeHotels(access) : [];
+  const hasAccess = Boolean(access) && (allowedHotels === "all" || allowedHotels.length > 0);
 
-  const [branding, ctx] = await Promise.all([
-    getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME),
-    loadFormContext(allowedHotels).catch(() => ({
-      bookingRoomOptions: [],
-      existingCharges: [],
-      inspectionItems: [],
-    })),
-  ]);
+  const branding = await getBrandingForTheme().catch(() => DEFAULT_BRANDING_THEME);
+
+  if (!hasAccess) {
+    return (
+      <DashboardShell
+        branding={branding}
+        activeGroupId="hotel-management"
+        activeHref="/dashboard/misc-charges"
+        userInitials={initialsFor(session.user.name)}
+      >
+        <main className="flex flex-1 flex-col gap-4 p-4 sm:p-6">
+          <Link
+            href="/dashboard/misc-charges"
+            className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-on-surface-muted hover:text-primary"
+          >
+            <span>&larr; Back to Miscellaneous Charges</span>
+          </Link>
+          <div
+            role="alert"
+            className="rounded-card border border-error/30 bg-error-container/40 p-6 text-sm text-on-error-container"
+          >
+            You do not have permission to manage miscellaneous charges.
+          </div>
+        </main>
+      </DashboardShell>
+    );
+  }
+
+  const ctx = await loadFormContext(allowedHotels).catch(() => ({
+    bookingRoomOptions: [],
+    existingCharges: [],
+    inspectionItems: [],
+  }));
 
   return (
     <DashboardShell

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
@@ -132,6 +134,8 @@ export function OtaReservationsClient({
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState("all");
   const [syncStateFilter, setSyncStateFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Assign room modal
   const [assigning, setAssigning] = useState<OtaReservation | null>(null);
@@ -553,7 +557,10 @@ export function OtaReservationsClient({
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search OTA ref, ID, or guest..."
               aria-label="Search OTA reservations"
               className="h-10 w-full max-w-xs rounded-control border border-border bg-surface px-3 text-sm text-on-surface placeholder:text-on-surface-muted"
@@ -563,7 +570,10 @@ export function OtaReservationsClient({
               <Select
                 aria-label="Filter by Channel"
                 value={channelFilter}
-                onChange={(e) => setChannelFilter(e.target.value)}
+                onChange={(e) => {
+                  setChannelFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="text-sm"
               >
                 <option value="all">All Channels</option>
@@ -577,7 +587,10 @@ export function OtaReservationsClient({
               <Select
                 aria-label="Filter by Sync Status"
                 value={syncStateFilter}
-                onChange={(e) => setSyncStateFilter(e.target.value)}
+                onChange={(e) => {
+                  setSyncStateFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="text-sm"
               >
                 <option value="all">All Sync States</option>
@@ -609,19 +622,17 @@ export function OtaReservationsClient({
               </p>
               {reservations.length === 0 ? (
                 <div className="mt-4 flex justify-center gap-3">
-                  <Link
-                    href="/dashboard/channel-connections"
-                    className="inline-flex h-10 items-center rounded-control border border-border px-4 text-sm font-medium text-on-surface hover:bg-surface-muted"
-                  >
+                  <Button href="/dashboard/channel-connections" variant="secondary" size="md">
                     Channel Connections
-                  </Link>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="primary"
+                    size="md"
                     onClick={() => void handlePullBookings()}
-                    className="inline-flex h-10 items-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:opacity-90"
                   >
                     Pull OTA Bookings
-                  </button>
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -643,7 +654,14 @@ export function OtaReservationsClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredReservations.map((r) => {
+                  {filteredReservations
+                    .slice(
+                      (Math.min(page, Math.max(1, Math.ceil(filteredReservations.length / pageSize))) - 1) *
+                        pageSize,
+                      Math.min(page, Math.max(1, Math.ceil(filteredReservations.length / pageSize))) *
+                        pageSize,
+                    )
+                    .map((r) => {
                     const badge = syncBadge(r.syncState);
                     const isRetrying = retryingId === r.id;
 
@@ -742,6 +760,18 @@ export function OtaReservationsClient({
               </table>
             </div>
           )}
+
+          <Pagination
+            page={Math.min(page, Math.max(1, Math.ceil(filteredReservations.length / pageSize)))}
+            pageSize={pageSize}
+            totalItems={filteredReservations.length}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+            itemLabel="reservations"
+          />
 
           {/* Footer count */}
           <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-on-surface-muted">

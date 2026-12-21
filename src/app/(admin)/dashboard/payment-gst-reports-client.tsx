@@ -41,7 +41,15 @@ function classifyPaymentMode(method: string, flow?: string): PaymentModeBucket {
 
 function normalizeStatusKey(status: string): string {
   const s = status.toLowerCase();
-  if (s === "succeeded" || s === "captured" || s === "settled") return "captured";
+  if (
+    s === "succeeded" ||
+    s === "captured" ||
+    s === "settled" ||
+    s === "partial" ||
+    s === "partially_refunded"
+  ) {
+    return "captured";
+  }
   if (s === "refunded") return "refunded";
   if (s === "failed" || s === "cancelled") return "failed";
   return "pending";
@@ -141,41 +149,186 @@ export function PaymentGstReportsClient({
     return { filtered, rows };
   }, [snapshot.payments, hotelId, dateRange, modeFilter, statusFilter]);
 
-  // GST Reports Data
+  // GST Reports Data (uses real persisted invoices first, plus un-invoiced bookings with their stored GST)
   const gstData = useMemo(() => {
-    const activeReservations = snapshot.reservations.filter((r) => {
+    const defaultSac = snapshot.gstSettings.accommodationHsnCode || "996311";
+    const slabBuckets = new Map<
+      string,
+      { label: string; rate: number; taxable: number; cgst: number; sgst: number; totalTax: number }
+    >();
+    const invoices: InvoiceFolioData[] = [];
+
+    function slabMeta(rate: number, sacCode: string): { key: string; label: string } {
+      const rounded = Math.round(rate * 100) / 100;
+      if (rounded <= 0) {
+        return { key: "0", label: `0% Non-GST / Exempt • ${sacCode}` };
+      }
+      return { key: String(rounded), label: `${rounded}% GST Slab • ${sacCode}` };
+    }
+
+    function addToSlab(
+      rate: number,
+      sacCode: string,
+      taxable: number,
+      cgst: number,
+      sgst: number,
+      totalTax: number,
+    ) {
+      const { key, label } = slabMeta(rate, sacCode);
+      const cur = slabBuckets.get(key) ?? {
+        label,
+        rate,
+        taxable: 0,
+        cgst: 0,
+        sgst: 0,
+        totalTax: 0,
+      };
+      cur.taxable += taxable;
+      cur.cgst += cgst;
+      cur.sgst += sgst;
+      cur.totalTax += totalTax;
+      slabBuckets.set(key, cur);
+    }
+
+    const invoicedBookingCodes = new Set<string>();
+    const invoicedWalkInIds = new Set<string>();
+
+    // 1. Real persisted invoices (issued / draft, non-void)
+    for (const inv of snapshot.invoices) {
+      if (hotelId !== "all" && inv.hotelId !== hotelId) continue;
+      const dateKey = inv.invoiceDate
+        ? inv.invoiceDate.slice(0, 10)
+        : dashboardDateKey(inv.createdAt);
+      if (dateKey < dateRange.startDate || dateKey > dateRange.endDate) continue;
+
+      if (inv.bookingCode) invoicedBookingCodes.add(inv.bookingCode.trim().toLowerCase());
+      if (inv.walkInId) invoicedWalkInIds.add(inv.walkInId);
+
+      const isCorporate = inv.guestGstin.trim().length > 0;
+      if (invoiceTypeFilter === "corporate" && !isCorporate) continue;
+      if (invoiceTypeFilter === "guest" && isCorporate) continue;
+
+      const rate = inv.gstAmount > 0 ? inv.gstRate : 0;
+      const { key: slabKey } = slabMeta(rate, inv.sacCode || defaultSac);
+      if (slabFilter !== "all" && slabFilter !== slabKey) continue;
+
+      const taxable = Math.round(inv.subtotal);
+      const totalTax = Math.round(inv.gstAmount);
+      const cgst =
+        inv.cgstAmount > 0 || inv.sgstAmount > 0
+          ? Math.round(inv.cgstAmount)
+          : Math.round(totalTax / 2);
+      const sgst =
+        inv.cgstAmount > 0 || inv.sgstAmount > 0
+          ? Math.round(inv.sgstAmount)
+          : Math.max(0, totalTax - cgst);
+
+      addToSlab(rate, inv.sacCode || defaultSac, taxable, cgst, sgst, cgst + sgst);
+
+      const contactParts = [inv.hotelPhone, inv.hotelEmail].filter(Boolean);
+      const charges =
+        inv.lineItems.length > 0
+          ? inv.lineItems.map((item) => ({
+              date: inv.invoiceDate || formatInrDate(inv.createdAt),
+              description: item.description,
+              sacCode: inv.sacCode || defaultSac,
+              quantity: String(item.quantity),
+              rate: REPORT_INR.format(Math.round(item.unitRate)),
+              amount: REPORT_INR.format(Math.round(item.amount)),
+            }))
+          : [
+              {
+                date: inv.invoiceDate || formatInrDate(inv.createdAt),
+                description: inv.roomSummary || "Room Accommodation",
+                sacCode: inv.sacCode || defaultSac,
+                quantity: `${inv.nights} Night${inv.nights === 1 ? "" : "s"}`,
+                rate: REPORT_INR.format(Math.round(taxable / Math.max(1, inv.nights))),
+                amount: REPORT_INR.format(taxable),
+              },
+            ];
+
+      invoices.push({
+        number: inv.invoiceNumber,
+        invoiceDate: inv.invoiceDate || formatInrDate(inv.createdAt),
+        guestName: inv.guestName,
+        companyName: inv.guestGstin ? inv.guestName : inv.hotelName,
+        guestAddress: inv.guestAddress || "Not provided",
+        guestGstin: inv.guestGstin || "Not provided",
+        guestPhoneEmail:
+          [inv.guestPhone, inv.guestEmail].filter(Boolean).join(" / ") || "Not provided",
+        nationalityId: inv.guestIdProof || "Not provided",
+        bookingReference: inv.bookingCode,
+        roomType: inv.roomSummary || "Room Stay",
+        guestCount: "Guest Stay",
+        checkIn: inv.checkInDate ? formatInrDate(inv.checkInDate) : "—",
+        checkOut: inv.checkOutDate ? formatInrDate(inv.checkOutDate) : "—",
+        totalNights: `${inv.nights} Night${inv.nights === 1 ? "" : "s"}`,
+        charges,
+        subtotal: REPORT_INR.format(
+          Math.round(inv.roomCharges + inv.extensionCharges + inv.miscCharges) || taxable,
+        ),
+        corporateDiscount: REPORT_INR.format(Math.round(inv.discountAmount)),
+        netTaxableValue: REPORT_INR.format(taxable),
+        cgst: REPORT_INR.format(cgst),
+        sgst: REPORT_INR.format(sgst),
+        gstOnFood: "₹0",
+        roundOff: "₹0",
+        grandTotal: REPORT_INR.format(Math.round(inv.totalAmount)),
+        advancePaid: REPORT_INR.format(Math.round(inv.paidAmount)),
+        balanceDue: REPORT_INR.format(Math.round(inv.balanceDue)),
+        amountInWords: `Rupees ${Math.round(inv.totalAmount).toLocaleString("en-IN")} Only`,
+        paymentMode: inv.paymentMethod || "—",
+        paymentAmount: REPORT_INR.format(Math.round(inv.paidAmount)),
+        transactionId: inv.bookingCode,
+        paymentReference:
+          inv.paymentCollectionType === "ota_prepaid"
+            ? "OTA Prepaid (External)"
+            : inv.paymentMethod || "Hotel Collected",
+        paymentStatus: inv.balanceDue <= 0.01 ? "Settled" : "Balance Due",
+        termsAndConditions: inv.termsAndConditions || snapshot.gstSettings.termsAndConditions,
+        footerText: inv.footerText || snapshot.gstSettings.defaultFooter,
+        hotelName: inv.hotelName,
+        hotelAddress: inv.hotelAddress,
+        hotelContact: contactParts.join(" | "),
+        hotelGstin: inv.hotelGstin,
+        sacCode: inv.sacCode || defaultSac,
+      });
+    }
+
+    // 2. Active bookings not yet invoiced (using their exact stored roomTariff & gstAmount)
+    const uninvoicedReservations = snapshot.reservations.filter((r) => {
       if (r.status === "cancelled") return false;
       if (hotelId !== "all" && r.hotelId !== hotelId) return false;
       const created = dashboardDateKey(r.createdAt);
       if (created < dateRange.startDate || created > dateRange.endDate) return false;
-      const isCorporate = r.sourceKey === "corporate";
-      if (invoiceTypeFilter === "corporate" && !isCorporate) return false;
-      if (invoiceTypeFilter === "guest" && isCorporate) return false;
+      if (r.walkInId && invoicedWalkInIds.has(r.walkInId)) return false;
+      if (invoicedBookingCodes.has(r.bookingCode.trim().toLowerCase())) return false;
+      if (invoiceTypeFilter === "corporate") return false;
       return true;
     });
 
-    const slab12 = { taxable: 0, cgst: 0, sgst: 0, totalTax: 0 };
-    const slab18 = { taxable: 0, cgst: 0, sgst: 0, totalTax: 0 };
-    const invoices: InvoiceFolioData[] = [];
-
-    for (const res of activeReservations) {
+    for (const res of uninvoicedReservations) {
       const nights = diffDaysInclusive(res.checkInDate, res.checkOutDate);
-      const perNightTotal = res.totalPayable / nights;
-      const is18 = perNightTotal > 7500;
-      const slabKey = is18 ? "18" : "12";
+      const storedRoomGst = Math.max(0, res.gstAmount);
+      const storedMiscGst = Math.max(0, res.miscGstTotal);
+      const taxTotal = Math.round(storedRoomGst + storedMiscGst);
+      const taxable = Math.max(0, Math.round(res.totalPayable - taxTotal));
+      const inferredRate =
+        taxTotal <= 0
+          ? 0
+          : res.roomTariff > 0 && storedRoomGst > 0
+            ? Math.round((storedRoomGst / res.roomTariff) * 100)
+            : taxable > 0
+              ? Math.round((taxTotal / taxable) * 100)
+              : 0;
+
+      const { key: slabKey } = slabMeta(inferredRate, defaultSac);
       if (slabFilter !== "all" && slabFilter !== slabKey) continue;
 
-      const gstDivisor = is18 ? 1.18 : 1.12;
-      const taxable = Math.round(res.totalPayable / gstDivisor);
-      const taxTotal = Math.max(0, res.totalPayable - taxable);
       const cgst = Math.round(taxTotal / 2);
       const sgst = Math.max(0, taxTotal - cgst);
 
-      const target = is18 ? slab18 : slab12;
-      target.taxable += taxable;
-      target.cgst += cgst;
-      target.sgst += sgst;
-      target.totalTax += cgst + sgst;
+      addToSlab(inferredRate, defaultSac, taxable, cgst, sgst, cgst + sgst);
 
       invoices.push({
         number: `INV-${res.bookingCode}`,
@@ -184,7 +337,8 @@ export function PaymentGstReportsClient({
         companyName: res.hotelName,
         guestAddress: "Not provided",
         guestGstin: "Not provided",
-        guestPhoneEmail: [res.guestPhone, res.guestEmail].filter(Boolean).join(" / ") || "Not provided",
+        guestPhoneEmail:
+          [res.guestPhone, res.guestEmail].filter(Boolean).join(" / ") || "Not provided",
         nationalityId: "Not provided",
         bookingReference: res.bookingCode,
         roomType: `${res.categoryName} (Room ${res.roomNumber})`,
@@ -196,9 +350,9 @@ export function PaymentGstReportsClient({
           {
             date: formatInrDate(res.checkInDate),
             description: `${res.categoryName} accommodation`,
-            sacCode: "996311",
+            sacCode: defaultSac,
             quantity: `${nights} Night${nights === 1 ? "" : "s"}`,
-            rate: REPORT_INR.format(Math.round(taxable / nights)),
+            rate: REPORT_INR.format(Math.round(taxable / Math.max(1, nights))),
             amount: REPORT_INR.format(taxable),
           },
         ],
@@ -209,42 +363,50 @@ export function PaymentGstReportsClient({
         sgst: REPORT_INR.format(sgst),
         gstOnFood: "₹0",
         roundOff: "₹0",
-        grandTotal: REPORT_INR.format(res.totalPayable),
-        advancePaid: REPORT_INR.format(res.advanceAmount),
-        balanceDue: REPORT_INR.format(res.dueAmount),
-        amountInWords: `Rupees ${res.totalPayable.toLocaleString("en-IN")} Only`,
+        grandTotal: REPORT_INR.format(Math.round(res.totalPayable)),
+        advancePaid: REPORT_INR.format(Math.round(res.advanceAmount)),
+        balanceDue: REPORT_INR.format(Math.round(res.dueAmount)),
+        amountInWords: `Rupees ${Math.round(res.totalPayable).toLocaleString("en-IN")} Only`,
         paymentMode: res.paymentLabel,
-        paymentAmount: REPORT_INR.format(res.advanceAmount),
+        paymentAmount: REPORT_INR.format(Math.round(res.advanceAmount)),
         transactionId: res.bookingCode,
         paymentReference: res.paymentLabel,
         paymentStatus: res.isPendingPayment ? "Pending" : "Settled",
         termsAndConditions: snapshot.gstSettings.termsAndConditions,
         footerText: snapshot.gstSettings.defaultFooter,
+        sacCode: defaultSac,
       });
     }
 
-    const rows: string[][] = [];
-    if (slabFilter === "all" || slabFilter === "12") {
-      rows.push([
-        "12% Slab (Tariff ≤ ₹7,500) • 996311",
-        REPORT_INR.format(slab12.taxable),
-        REPORT_INR.format(slab12.cgst),
-        REPORT_INR.format(slab12.sgst),
-        REPORT_INR.format(slab12.totalTax),
-      ]);
-    }
-    if (slabFilter === "all" || slabFilter === "18") {
-      rows.push([
-        "18% Slab (Tariff > ₹7,500) • 996311",
-        REPORT_INR.format(slab18.taxable),
-        REPORT_INR.format(slab18.cgst),
-        REPORT_INR.format(slab18.sgst),
-        REPORT_INR.format(slab18.totalTax),
-      ]);
-    }
+    const sortedSlabs = Array.from(slabBuckets.entries()).sort(([, a], [, b]) => a.rate - b.rate);
+    const rows = sortedSlabs.map(([, s]) => [
+      s.label,
+      REPORT_INR.format(s.taxable),
+      REPORT_INR.format(s.cgst),
+      REPORT_INR.format(s.sgst),
+      REPORT_INR.format(s.totalTax),
+    ]);
 
-    return { rows, invoices };
-  }, [snapshot.reservations, snapshot.gstSettings, hotelId, dateRange, slabFilter, invoiceTypeFilter]);
+    const slabOptions = Array.from(
+      new Set([
+        "0",
+        "5",
+        "12",
+        "18",
+        ...Array.from(slabBuckets.keys()),
+      ]),
+    ).sort((a, b) => Number(a) - Number(b));
+
+    return { rows, invoices, slabOptions };
+  }, [
+    snapshot.invoices,
+    snapshot.reservations,
+    snapshot.gstSettings,
+    hotelId,
+    dateRange,
+    slabFilter,
+    invoiceTypeFilter,
+  ]);
 
   if (!snapshot.authorized) {
     return (
@@ -422,8 +584,11 @@ export function PaymentGstReportsClient({
                     className={REPORT_SELECT_CLASS}
                   >
                     <option value="all">All Tax Slabs</option>
-                    <option value="12">12% Slab (Tariff ≤ ₹7,500)</option>
-                    <option value="18">18% Slab (Tariff &gt; ₹7,500)</option>
+                    {gstData.slabOptions.map((slab) => (
+                      <option key={slab} value={slab}>
+                        {slab === "0" ? "0% Non-GST / Exempt" : `${slab}% GST Slab`}
+                      </option>
+                    ))}
                   </Select>
                   <Select
                     aria-label="Filter by invoice type"

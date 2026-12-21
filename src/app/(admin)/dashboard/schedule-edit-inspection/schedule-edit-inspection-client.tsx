@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { getRouteState } from "@/lib/navigation/clean-route-state";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Toast } from "@/components/ui/toast";
+import { PermissionGate } from "@/components/permissions/permission-gate";
+import { getRouteState, setRouteState } from "@/lib/navigation/clean-route-state";
 import type {
   InspectionChecklistItem,
   InspectionHotelOption,
@@ -86,132 +90,99 @@ function FormSelect({
   onChange: (value: string) => void;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <div className="relative flex w-full items-center">
-      <select
-        id={id}
-        aria-expanded={open}
-        value={value}
-        disabled={disabled}
-        onMouseDown={() => setOpen((prev) => !prev)}
-        onKeyDown={(e) => {
-          if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpen(true);
-          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
-        }}
-        onChange={(e) => {
-          setOpen(false);
-          onChange(e.target.value);
-        }}
-        onBlur={() => setOpen(false)}
-        style={{ backgroundImage: "none" }}
-        className="h-10 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-on-surface-muted"
-      >
-        {children}
-      </select>
-      <svg
-        className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-          open ? "rotate-180" : ""
-        }`}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </div>
+    <Select
+      id={id}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      wrapperClassName="relative w-full"
+      className="w-full"
+    >
+      {children}
+    </Select>
   );
 }
 
-function matchesRoomFloor(assignmentFloor: string, roomFloor: string): boolean {
-  const a = assignmentFloor.split("•")[0].trim().toLowerCase();
-  const r = roomFloor.trim().toLowerCase();
-  if (!a || !r) return false;
-  return a === r || assignmentFloor.toLowerCase().startsWith(r) || r.startsWith(a);
-}
+const CREATE_PERMISSIONS = [
+  "room_inspections.create",
+  "room_operations_audits.create",
+] as const;
 
-function resolveAutoManagerName(
-  assignments: InspectionServiceAssignment[],
-  hotelId: string,
-  roomFloor: string | undefined,
-  fallbackName: string,
-): string {
-  const hotelAssignments = assignments.filter((a) => a.hotelId === hotelId);
-  if (hotelAssignments.length === 0) return fallbackName;
-  if (roomFloor) {
-    const floorMatch = hotelAssignments.find((a) => matchesRoomFloor(a.floor, roomFloor));
-    if (floorMatch) return floorMatch.managerName;
-  }
-  return hotelAssignments[0].managerName;
-}
+const UPDATE_PERMISSIONS = [
+  "room_inspections.update",
+  "room_operations_audits.update",
+  "asset_checklists.update",
+  "amenity_checklists.update",
+  "room_readiness.update",
+] as const;
+
+const APPROVE_PERMISSIONS = [
+  "room_operations_audits.approve",
+  "room_inspections.approve",
+  "room_readiness.update",
+  "room_operations_audits.update",
+] as const;
 
 export function ScheduleEditInspectionClient({
+  mode = "auto",
   initialHotels,
   initialRooms,
   initialCatalog,
   initialServiceAssignments = [],
   initialInspectionTypes = [],
+  allowedApproveHotelIds = "all",
   defaultActorName,
 }: {
+  mode?: "create" | "edit" | "auto";
   initialHotels: InspectionHotelOption[];
   initialRooms: InspectionRoomOption[];
   initialCatalog: InspectionCatalogItem[];
   initialServiceAssignments?: InspectionServiceAssignment[];
   initialInspectionTypes?: string[];
+  allowedApproveHotelIds?: "all" | string[];
   defaultActorName: string;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const saved = getRouteState<{ id?: string; hotelId?: string }>("room-inspections");
-  const inspectionId = searchParams.get("id") ?? saved.id ?? null;
-  const queryHotelId = searchParams.get("hotelId") ?? saved.hotelId ?? null;
-  const isEditing = Boolean(inspectionId);
+  const inspectionId = mode === "create" ? null : (searchParams.get("id") ?? saved.id ?? null);
+  const isEditing = mode === "edit" || Boolean(inspectionId);
 
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
   const [rooms] = useState<InspectionRoomOption[]>(initialRooms);
   const [catalog] = useState<InspectionCatalogItem[]>(initialCatalog);
 
-  const defaultHotelId =
-    (queryHotelId && initialHotels.some((h) => h.id === queryHotelId) ? queryHotelId : null) ??
-    initialHotels[0]?.id ??
-    "";
-
-  const [hotelId, setHotelId] = useState(defaultHotelId);
+  const [hotelId, setHotelId] = useState("");
   const hotelRooms = useMemo(
     () => rooms.filter((r) => r.hotelId === hotelId),
     [rooms, hotelId],
   );
-  const initialRoom = initialRooms.find((r) => r.hotelId === defaultHotelId);
-  const [roomId, setRoomId] = useState(initialRoom?.id ?? "");
+  const [roomId, setRoomId] = useState("");
   const [inspectionTypeOptions, setInspectionTypeOptions] = useState<string[]>(() =>
     initialInspectionTypes.length > 0
       ? initialInspectionTypes
       : [...DEFAULT_INSPECTION_TYPES],
   );
-  const [inspectionType, setInspectionType] = useState<string>(
-    initialInspectionTypes[0] ?? DEFAULT_INSPECTION_TYPES[0],
-  );
-  const [inspectedByName, setInspectedByName] = useState(() =>
-    resolveAutoManagerName(
-      initialServiceAssignments,
-      defaultHotelId,
-      initialRoom?.floor,
-      defaultActorName,
-    ),
-  );
-  const [overallStatus, setOverallStatus] = useState<string>("Pending");
+  const [inspectionType, setInspectionType] = useState<string>("");
+  const [inspectedByName, setInspectedByName] = useState<string>("");
+  const [overallStatus, setOverallStatus] = useState<string>("");
   const [exceptionApproved, setExceptionApproved] = useState(false);
   const [exceptionReason, setExceptionReason] = useState("");
   const [remarks, setRemarks] = useState("");
   const [checklistItems, setChecklistItems] = useState<EditableChecklistItem[]>([]);
   const [loadingExisting, setLoadingExisting] = useState(Boolean(inspectionId));
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [toastState, setToastState] = useState<{
+    message: string;
+    variant: "success" | "error";
+  } | null>(null);
+
+  useEffect(() => {
+    if (!toastState) return;
+    const timer = window.setTimeout(() => setToastState(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toastState]);
 
   useEffect(() => {
     let active = true;
@@ -227,11 +198,6 @@ export function ScheduleEditInspectionClient({
           .filter(Boolean);
         if (labels.length > 0) {
           setInspectionTypeOptions(labels);
-          if (!inspectionId) {
-            setInspectionType((current) =>
-              labels.includes(current) ? current : labels[0],
-            );
-          }
         }
       })
       .catch(() => undefined);
@@ -251,7 +217,10 @@ export function ScheduleEditInspectionClient({
       .then((body: { ok?: boolean; data?: { inspection?: RoomInspectionRecord }; error?: { message?: string } }) => {
         if (!active) return;
         if (!body.ok || !body.data?.inspection) {
-          setError(body.error?.message ?? "Inspection not found.");
+          setToastState({
+            message: body.error?.message ?? "Inspection not found.",
+            variant: "error",
+          });
           return;
         }
         const insp = body.data.inspection;
@@ -282,7 +251,9 @@ export function ScheduleEditInspectionClient({
         );
       })
       .catch(() => {
-        if (active) setError("Failed to load inspection.");
+        if (active) {
+          setToastState({ message: "Failed to load inspection.", variant: "error" });
+        }
       })
       .finally(() => {
         if (active) setLoadingExisting(false);
@@ -336,6 +307,23 @@ export function ScheduleEditInspectionClient({
       }));
   }, [isEditing, selectedRoom, catalog]);
 
+  const canApproveCurrentHotel = useMemo(() => {
+    if (allowedApproveHotelIds === "all") return true;
+    if (hotelId) return allowedApproveHotelIds.includes(hotelId);
+    return allowedApproveHotelIds.length > 0;
+  }, [allowedApproveHotelIds, hotelId]);
+
+  const availableStatuses = useMemo(
+    () =>
+      OVERALL_STATUSES.filter(
+        (status) =>
+          status !== "Approved" ||
+          canApproveCurrentHotel ||
+          (isEditing && overallStatus === "Approved"),
+      ),
+    [canApproveCurrentHotel, isEditing, overallStatus],
+  );
+
   const displayedChecklist = isEditing ? checklistItems : createPreviewChecklist;
 
   function updateChecklistItem(
@@ -349,14 +337,18 @@ export function ScheduleEditInspectionClient({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
+    setToastState(null);
 
     if (!hotelId) {
-      setError("Select a hotel.");
+      setToastState({ message: "Select a hotel.", variant: "error" });
       return;
     }
     if (!roomId) {
-      setError("Select a room.");
+      setToastState({ message: "Select a room.", variant: "error" });
+      return;
+    }
+    if (!inspectionType) {
+      setToastState({ message: "Select an inspection type.", variant: "error" });
       return;
     }
 
@@ -371,7 +363,7 @@ export function ScheduleEditInspectionClient({
         ? {
             inspectionType,
             inspectedByName: inspectedByName.trim() || null,
-            overallStatus,
+            overallStatus: overallStatus || "Pending",
             exceptionApproved,
             exceptionReason: exceptionApproved ? exceptionReason.trim() || null : null,
             remarks: remarks.trim() || null,
@@ -389,7 +381,7 @@ export function ScheduleEditInspectionClient({
             roomId,
             inspectionType,
             inspectedByName: inspectedByName.trim() || null,
-            overallStatus,
+            overallStatus: overallStatus || "Pending",
             exceptionApproved,
             exceptionReason: exceptionApproved ? exceptionReason.trim() || null : null,
             remarks: remarks.trim() || null,
@@ -409,10 +401,22 @@ export function ScheduleEditInspectionClient({
         throw new Error(body.error?.message ?? "Failed to save inspection.");
       }
 
-      router.push("/dashboard/room-inspections");
-      router.refresh();
+      const roomLabel = selectedRoom ? `Room ${selectedRoom.roomNumber}` : "Room";
+      const successMessage = inspectionId
+        ? `${roomLabel} inspection updated successfully.`
+        : `${roomLabel} inspection scheduled successfully.`;
+
+      setToastState({ message: successMessage, variant: "success" });
+      setRouteState("room-inspections", { toast: successMessage });
+      window.setTimeout(() => {
+        router.push("/dashboard/room-inspections");
+        router.refresh();
+      }, 600);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save inspection.");
+      setToastState({
+        message: err instanceof Error ? err.message : "Failed to save inspection.",
+        variant: "error",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -442,7 +446,7 @@ export function ScheduleEditInspectionClient({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-[26px] leading-8 font-semibold tracking-[-0.4px] text-on-surface">
-              {isEditing ? "Edit / Verify Inspection" : "Schedule Room Inspection"}
+              {isEditing ? "Edit Inspection" : "Schedule Room Inspection"}
             </h1>
             <p className="text-sm leading-5 text-on-surface-muted">
               {isEditing
@@ -451,24 +455,27 @@ export function ScheduleEditInspectionClient({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/dashboard/room-inspections"
-              className="inline-flex h-10 items-center justify-center rounded-control border border-border bg-surface-card px-4 text-[13px] font-medium text-on-surface hover:bg-surface-muted"
-            >
+            <Button href="/dashboard/room-inspections" variant="secondary" size="md">
               Cancel
-            </Link>
-            <button
-              type="submit"
-              form="inspection-form"
-              disabled={submitting || loadingExisting}
-              className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-[13px] font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
+            </Button>
+            <PermissionGate
+              permission={isEditing ? UPDATE_PERMISSIONS : CREATE_PERMISSIONS}
+              hotelId={hotelId || undefined}
             >
-              {submitting
-                ? "Saving..."
-                : isEditing
-                  ? "Update Inspection"
-                  : "Schedule Inspection"}
-            </button>
+              <Button
+                type="submit"
+                form="inspection-form"
+                variant="primary"
+                size="md"
+                disabled={submitting || loadingExisting}
+              >
+                {submitting
+                  ? "Saving..."
+                  : isEditing
+                    ? "Update Inspection"
+                    : "Schedule Inspection"}
+              </Button>
+            </PermissionGate>
           </div>
         </div>
       </div>
@@ -499,17 +506,9 @@ export function ScheduleEditInspectionClient({
                 disabled={isEditing}
                 onChange={(nextHotelId) => {
                   setHotelId(nextHotelId);
-                  const firstRoom = rooms.find((r) => r.hotelId === nextHotelId);
-                  setRoomId(firstRoom?.id ?? "");
+                  setRoomId("");
                   if (!isEditing) {
-                    setInspectedByName(
-                      resolveAutoManagerName(
-                        initialServiceAssignments,
-                        nextHotelId,
-                        firstRoom?.floor,
-                        defaultActorName,
-                      ),
-                    );
+                    setInspectedByName("");
                   }
                 }}
               >
@@ -529,24 +528,15 @@ export function ScheduleEditInspectionClient({
               <FormSelect
                 id="insp-room"
                 value={roomId}
-                disabled={isEditing}
-                onChange={(nextRoomId) => {
-                  setRoomId(nextRoomId);
-                  if (!isEditing) {
-                    const nextRoom = rooms.find((r) => r.id === nextRoomId);
-                    setInspectedByName(
-                      resolveAutoManagerName(
-                        initialServiceAssignments,
-                        hotelId,
-                        nextRoom?.floor,
-                        defaultActorName,
-                      ),
-                    );
-                  }
-                }}
+                disabled={isEditing || !hotelId}
+                onChange={setRoomId}
               >
                 <option value="">
-                  {hotelRooms.length === 0 ? "No rooms in this hotel" : "Select room"}
+                  {!hotelId
+                    ? "Select hotel first"
+                    : hotelRooms.length === 0
+                      ? "No rooms in this hotel"
+                      : "Select room"}
                 </option>
                 {hotelRooms.map((room) => (
                   <option key={room.id} value={room.id}>
@@ -565,6 +555,7 @@ export function ScheduleEditInspectionClient({
                 value={inspectionType}
                 onChange={setInspectionType}
               >
+                <option value="">Select inspection type</option>
                 {(inspectionType && !inspectionTypeOptions.includes(inspectionType)
                   ? [inspectionType, ...inspectionTypeOptions]
                   : inspectionTypeOptions
@@ -585,6 +576,7 @@ export function ScheduleEditInspectionClient({
                 value={inspectedByName}
                 onChange={setInspectedByName}
               >
+                <option value="">Select service manager</option>
                 {hotelManagerOptions.map((manager) => (
                   <option key={manager} value={manager}>
                     {manager}
@@ -602,7 +594,8 @@ export function ScheduleEditInspectionClient({
                 value={overallStatus}
                 onChange={setOverallStatus}
               >
-                {OVERALL_STATUSES.map((status) => (
+                <option value="">Select status</option>
+                {availableStatuses.map((status) => (
                   <option key={status} value={status}>
                     {status}
                   </option>
@@ -633,37 +626,42 @@ export function ScheduleEditInspectionClient({
                 item.conditionStatus !== "Verified" &&
                 item.conditionStatus !== "Not Applicable",
             ) ? (
-              <div className="flex flex-col gap-2 rounded-control border border-warning/40 bg-warning-container/40 p-3 md:col-span-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-on-surface">
-                  <input
-                    type="checkbox"
-                    checked={exceptionApproved}
-                    onChange={(e) => setExceptionApproved(e.target.checked)}
-                    className="h-4 w-4 rounded border-border text-primary"
-                  />
-                  <span>Grant Authorised Exception (mandatory items are incomplete)</span>
-                </label>
-                {exceptionApproved ? (
-                  <>
-                    <label
-                      htmlFor="inspection-exception-reason"
-                      className="text-sm font-medium text-on-surface"
-                    >
-                      Exception Reason <span className="text-error">*</span>
-                    </label>
+              <PermissionGate
+                permission={APPROVE_PERMISSIONS}
+                hotelId={hotelId || undefined}
+              >
+                <div className="flex flex-col gap-2 rounded-control border border-warning/40 bg-warning-container/40 p-3 md:col-span-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-on-surface">
                     <input
-                      id="inspection-exception-reason"
-                      type="text"
-                      maxLength={300}
-                      required
-                      value={exceptionReason}
-                      onChange={(e) => setExceptionReason(e.target.value)}
-                      placeholder="Enter authorised exception reason"
-                      className="h-9 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                      type="checkbox"
+                      checked={exceptionApproved}
+                      onChange={(e) => setExceptionApproved(e.target.checked)}
+                      className="h-4 w-4 rounded border-border text-primary"
                     />
-                  </>
-                ) : null}
-              </div>
+                    <span>Grant Authorised Exception (mandatory items are incomplete)</span>
+                  </label>
+                  {exceptionApproved ? (
+                    <>
+                      <label
+                        htmlFor="inspection-exception-reason"
+                        className="text-sm font-medium text-on-surface"
+                      >
+                        Exception Reason <span className="text-error">*</span>
+                      </label>
+                      <input
+                        id="inspection-exception-reason"
+                        type="text"
+                        maxLength={300}
+                        required
+                        value={exceptionReason}
+                        onChange={(e) => setExceptionReason(e.target.value)}
+                        placeholder="Enter authorised exception reason"
+                        className="h-9 rounded-control border border-border bg-surface-card px-3 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:outline-none"
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </PermissionGate>
             ) : null}
           </div>
         </section>
@@ -681,7 +679,9 @@ export function ScheduleEditInspectionClient({
 
           {displayedChecklist.length === 0 ? (
             <p className="text-sm text-on-surface-muted">
-              No active assets or amenities are assigned to this room&apos;s category yet.
+              {!isEditing && !selectedRoom
+                ? "Select a hotel and room to preview category-assigned assets and amenities."
+                : "No active assets or amenities are assigned to this room's category yet."}
             </p>
           ) : (
             <div className="overflow-x-auto rounded-control border border-border">
@@ -799,12 +799,15 @@ export function ScheduleEditInspectionClient({
           )}
         </section>
 
-        {error ? (
-          <p role="alert" className="rounded-control bg-error-container px-3 py-2 text-xs text-on-error-container">
-            {error}
-          </p>
-        ) : null}
       </form>
+
+      {toastState ? (
+        <Toast
+          message={toastState.message}
+          variant={toastState.variant}
+          onDismiss={() => setToastState(null)}
+        />
+      ) : null}
     </main>
   );
 }

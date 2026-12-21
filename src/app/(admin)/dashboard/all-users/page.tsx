@@ -8,6 +8,16 @@ import { AllUsersClient } from "./all-users-client";
 
 export const instant = false;
 
+function getUserInitials(name?: string | null, email?: string | null): string {
+  const source = (name || email || "").trim();
+  if (!source) return "U";
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 async function AllUsersContent() {
   const session = await requirePageSession();
   try {
@@ -26,9 +36,14 @@ async function AllUsersContent() {
   }
 
   const branding = await getBrandingForThemeOrDefault();
+  const userInitials = getUserInitials(session.user.name, session.user.email);
   return (
-    <RoleManagementShell activeHref="/dashboard/all-users" branding={branding}>
-      <AllUsersClient />
+    <RoleManagementShell
+      activeHref="/dashboard/all-users"
+      branding={branding}
+      userInitials={userInitials}
+    >
+      <AllUsersClient currentUserId={session.user.id} />
     </RoleManagementShell>
   );
 }

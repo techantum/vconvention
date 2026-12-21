@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { PermissionGate } from "@/components/permissions/permission-gate";
+import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/select";
+import { Toast, type ToastVariant } from "@/components/ui/toast";
 import { setRouteState } from "@/lib/navigation/clean-route-state";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import type {
@@ -41,63 +44,6 @@ function roomStatusBadgeClass(status: string): string {
   }
 }
 
-function AlignedSelect({
-  ariaLabel,
-  value,
-  disabled,
-  onChange,
-  widthClass = "sm:w-48",
-  children,
-}: {
-  ariaLabel: string;
-  value: string;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-  widthClass?: string;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="relative flex w-full items-center sm:w-auto">
-      <select
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        value={value}
-        disabled={disabled}
-        onMouseDown={() => setOpen((prev) => !prev)}
-        onKeyDown={(e) => {
-          if (["ArrowDown", "ArrowUp", " ", "Enter"].includes(e.key)) setOpen(true);
-          else if (e.key === "Escape" || e.key === "Tab") setOpen(false);
-        }}
-        onChange={(e) => {
-          setOpen(false);
-          onChange(e.target.value);
-        }}
-        onBlur={() => setOpen(false)}
-        style={{ backgroundImage: "none" }}
-        className={`h-9 w-full cursor-pointer appearance-none rounded-control border border-border bg-surface-card pr-8 pl-3 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${widthClass}`}
-      >
-        {children}
-      </select>
-      <svg
-        className={`pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-muted transition-transform duration-state-change ${
-          open ? "rotate-180" : ""
-        }`}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </div>
-  );
-}
-
 export function RoomReadinessClient({
   initialInspections,
   initialHotels,
@@ -107,6 +53,10 @@ export function RoomReadinessClient({
 }) {
   const [inspections, setInspections] = useState<RoomInspectionRecord[]>(initialInspections);
   const [hotels] = useState<InspectionHotelOption[]>(initialHotels);
+  const defaultHotelId = useMemo(
+    () => pickDefaultVConventionHotelId(hotels) || "all",
+    [hotels],
+  );
   const [selectedHotelId, setSelectedHotelId] = useState(
     () => pickDefaultVConventionHotelId(initialHotels) || "all",
   );
@@ -120,13 +70,21 @@ export function RoomReadinessClient({
     message: string;
   } | null>(null);
   const [exceptionReason, setExceptionReason] = useState("");
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
 
-  function showToast(message: string) {
-    setToast(message);
+  const hasActiveFilters = search.trim() !== "" || selectedHotelId !== defaultHotelId;
+
+  function handleResetFilters() {
+    setSearch("");
+    setSelectedHotelId(defaultHotelId);
+    setPage(1);
+  }
+
+  function showToast(message: string, variant: ToastVariant = "success") {
+    setToast({ message, variant });
     window.setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
-    }, 2400);
+      setToast((current) => (current?.message === message ? null : current));
+    }, 4000);
   }
 
   useEffect(() => {
@@ -217,9 +175,9 @@ export function RoomReadinessClient({
       );
       setExceptionPrompt(null);
       setExceptionReason("");
-      showToast(`Updated readiness for Room ${row.roomNumber}.`);
+      showToast(`Updated readiness for Room ${row.roomNumber}.`, "success");
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Failed to update readiness.");
+      showToast(error instanceof Error ? error.message : "Failed to update readiness.", "error");
     } finally {
       setBusyId(null);
     }
@@ -242,8 +200,8 @@ export function RoomReadinessClient({
         aria-label="Room Readiness Table"
         className="overflow-hidden rounded-card border border-border bg-surface-card"
       >
-        <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-          <div className="relative w-full sm:w-auto">
+        <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:flex-wrap lg:items-center lg:gap-2.5 sm:px-6">
+          <div className="relative w-full lg:flex-1 lg:min-w-[220px]">
             <svg
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
               viewBox="0 0 24 24"
@@ -262,50 +220,64 @@ export function RoomReadinessClient({
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search room or hotel..."
+              placeholder="Search room, category, or hotel..."
               aria-label="Search room readiness"
-              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none sm:w-64"
+              className="h-10 w-full rounded-control border border-border bg-surface-card pr-3 pl-9 text-sm text-on-surface placeholder:text-on-surface-muted focus:border-primary focus:ring-2 focus:ring-primary/20 focus:outline-none"
             />
           </div>
 
-          <AlignedSelect
-            ariaLabel="Filter by Hotel"
-            value={selectedHotelId}
-            onChange={(val) => {
-              setSelectedHotelId(val);
-              setPage(1);
-            }}
-            widthClass="sm:w-56"
-          >
-            <option value="all">All Hotels</option>
-            {hotels.map((hotel) => (
-              <option key={hotel.id} value={hotel.id}>
-                {displayHotelName(hotel.name)}
-              </option>
-            ))}
-          </AlignedSelect>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+            <Select
+              aria-label="Filter by Hotel"
+              value={selectedHotelId}
+              onChange={(e) => {
+                setSelectedHotelId(e.target.value);
+                setPage(1);
+              }}
+              wrapperClassName="relative w-full lg:w-52"
+              className="w-full text-sm"
+            >
+              <option value="all">All Hotels</option>
+              {hotels.map((hotel) => (
+                <option key={hotel.id} value={hotel.id}>
+                  {displayHotelName(hotel.name)}
+                </option>
+              ))}
+            </Select>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={!hasActiveFilters}
+              onClick={handleResetFilters}
+              className="w-full lg:w-auto"
+            >
+              Reset Filters
+            </Button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="w-full overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead className="border-b border-border bg-surface">
               <tr>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Room
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Hotel &amp; Category
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Assets Verified
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Amenities Verified
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Inspection Status
                 </th>
-                <th scope="col" className="px-4 py-3 text-[13px] font-medium whitespace-nowrap text-on-surface-muted">
+                <th scope="col" className="px-4 py-3 text-xs font-medium whitespace-nowrap text-on-surface-muted">
                   Room Readiness Status
                 </th>
               </tr>
@@ -350,24 +322,34 @@ export function RoomReadinessClient({
                           </Link>
                         </PermissionGate>
                       </td>
-                      <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface-muted">
-                        {row.hotelName}
-                        {row.categoryName ? ` · ${row.categoryName}` : ""}
+                      <td
+                        className="max-w-[200px] px-4 py-3 text-[13px]"
+                        title={`${row.hotelName}${row.categoryName ? ` · ${row.categoryName}` : ""}`}
+                      >
+                        <div className="truncate font-medium text-on-surface">
+                          {row.hotelName}
+                        </div>
+                        {row.categoryName ? (
+                          <div className="truncate text-xs text-on-surface-muted">
+                            {row.categoryName}
+                          </div>
+                        ) : null}
                       </td>
-                      <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                      <td className="px-4 py-3 text-center text-[13px] whitespace-nowrap text-on-surface tabular-nums">
                         {verifiedAssets} / {assetItems.length}
                       </td>
-                      <td className="px-4 py-3 text-sm whitespace-nowrap text-on-surface tabular-nums">
+                      <td className="px-4 py-3 text-center text-[13px] whitespace-nowrap text-on-surface tabular-nums">
                         {verifiedAmenities} / {amenityItems.length}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <AlignedSelect
-                          ariaLabel={`Inspection status for Room ${row.roomNumber}`}
+                        <Select
+                          aria-label={`Inspection status for Room ${row.roomNumber}`}
                           value={row.overallStatus}
                           disabled={busyId === row.id}
-                          widthClass="w-40"
-                          onChange={(nextStatus) =>
-                            void updateReadiness(row, { overallStatus: nextStatus })
+                          wrapperClassName="relative inline-flex w-40 items-center"
+                          className="h-9 w-full text-sm"
+                          onChange={(e) =>
+                            void updateReadiness(row, { overallStatus: e.target.value })
                           }
                         >
                           {INSPECTION_STATUS_OPTIONS.map((status) => (
@@ -375,24 +357,25 @@ export function RoomReadinessClient({
                               {status}
                             </option>
                           ))}
-                        </AlignedSelect>
+                        </Select>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
+                        <div className="inline-flex items-center gap-2.5">
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize ${roomStatusBadgeClass(
+                            className={`inline-flex w-24 items-center justify-center rounded-full px-2.5 py-1 text-xs font-medium capitalize ${roomStatusBadgeClass(
                               currentRoomStatus,
                             )}`}
                           >
                             {currentRoomStatus}
                           </span>
-                          <AlignedSelect
-                            ariaLabel={`Room readiness status for Room ${row.roomNumber}`}
+                          <Select
+                            aria-label={`Room readiness status for Room ${row.roomNumber}`}
                             value={currentRoomStatus}
                             disabled={busyId === row.id}
-                            widthClass="w-36"
-                            onChange={(nextRoomStatus) =>
-                              void updateReadiness(row, { roomStatus: nextRoomStatus })
+                            wrapperClassName="relative inline-flex w-36 items-center"
+                            className="h-9 w-full text-sm"
+                            onChange={(e) =>
+                              void updateReadiness(row, { roomStatus: e.target.value })
                             }
                           >
                             {ROOM_STATUS_OPTIONS.map((opt) => (
@@ -400,7 +383,7 @@ export function RoomReadinessClient({
                                 {opt.label}
                               </option>
                             ))}
-                          </AlignedSelect>
+                          </Select>
                         </div>
                       </td>
                     </tr>
@@ -453,18 +436,21 @@ export function RoomReadinessClient({
               />
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                   setExceptionPrompt(null);
                   setExceptionReason("");
                 }}
-                className="h-9 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="primary"
+                size="sm"
                 disabled={!exceptionReason.trim() || busyId === exceptionPrompt.row.id}
                 onClick={() =>
                   void updateReadiness(exceptionPrompt.row, {
@@ -473,22 +459,20 @@ export function RoomReadinessClient({
                     exceptionReason: exceptionReason.trim(),
                   })
                 }
-                className="h-9 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
               >
                 Proceed with Exception
-              </button>
+              </Button>
             </div>
           </div>
         </div>
       ) : null}
 
       {toast ? (
-        <div
-          role="status"
-          className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-control border border-border bg-on-surface px-4 py-3 text-[13px] font-medium text-surface-card shadow-lg"
-        >
-          {toast}
-        </div>
+        <Toast
+          message={toast.message}
+          variant={toast.variant}
+          onDismiss={() => setToast(null)}
+        />
       ) : null}
     </main>
   );

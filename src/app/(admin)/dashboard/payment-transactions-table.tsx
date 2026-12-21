@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { PaymentReceiptButton } from "./payment-receipt-button";
@@ -37,6 +38,8 @@ export function PaymentTransactionsTable({
   );
   const [methodFilter, setMethodFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const filteredTransactions = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -47,6 +50,7 @@ export function PaymentTransactionsTable({
         if (methodFilter === "upi" && !m.includes("upi")) return false;
         if (methodFilter === "edc" && !m.includes("edc") && !m.includes("card")) return false;
         if (methodFilter === "cash" && !m.includes("cash")) return false;
+        if (methodFilter === "ota" && !m.includes("ota")) return false;
       }
       const effectiveStatus = t.status.toLowerCase();
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
@@ -63,6 +67,13 @@ export function PaymentTransactionsTable({
     search,
     statusFilter,
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedTransactions = useMemo(
+    () => filteredTransactions.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredTransactions, pageSize, safePage],
+  );
 
   return (
     <>
@@ -85,14 +96,20 @@ export function PaymentTransactionsTable({
             placeholder="Search Txn ID, booking, or guest"
             type="search"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
           />
         </label>
         <div className="flex flex-wrap gap-gutter-md">
           <Select
             aria-label="Filter by Organisation"
             value={hotelFilter}
-            onChange={(e) => setHotelFilter(e.target.value)}
+            onChange={(e) => {
+              setHotelFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-48"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -107,7 +124,10 @@ export function PaymentTransactionsTable({
           <Select
             aria-label="Payment mode"
             value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
+            onChange={(e) => {
+              setMethodFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-48"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -116,11 +136,15 @@ export function PaymentTransactionsTable({
             <option value="upi">UPI</option>
             <option value="edc">Card/EDC</option>
             <option value="cash">Cash</option>
+            <option value="ota">OTA</option>
           </Select>
           <Select
             aria-label="Transaction status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             wrapperClassName="relative min-w-40"
             className="h-12 w-full cursor-pointer pl-gutter-md pr-9"
             iconClassName="w-4 h-4 right-3"
@@ -154,14 +178,14 @@ export function PaymentTransactionsTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {filteredTransactions.length === 0 ? (
+            {paginatedTransactions.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-gutter-lg py-8 text-center text-sm text-on-surface-muted">
                   No payment transactions found.
                 </td>
               </tr>
             ) : (
-              filteredTransactions.map((transaction) => {
+              paginatedTransactions.map((transaction) => {
               const isRefunded = transaction.status === "Refunded";
 
               return (
@@ -226,6 +250,17 @@ export function PaymentTransactionsTable({
           </tbody>
         </table>
       </div>
+      <Pagination
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={filteredTransactions.length}
+        onPageChange={setPage}
+        onPageSizeChange={(nextSize) => {
+          setPageSize(nextSize);
+          setPage(1);
+        }}
+        itemLabel="transactions"
+      />
     </>
   );
 }

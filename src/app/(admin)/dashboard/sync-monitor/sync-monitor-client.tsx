@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { BrandingTheme } from "@/lib/branding/theme";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
+import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
 import { displayHotelName, pickDefaultVConventionHotelId } from "@/lib/hotels/hotel-display";
 import { formatIstDateTime } from "@/lib/utils/indian-format";
@@ -63,6 +65,10 @@ export function SyncMonitorClient({
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  // Pagination
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Payload modal
   const [inspecting, setInspecting] = useState<OtaSyncLog | null>(null);
@@ -144,6 +150,13 @@ export function SyncMonitorClient({
     });
   }, [logs, channelFilter, statusFilter, search]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedLogs = useMemo(
+    () => filteredLogs.slice((safePage - 1) * pageSize, safePage * pageSize),
+    [filteredLogs, safePage, pageSize],
+  );
+
   const totalCount = logs.length;
   const successCount = logs.filter((l) => l.status === "success").length;
   const failedCount = logs.filter((l) => l.status === "failed").length;
@@ -153,6 +166,7 @@ export function SyncMonitorClient({
   async function handleHotelChange(nextHotelId: string) {
     setSelectedHotelId(nextHotelId);
     setChannelFilter("all");
+    setPage(1);
     await loadLogs(nextHotelId, true);
   }
 
@@ -309,23 +323,25 @@ export function SyncMonitorClient({
               ))}
             </Select>
 
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="md"
               disabled={refreshing}
               onClick={() => void loadLogs(selectedHotelId, true)}
-              className="inline-flex h-10 shrink-0 whitespace-nowrap items-center rounded-control border border-border bg-surface-card px-4 text-sm font-medium text-on-surface hover:bg-surface-muted disabled:opacity-50"
             >
               {refreshing ? "Refreshing..." : "Refresh Logs"}
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="md"
               disabled={triggeringGlobal}
               onClick={() => void handleTriggerGlobalSync()}
-              className="inline-flex h-10 shrink-0 whitespace-nowrap items-center rounded-control bg-primary px-4 text-sm font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
             >
               {triggeringGlobal ? "Syncing..." : "Trigger Global Sync"}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -338,13 +354,15 @@ export function SyncMonitorClient({
             }`}
           >
             <span>{banner.text}</span>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => setBanner(null)}
-              className="ml-4 text-xs font-medium underline"
+              className="ml-4"
             >
               Dismiss
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -416,7 +434,10 @@ export function SyncMonitorClient({
             <input
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search channel, operation, or details..."
               aria-label="Search sync logs"
               className="h-10 w-full max-w-xs rounded-control border border-border bg-surface px-3 text-sm text-on-surface placeholder:text-on-surface-muted"
@@ -426,7 +447,10 @@ export function SyncMonitorClient({
               <Select
                 aria-label="Filter by Channel"
                 value={channelFilter}
-                onChange={(e) => setChannelFilter(e.target.value)}
+                onChange={(e) => {
+                  setChannelFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="text-sm"
               >
                 <option value="all">All Channels</option>
@@ -440,7 +464,10 @@ export function SyncMonitorClient({
               <Select
                 aria-label="Filter by Sync Status"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="text-sm"
               >
                 <option value="all">All Statuses</option>
@@ -462,27 +489,27 @@ export function SyncMonitorClient({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-center text-sm">
                 <thead className="border-b border-border bg-surface text-xs uppercase text-on-surface-muted">
                   <tr>
-                    <th className="whitespace-nowrap px-4 py-3">Timestamp (IST)</th>
-                    <th className="whitespace-nowrap px-4 py-3">Channel</th>
-                    <th className="whitespace-nowrap px-4 py-3">Operation</th>
-                    <th className="whitespace-nowrap px-4 py-3">Central / OTA</th>
-                    <th className="whitespace-nowrap px-4 py-3">Status</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Timestamp (IST)</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Channel</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Operation</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Central / OTA</th>
+                    <th className="whitespace-nowrap px-4 py-3 text-center">Status</th>
                     <th className="whitespace-nowrap px-4 py-3 text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {filteredLogs.map((log) => {
+                  {paginatedLogs.map((log) => {
                     const badge = statusBadge(log.status);
                     const isBusy = busyLogId === log.id;
                     return (
                       <tr key={log.id} className="hover:bg-surface/60">
-                        <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-on-surface-muted">
+                        <td className="whitespace-nowrap px-4 py-3 text-center text-xs tabular-nums text-on-surface-muted">
                           {formatIstDateTime(log.createdAt)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3">
+                        <td className="whitespace-nowrap px-4 py-3 text-center">
                           <p className="font-medium text-on-surface">{log.channelName}</p>
                           {selectedHotelId === "all" && hotelNameById.get(log.hotelId) ? (
                             <p className="text-xs text-on-surface-muted">
@@ -490,19 +517,19 @@ export function SyncMonitorClient({
                             </p>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 text-center">
                           <p className="font-mono text-xs text-on-surface">{log.triggerEvent}</p>
                           {log.conflictDetails ? (
-                            <p className="mt-0.5 max-w-md truncate text-xs text-on-surface-muted">
+                            <p className="mx-auto mt-0.5 max-w-md truncate text-xs text-on-surface-muted">
                               {log.conflictDetails}
                             </p>
                           ) : null}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-on-surface-muted">
+                        <td className="whitespace-nowrap px-4 py-3 text-center tabular-nums text-on-surface-muted">
                           {log.centralAvailableCount} / {log.otaReportedCount ?? "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <div className="flex items-center gap-1.5">
+                        <td className="whitespace-nowrap px-4 py-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
                             <span
                               className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.className}`}
                             >
@@ -515,45 +542,49 @@ export function SyncMonitorClient({
                             ) : null}
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <td className="whitespace-nowrap px-4 py-3 text-center">
                           <div className="inline-flex items-center gap-2">
                             {log.conflictStatus === "open" ? (
                               <>
-                                <button
+                                <Button
                                   type="button"
+                                  variant="primary"
+                                  size="sm"
                                   disabled={isBusy}
                                   onClick={() => void handleResolveAndResync(log)}
-                                  className="h-8 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
                                 >
                                   {isBusy ? "Resyncing..." : "Resolve & Resync"}
-                                </button>
-                                <button
+                                </Button>
+                                <Button
                                   type="button"
+                                  variant="secondary"
+                                  size="sm"
                                   disabled={isBusy}
                                   onClick={() => void handleIgnoreConflict(log)}
-                                  className="h-8 rounded-control border border-border px-2.5 text-xs font-medium text-on-surface hover:bg-surface-muted disabled:opacity-50"
                                 >
                                   Ignore
-                                </button>
+                                </Button>
                               </>
                             ) : log.status === "failed" ? (
-                              <button
+                              <Button
                                 type="button"
+                                variant="primary"
+                                size="sm"
                                 disabled={isBusy}
                                 onClick={() => void handleRetryPush(log)}
-                                className="h-8 rounded-control bg-primary px-3 text-xs font-medium text-on-primary hover:opacity-90 disabled:opacity-50"
                               >
                                 {isBusy ? "Retrying..." : "Retry"}
-                              </button>
+                              </Button>
                             ) : null}
 
-                            <button
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
                               onClick={() => setInspecting(log)}
-                              className="h-8 rounded-control border border-border bg-surface-card px-3 text-xs font-medium text-on-surface hover:bg-surface-muted"
                             >
                               Payload
-                            </button>
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -563,6 +594,20 @@ export function SyncMonitorClient({
               </table>
             </div>
           )}
+
+          {!loading && filteredLogs.length > 0 ? (
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              totalItems={filteredLogs.length}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              itemLabel="sync events"
+            />
+          ) : null}
         </section>
       </div>
 
@@ -570,22 +615,13 @@ export function SyncMonitorClient({
       {inspecting ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-2xl rounded-card border border-border bg-surface-card p-6 shadow-lg">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-on-surface">
-                  Sync Event Payload — {inspecting.channelName}
-                </h2>
-                <p className="font-mono text-xs text-on-surface-muted">
-                  {inspecting.triggerEvent} • {formatIstDateTime(inspecting.createdAt)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspecting(null)}
-                className="text-sm text-on-surface-muted hover:text-on-surface"
-              >
-                ✕
-              </button>
+            <div>
+              <h2 className="text-lg font-semibold text-on-surface">
+                Sync Event Payload — {inspecting.channelName}
+              </h2>
+              <p className="font-mono text-xs text-on-surface-muted">
+                {inspecting.triggerEvent} • {formatIstDateTime(inspecting.createdAt)}
+              </p>
             </div>
 
             {inspecting.conflictDetails ? (
@@ -599,13 +635,14 @@ export function SyncMonitorClient({
             </pre>
 
             <div className="mt-5 flex justify-end">
-              <button
+              <Button
                 type="button"
+                variant="primary"
+                size="sm"
                 onClick={() => setInspecting(null)}
-                className="h-9 rounded-control bg-primary px-4 text-xs font-medium text-on-primary hover:opacity-90"
               >
                 Close
-              </button>
+              </Button>
             </div>
           </div>
         </div>
